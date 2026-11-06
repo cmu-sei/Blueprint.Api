@@ -15,6 +15,19 @@ namespace Blueprint.Api.Data.Enumerations
         Archived = 50
     }
 
+    // a run of a MSEL: requested and pushing, live, ended by the planner, then its integrations removed.
+    // A push that stops on an error is Failed until a Caster retry makes it Deploying again or a cancel
+    // removes what it made and leaves it Cancelled. Removed and Cancelled runs are closed; the others are open.
+    public enum MselRunStatus
+    {
+        Deploying = 10,
+        Active = 20,
+        Ended = 30,
+        Removed = 40,
+        Failed = 50,
+        Cancelled = 60
+    }
+
     public enum IntegrationType
     {
         Deploy = 10,

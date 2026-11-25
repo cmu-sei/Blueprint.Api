@@ -162,6 +162,11 @@ namespace Blueprint.Api.Services
             var range = await ReadRangeAsync(msel, state, warnings, ct);
             var draft = await _mselDraftService.WriteInjectsAsync(msel, state.Draft, state.Prompt, state.Answers, competencies, warnings, ct, range);
 
+            // the ATT&CK techniques the injects name go into the MSEL's pool and its technique column
+            await MselDraftTechniques.ApplyAsync(_context, msel, draft,
+                await _context.MselTechniques.Where(m => m.MselId == msel.Id).Select(m => m.TechniqueId).ToListAsync(ct),
+                techniqueId => _context.MselTechniques.Add(new MselTechniqueEntity(msel.Id, techniqueId) { Id = Guid.NewGuid() }),
+                warnings.Add, ct);
             var created = new Dictionary<MselDraftInject, ScenarioEventEntity>();
             var readIn = MselDraftBuilder.AddInjects(msel, draft, competencies, created);
             state.Draft = draft;

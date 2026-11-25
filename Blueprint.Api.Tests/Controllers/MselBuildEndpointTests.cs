@@ -172,6 +172,45 @@ public class MselBuildEndpointTests(DatabaseFixture fixture, AiEnabledFactory fa
     }
 
     /// <summary>
+    /// The ATT&amp;CK techniques the injects show go into the MSEL's pool and its technique column as they are saved, and an
+    /// unknown one is left out and reported with the step's warnings.
+    /// </summary>
+    [Fact]
+    public async Task Injects_PutTheirTechniquesInThePoolAndTheTechniqueColumn()
+    {
+        var release = new TechniqueReleaseEntity
+        {
+            Id = Guid.NewGuid(), Domain = "attacks-" + Guid.NewGuid().ToString("N")[..8], Name = "Attack Catalog", Version = "18.0",
+            ReleaseDate = new DateTime(2025, 10, 28, 0, 0, 0, DateTimeKind.Utc), IsDefensive = false
+        };
+        var technique = new TechniqueEntity { Id = Guid.NewGuid(), TechniqueReleaseId = release.Id, ExternalId = "T1566", Name = "Phishing" };
+        var template = await SeedTemplate();
+        await Seed(release, technique, TestData.DataField(template.Id, dataType: DataFieldType.AttackTechnique, name: "Techniques", displayOrder: 2));
+        _injects = JsonSerializer.Serialize(new
+        {
+            moves = new object[] { new { moveNumber = 0, expectedDecisions = new[] { "Decide who leads" } } },
+            injects = new object[]
+            {
+                new
+                {
+                    minutes = 5, eventType = "Inject", values = new Dictionary<string, string> { ["Title"] = "Phish" },
+                    techniques = new[] { "T1566 Phishing", "T9999 Made up" }
+                }
+            },
+            readIn = "<p>Read this.</p>"
+        });
+        var (mselId, planner) = await CreateFromDesign(template);
+
+        var status = await Read<MselBuildStatus>(await Client(planner).PostAsync($"/api/msels/{mselId}/ai-draft/injects", null, Ct));
+
+        await using var db = NewContext();
+        Assert.Equal(["T1566"], await db.MselTechniques.Where(m => m.MselId == mselId).Select(m => m.Technique.ExternalId).ToListAsync(Ct));
+        var cell = await db.DataValues.Where(v => v.ScenarioEvent.MselId == mselId && v.DataField.Name == "Techniques").Select(v => v.Value).SingleAsync(Ct);
+        Assert.Equal("T1566", cell);
+        Assert.Contains(status.Warnings, w => w.Contains("T9999"));
+    }
+
+    /// <summary>
     /// Each article and profile is written and saved on its own, and saved again with its graphics as PNG; the finish adds
     /// the pages and Player applications and marks the MSEL built.
     /// </summary>

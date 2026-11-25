@@ -69,6 +69,9 @@ namespace Blueprint.Api.Data.Models
         public virtual ICollection<TeamEntity> Teams { get; set; } = new HashSet<TeamEntity>();
         public virtual ICollection<MselUnitEntity> MselUnits { get; set; } = new HashSet<MselUnitEntity>();
         public virtual ICollection<OrganizationEntity> Organizations { get; set; } = new HashSet<OrganizationEntity>();
+        // the range: its networks and the hosts on them
+        public virtual ICollection<NetworkEntity> Networks { get; set; } = new HashSet<NetworkEntity>();
+        public virtual ICollection<HostEntity> Hosts { get; set; } = new HashSet<HostEntity>();
         public virtual ICollection<UserMselRoleEntity> UserMselRoles { get; set; } = new HashSet<UserMselRoleEntity>();
         public string HeaderRowMetadata { get; set; }
         // IEEE 2881 (LMT) metadata fields
@@ -79,6 +82,10 @@ namespace Blueprint.Api.Data.Models
         public string CourseMode { get; set; }
         public string Language { get; set; }
         public DateTime? ImageDateModified { get; set; }
+        // a MSEL built from an AI draft as it is written: the draft and the planner's answers, as JSON, and the stage
+        // still to run (Injects, Articles, Finish), which is empty once the MSEL is built
+        public string AiDraft { get; set; }
+        public string AiDraftStage { get; set; }
         // the CITE scoring model the MSEL authors itself, pushed to CITE instead of CiteScoringModelId
         public virtual MselScoringModelEntity ScoringModel { get; set; }
         // the copy of the Caster directory the MSEL deploys, which a push imports where the directory is not
@@ -91,8 +98,5 @@ namespace Blueprint.Api.Data.Models
         public virtual ICollection<InvitationEntity> Invitations { get; set; } = new HashSet<InvitationEntity>();
         public virtual ICollection<MselCompetencyEntity> MselCompetencies { get; set; } = new HashSet<MselCompetencyEntity>();
         public virtual ICollection<MselTechniqueEntity> MselTechniques { get; set; } = new HashSet<MselTechniqueEntity>();
-        // the range: its networks and the hosts on them
-        public virtual ICollection<NetworkEntity> Networks { get; set; } = new HashSet<NetworkEntity>();
-        public virtual ICollection<HostEntity> Hosts { get; set; } = new HashSet<HostEntity>();
     }
 }

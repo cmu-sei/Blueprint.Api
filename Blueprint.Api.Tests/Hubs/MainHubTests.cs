@@ -13,6 +13,7 @@ using Blueprint.Api.Infrastructure.Authorization;
 using Blueprint.Api.Infrastructure.Identity;
 using Blueprint.Api.Services;
 using Blueprint.Api.Tests.Support;
+using Blueprint.Api.ViewModels;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -26,6 +27,7 @@ namespace Blueprint.Api.Tests.Hubs;
 public class MainHubTests(DatabaseFixture fixture) : DatabaseTestBase(fixture)
 {
     private readonly PresenceTracker _presence = new();
+    private readonly MselBuildClaims _buildClaims = new();
 
     // ---------------------------------------------------------------------------------------------
     // Join
@@ -253,6 +255,27 @@ public class MainHubTests(DatabaseFixture fixture) : DatabaseTestBase(fixture)
     /// resolver, as on a real hub connect, and the resolver answers a principal holding exactly
     /// <paramref name="permissions"/>.
     /// </remarks>
+    /// <summary>A closed tab frees the MSEL it was building with AI, and every tab on that MSEL is told no tab is building it.</summary>
+    [Fact]
+    public async Task OnDisconnected_FreesTheAiBuildItHad()
+    {
+        var mselId = Guid.NewGuid();
+        var otherMsel = Guid.NewGuid();
+        var harness = Harness(Guid.NewGuid());
+        _buildClaims.Connected(HubHarness.ConnectionId);
+        _buildClaims.Connected("another-tab");
+        _buildClaims.Claim(mselId, new MselBuildClaim(HubHarness.ConnectionId, harness.UserId, "test-user"), takeOver: false);
+        _buildClaims.Claim(otherMsel, new MselBuildClaim("another-tab", harness.UserId, "test-user"), takeOver: false);
+
+        await Hub(harness).OnDisconnectedAsync(null);
+
+        Assert.Null(_buildClaims.Holder(mselId));
+        Assert.Equal("another-tab", _buildClaims.Holder(otherMsel).ConnectionId);
+        var change = HubHarness.Sent<MselBuildBuilderChange>(harness.Group(mselId.ToString()), MainHubMethods.AiBuilderChanged);
+        Assert.Equal(mselId, change.MselId);
+        Assert.Null(change.Builder);
+    }
+
     private MainHub Hub(HubHarness harness, params SystemPermission[] permissions)
     {
         var claims = Substitute.For<IUserClaimsService>();
@@ -261,7 +284,7 @@ public class MainHubTests(DatabaseFixture fixture) : DatabaseTestBase(fixture)
         identity.GetClaimsPrincipal().Returns(new ClaimsPrincipalBuilder().WithSystemPermissions(permissions).Build());
         var authorization = AuthorizationHarness.CreateBlueprintAuthorizationService(claims, identity);
 
-        return harness.Attach(new MainHub(null, null, Db, null, authorization, _presence, NullLogger<MainHub>.Instance));
+        return harness.Attach(new MainHub(null, null, Db, null, authorization, _presence, NullLogger<MainHub>.Instance, _buildClaims));
     }
 
     /// <summary>

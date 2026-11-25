@@ -82,6 +82,8 @@ namespace Blueprint.Api.ViewModels
         public string CourseMode { get; set; }
         public string Language { get; set; }
         public DateTime? ImageDateModified { get; set; }
+        /// <summary>The stage of building the MSEL from its AI draft still to run: Injects, Articles or Finish; empty once it is built</summary>
+        public string AiDraftStage { get; set; }
         public virtual ICollection<Organization> Organizations { get; set; } = new HashSet<Organization>();
         public ICollection<Card> Cards { get; set; } = new List<Card>();
         public List<string> GalleryArticleParameters { get; set; } = new List<string>(); // the parameters that must be sent to Gallery to define an Article
@@ -95,4 +97,17 @@ namespace Blueprint.Api.ViewModels
         public ICollection<MselCompetency> MselCompetencies { get; set; } = new List<MselCompetency>();
         public ICollection<MselTechnique> MselTechniques { get; set; } = new List<MselTechnique>();
    }
+
+    /// <summary>A picture made for a MSEL and not yet saved, for the planner to keep or not</summary>
+    public class MselImagePreview
+    {
+        /// <summary>The picture as a data URI</summary>
+        public string Image { get; set; }
+    }
+
+    /// <summary>What the MSEL's generated picture should show or change, in the planner's words</summary>
+    public class MselImageRequest
+    {
+        public string Prompt { get; set; }
+    }
 }

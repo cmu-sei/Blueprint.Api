@@ -113,6 +113,10 @@ public class Startup
             .Configure<XApiOptions>(Configuration.GetSection("XApiOptions"))
             .AddScoped(config => config.GetService<IOptionsMonitor<XApiOptions>>().CurrentValue);
 
+        services
+            .Configure<AiOptions>(Configuration.GetSection("Ai"))
+            .AddScoped(config => config.GetService<IOptionsMonitor<AiOptions>>().CurrentValue);
+
         services.AddScoped<IClaimsTransformation, AuthorizationClaimsTransformer>();
         services.AddScoped<IUserClaimsService, UserClaimsService>();
 
@@ -221,8 +225,6 @@ public class Startup
         services.AddScoped<IProficiencyScaleService, ProficiencyScaleService>();
         services.AddScoped<IProficiencyLevelService, ProficiencyLevelService>();
         services.AddScoped<ITechniqueFrameworkService, TechniqueFrameworkService>();
-        services.AddScoped<INetworkService, NetworkService>();
-        services.AddScoped<IHostService, HostService>();
         services.AddScoped<ITechniqueReleaseService, TechniqueReleaseService>();
         services.AddScoped<ITechniqueCountermeasureService, TechniqueCountermeasureService>();
         services.AddScoped<ICardService, CardService>();
@@ -244,6 +246,26 @@ public class Startup
         services.AddScoped<IInvitationService, InvitationService>();
         services.AddScoped<IInjectTypeService, InjectTypeService>();
         services.AddScoped<IMselService, MselService>();
+        services.AddScoped<IMselDraftService, MselDraftService>();
+        services.AddScoped<IDataValueDraftService, DataValueDraftService>();
+        services.AddScoped<IPageDraftService, PageDraftService>();
+        services.AddScoped<IMoveDraftService, MoveDraftService>();
+        services.AddScoped<IMselAssistantService, MselAssistantService>();
+        services.AddScoped<IArticleDraftService, ArticleDraftService>();
+        services.AddScoped<IProfileDraftService, ProfileDraftService>();
+        services.AddScoped<BedrockAiModelClient>();
+        services.AddScoped<OpenAiModelClient>();
+        services.AddScoped<IAiModelClient, AiModelRouter>();
+        services.AddScoped<IAiImageClient, BedrockAiImageClient>();
+        services.AddScoped<PollySpeechClient>();
+        services.AddScoped<OpenAiSpeechClient>();
+        services.AddScoped<IAiSpeechClient, AiSpeechRouter>();
+        services.AddScoped<IAudioDraftService, AudioDraftService>();
+        services.AddScoped<IAiUsageContext, AiUsageContext>();
+        services.AddScoped<IAiProgress, AiProgress>();
+        services.AddScoped<IAiUsageRecorder, AiUsageRecorder>();
+        services.AddScoped<IAiUsageService, AiUsageService>();
+        services.AddScoped<IMselBuildService, MselBuildService>();
         services.AddScoped<IMselPageService, MselPageService>();
         services.AddScoped<IMselImageService, MselImageService>();
         services.AddScoped<IMselScoringModelService, MselScoringModelService>();
@@ -253,10 +275,14 @@ public class Startup
         services.AddScoped<ITeamCompetencyService, TeamCompetencyService>();
         services.AddScoped<IMoveService, MoveService>();
         services.AddScoped<IOrganizationService, OrganizationService>();
+        services.AddScoped<INetworkService, NetworkService>();
+        services.AddScoped<IHostService, HostService>();
         services.AddScoped<IPlayerApplicationService, PlayerApplicationService>();
         services.AddScoped<IPlayerApplicationTeamService, PlayerApplicationTeamService>();
         services.AddScoped<IPlayerService, PlayerService>();
         services.AddScoped<ICasterService, CasterService>();
+        // the CTI indicator set reads the range's machines and networks this way; one reader of the topology is a follow-up
+        services.AddScoped<ICasterRangeClient, CasterRangeClient>();
         services.AddScoped<ICasterExportService, CasterExportService>();
         services.AddScoped<ITeamService, TeamService>();
         services.AddScoped<ITeamUserService, TeamUserService>();
@@ -271,6 +297,7 @@ public class Startup
         services.AddScoped<IIdentityResolver, IdentityResolver>();
         services.AddSingleton<IUserIdProvider, SubUserIdProvider>();
         services.AddSingleton<Hubs.HubCache>();
+        services.AddSingleton<MselBuildClaims>();
         services.AddSingleton<IHttpContextAccessor, HttpContextAccessor>();
         services.AddScoped<IPrincipal>(p => p.GetService<IHttpContextAccessor>()?.HttpContext?.User);
         services.AddScoped<IXApiService, XApiService>();

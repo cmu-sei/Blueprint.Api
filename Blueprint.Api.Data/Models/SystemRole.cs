@@ -59,7 +59,8 @@ namespace Blueprint.Api.Data.Models
                         SystemPermission.CreateMsels,
                         SystemPermission.ViewMsels,
                         SystemPermission.EditMsels,
-                        SystemPermission.ManageMsels
+                        SystemPermission.ManageMsels,
+                        SystemPermission.UseAi
                     },
                     Description = "Can create and manage their own MSELs."
                 },
@@ -70,7 +71,8 @@ namespace Blueprint.Api.Data.Models
                     AllPermissions = false,
                     Immutable = false,
                     Permissions = Enum.GetValues<SystemPermission>()
-                        .Where(x => x.ToString().StartsWith("View"))
+                        // ViewAiCosts is budget information, not something to read, so it is granted on purpose
+                        .Where(x => x.ToString().StartsWith("View") && x != SystemPermission.ViewAiCosts)
                         .ToList(),
                     Description = "Can view all MSELs, but cannot make any changes."
                 }

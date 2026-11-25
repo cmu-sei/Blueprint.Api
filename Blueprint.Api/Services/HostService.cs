@@ -13,7 +13,9 @@ using Blueprint.Api.Data.Models;
 using Blueprint.Api.Infrastructure.Authorization;
 using Blueprint.Api.Infrastructure.Exceptions;
 using Blueprint.Api.Infrastructure.Extensions;
+using Blueprint.Api.Infrastructure.Mappings;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Blueprint.Api.Services
 {
@@ -84,6 +86,8 @@ namespace Blueprint.Api.Services
             await RangeAccess.RequireEditAsync(_user.GetId(), entity.MselId, hasSystemPermission, _context, ct);
             await ApplyAsync(entity, host, ct);
             entity.ModifiedBy = _user.GetId();
+            // an edit of only its interfaces or links leaves the row itself unchanged, so stamp it
+            entity.DateModified = DateTime.UtcNow;
             await SaveAsync(entity.MselId, _user.GetId(), ct);
 
             return entity.ToHost();
@@ -150,7 +154,15 @@ namespace Blueprint.Api.Services
 
         private async Task SaveAsync(Guid mselId, Guid userId, CancellationToken ct)
         {
-            await _context.SaveChangesAsync(ct);
+            try
+            {
+                await _context.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+            {
+                // the name check before the save cannot see a host another request saved in between, or an id that is taken
+                throw new BadRequestException("The host's name or id is already used in the MSEL.");
+            }
             await ServiceUtilities.SetMselModifiedAsync(mselId, userId, DateTime.UtcNow, _context, ct);
         }
     }

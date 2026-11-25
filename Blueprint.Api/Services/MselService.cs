@@ -350,11 +350,15 @@ namespace Blueprint.Api.Services
 
         /// <summary>
         /// The copy's networks and hosts, under new ids, linked to the copy's teams and organizations and on the
-        /// copy's networks. A link or interface whose team, organization or network the MSEL does not have is
-        /// dropped, since an imported file is not checked as a save is.
+        /// copy's networks. They are first held to what a save is (RangeRules.ValidateImported), so a file that a save
+        /// would refuse is refused with a message. A link to a team or organization the file does not have is
+        /// dropped, as the file's other links to a copy are.
         /// </summary>
         private static void CopyRange(MselEntity mselEntity, Dictionary<Guid, Guid> newGuidValues)
         {
+            mselEntity.Networks ??= [];
+            mselEntity.Hosts ??= [];
+            RangeRules.ValidateImported(mselEntity.Networks, mselEntity.Hosts);
             var networkIds = new Dictionary<Guid, Guid>();
             foreach (var network in mselEntity.Networks)
             {

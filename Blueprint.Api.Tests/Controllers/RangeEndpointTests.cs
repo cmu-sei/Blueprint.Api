@@ -319,6 +319,234 @@ public class RangeEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fac
         await AssertCarried(imported.Id, msel.Id);
     }
 
+    // ---------------------------------------------------------------------------------------------
+    // who may read and change, and what a save and an import refuse
+    // ---------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// A participant who is only on a team sees the Exercise View of the MSEL and no range lists, as with the MSEL's other
+    /// lists; a template is read by anyone, and ViewMsels reads any MSEL.
+    /// </summary>
+    [Fact]
+    public async Task GetRange_ForAParticipantATemplateAndViewMsels()
+    {
+        var (msel, team, _) = await SeedRange();
+        var participant = await Actor().OnTeam(team).SeedAsync();
+        var viewer = await Actor().WithSystemPermissions(SystemPermission.ViewMsels).SeedAsync();
+        var template = TestData.Msel(isTemplate: true);
+        await Seed(template);
+        await Seed(new NetworkEntity { Id = Guid.NewGuid(), MselId = template.Id, Name = "tpl-lan", CreatedBy = Guid.NewGuid() });
+        var stranger = await Actor().SeedAsync();
+
+        Assert.Empty(await GetList<ViewModels.Network>(Client(participant), $"api/msels/{msel.Id}/networks"));
+        Assert.Empty(await GetList<ViewModels.Host>(Client(participant), $"api/msels/{msel.Id}/hosts"));
+        Assert.Single(await GetList<ViewModels.Network>(Client(viewer), $"api/msels/{msel.Id}/networks"));
+        Assert.Single(await GetList<ViewModels.Host>(Client(viewer), $"api/msels/{msel.Id}/hosts"));
+        Assert.Equal("tpl-lan", Assert.Single(await GetList<ViewModels.Network>(Client(stranger), $"api/msels/{template.Id}/networks")).Name);
+    }
+
+    /// <summary>A viewer and a caller with no role can change neither a network nor a host; an editor can.</summary>
+    [Theory]
+    [InlineData(MselRole.Viewer)]
+    [InlineData(null)]
+    public async Task ChangeRange_WithoutEditRights_Is403(MselRole? role)
+    {
+        var (msel, _, _) = await SeedRange();
+        var actor = role is { } r ? await Actor().OnMsel(msel, r).SeedAsync() : await Actor().SeedAsync();
+        var client = Client(actor);
+        var network = await ReadBack(db => db.Networks.SingleAsync(n => n.MselId == msel.Id, Ct));
+        var host = await ReadBack(db => db.Hosts.SingleAsync(h => h.MselId == msel.Id, Ct));
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("api/hosts", new ViewModels.Host { MselId = msel.Id, Name = "new" }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync($"api/hosts/{host.Id}", new ViewModels.Host { MselId = msel.Id, Name = "ws2" }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.DeleteAsync($"api/hosts/{host.Id}", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync($"api/networks/{network.Id}", new ViewModels.Network { MselId = msel.Id, Name = "lan2" }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.DeleteAsync($"api/networks/{network.Id}", Ct)).StatusCode);
+        Assert.Equal(1, await ReadBack(db => db.Networks.CountAsync(n => n.MselId == msel.Id, Ct)));
+        Assert.Equal(1, await ReadBack(db => db.Hosts.CountAsync(h => h.MselId == msel.Id, Ct)));
+    }
+
+    /// <summary>A network's range cannot move away from the addresses of the hosts already on it.</summary>
+    [Fact]
+    public async Task UpdateNetwork_RefusesARangeThatLeavesAHostOutside()
+    {
+        var (msel, _, _) = await SeedRange();
+        var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
+        var client = Client(actor);
+        var network = await ReadBack(db => db.Networks.SingleAsync(n => n.MselId == msel.Id, Ct));
+
+        var refused = await client.PutAsJsonAsync($"api/networks/{network.Id}", new ViewModels.Network { MselId = msel.Id, Name = "lan", Range = "192.168.0.0/24" }, Ct);
+        var widened = await client.PutAsJsonAsync($"api/networks/{network.Id}", new ViewModels.Network { MselId = msel.Id, Name = "lan", Range = "10.20.0.0/16" }, Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Contains("10.20.0.10", await refused.Content.ReadAsStringAsync(Ct));
+        Assert.Equal(HttpStatusCode.OK, widened.StatusCode);
+        Assert.Equal("10.20.0.0/16", (await ReadBack(db => db.Networks.SingleAsync(n => n.Id == network.Id, Ct))).Range);
+    }
+
+    /// <summary>An address or range must be written in full: IPAddress would read 10.20 as 10.0.0.20 and take a scope id.</summary>
+    [Theory]
+    [InlineData("10.20")]
+    [InlineData("1")]
+    [InlineData("fe80::1%eth0")]
+    [InlineData("10.20.0.1/24")]
+    public async Task CreateHost_RefusesALooseAddress(string address)
+    {
+        var (msel, _, _) = await SeedMsel();
+        var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
+        var client = Client(actor);
+        var lan = await CreateNetwork(client, msel.Id, "lan", null);
+
+        var response = await client.PostAsJsonAsync("api/hosts", new ViewModels.Host
+        {
+            MselId = msel.Id,
+            Name = "h",
+            Interfaces = [new() { NetworkId = lan.Id, Address = address }]
+        }, Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("10.20.0.0/+24")]
+    [InlineData("10.20/16")]
+    [InlineData("10.20.0.0/ 24")]
+    public async Task CreateNetwork_RefusesALooseRange(string range)
+    {
+        var (msel, _, _) = await SeedMsel();
+        var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
+
+        var response = await Client(actor).PostAsJsonAsync("api/networks", new ViewModels.Network { MselId = msel.Id, Name = "lan", Range = range }, Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    /// <summary>A client-supplied id that is already in use is a 400 with a message, not a 500.</summary>
+    [Fact]
+    public async Task CreateNetwork_WithAnIdInUse_Is400()
+    {
+        var (msel, _, _) = await SeedRange();
+        var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
+        var existing = await ReadBack(db => db.Networks.SingleAsync(n => n.MselId == msel.Id, Ct));
+
+        var response = await Client(actor).PostAsJsonAsync("api/networks", new ViewModels.Network { Id = existing.Id, MselId = msel.Id, Name = "other" }, Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    /// <summary>An edit of only a host's interfaces or links still stamps the host as modified.</summary>
+    [Fact]
+    public async Task UpdateHost_OfOnlyItsLinks_StampsTheHost()
+    {
+        var (msel, team, _) = await SeedRange();
+        var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
+        var host = await ReadBack(db => db.Hosts.Include(h => h.Interfaces).SingleAsync(h => h.MselId == msel.Id, Ct));
+        var before = host.DateModified;
+
+        var response = await Client(actor).PutAsJsonAsync($"api/hosts/{host.Id}", new ViewModels.Host
+        {
+            MselId = msel.Id,
+            Name = host.Name,
+            Interfaces = host.Interfaces.Select(i => new ViewModels.HostInterface { NetworkId = i.NetworkId, Address = i.Address }).ToList(),
+            TeamIds = [team.Id]
+        }, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var after = await ReadBack(db => db.Hosts.SingleAsync(h => h.Id == host.Id, Ct));
+        Assert.True(after.DateModified > before || before == default);
+        Assert.Equal(actor.Id, after.ModifiedBy);
+    }
+
+    /// <summary>An imported file is held to what a save is: bad ranges and addresses, repeated names and stray links are refused with a message.</summary>
+    [Theory]
+    [InlineData("networks", "range", "not-cidr")]
+    [InlineData("hosts", "address", "10.9.9.9")]
+    [InlineData("hosts", "address", "10.20")]
+    [InlineData("networks", "name", "LAN-twin")]
+    public async Task ImportJson_RefusesWhatASaveWouldRefuse(string what, string field, string value)
+    {
+        var (msel, _, _) = await SeedRange();
+        var json = await Export(msel.Id);
+
+        var response = await ImportAsync(MutateExport(json, root =>
+        {
+            if (field == "name")
+            {
+                var networks = Property(root, "networks").AsArray();
+                var twin = networks[0].DeepClone().AsObject();
+                SetProperty(twin, "name", value);
+                SetProperty(twin, "id", Guid.NewGuid().ToString());
+                networks.Add(twin);
+                var original = networks[0].AsObject();
+                SetProperty(original, "name", "lan-twin");
+            }
+            else if (what == "networks")
+                SetProperty(Property(root, what).AsArray()[0].AsObject(), field, value);
+            else
+                SetProperty(Property(Property(root, what).AsArray()[0].AsObject(), "interfaces").AsArray()[0].AsObject(), field, value);
+        }));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        // refused for the reason under test, not for a broken file
+        var message = await response.Content.ReadAsStringAsync(Ct);
+        Assert.Contains(field switch { "range" => "CIDR", "address" => "address", _ => "two networks" }, message);
+    }
+
+    /// <summary>A file with null interface or link lists imports as empty lists instead of failing with a 500.</summary>
+    [Fact]
+    public async Task ImportJson_WithNullLists_Imports()
+    {
+        var (msel, _, _) = await SeedRange();
+        var json = await Export(msel.Id);
+
+        var response = await ImportAsync(MutateExport(json, root =>
+        {
+            var host = Property(root, "hosts").AsArray()[0].AsObject();
+            SetProperty(host, "interfaces", null);
+            SetProperty(host, "links", null);
+            SetProperty(Property(root, "networks").AsArray()[0].AsObject(), "links", null);
+        }));
+
+        Assert.True(response.IsSuccessStatusCode, $"import answered {response.StatusCode}");
+        var imported = await response.Content.ReadFromJsonAsync<ViewModels.Msel>(JsonOptions, Ct);
+        Assert.Equal(1, await ReadBack(db => db.Hosts.CountAsync(h => h.MselId == imported.Id, Ct)));
+        Assert.Equal(0, await ReadBack(db => db.HostInterfaces.CountAsync(i => i.Host.MselId == imported.Id, Ct)));
+    }
+
+    private async Task<string> Export(Guid mselId)
+    {
+        var download = await RootClient.GetAsync($"api/msels/{mselId}/json", Ct);
+        Assert.Equal(HttpStatusCode.OK, download.StatusCode);
+
+        return await download.Content.ReadAsStringAsync(Ct);
+    }
+
+    private async Task<HttpResponseMessage> ImportAsync(string json)
+    {
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent(json, Encoding.UTF8, "application/json"), "ToUpload", "msel.json");
+
+        return await RootClient.PostAsync("api/msels/json", form, Ct);
+    }
+
+    // the exported file's property names are matched without regard to case
+    private static string MutateExport(string json, Action<System.Text.Json.Nodes.JsonObject> mutate)
+    {
+        var root = System.Text.Json.Nodes.JsonNode.Parse(json).AsObject();
+        mutate(root);
+
+        return root.ToJsonString();
+    }
+
+    private static System.Text.Json.Nodes.JsonNode Property(System.Text.Json.Nodes.JsonObject owner, string name) =>
+        owner.First(p => string.Equals(p.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
+
+    private static void SetProperty(System.Text.Json.Nodes.JsonObject owner, string name, string value)
+    {
+        var key = owner.Select(p => p.Key).FirstOrDefault(k => string.Equals(k, name, StringComparison.OrdinalIgnoreCase)) ?? name;
+        owner[key] = value == null ? null : System.Text.Json.Nodes.JsonValue.Create(value);
+    }
+
     private async Task AssertCarried(Guid copyId, Guid sourceId)
     {
         var teams = await ReadBack(db => db.Teams.Where(t => t.MselId == copyId).Select(t => t.Id).ToListAsync(Ct));

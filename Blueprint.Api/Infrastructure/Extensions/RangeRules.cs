@@ -48,16 +48,89 @@ namespace Blueprint.Api.Infrastructure.Extensions
             var text = Text(address);
             if (text == null)
                 return null;
-            if (text.Contains('/') || !IPAddress.TryParse(text, out var parsed))
+            if (!TryParseAddress(text, out var parsed))
                 throw new BadRequestException($"The address of host {hostName} on network {networkName} must be a single IP address, such as 10.20.0.10.");
 
             return parsed.ToString();
         }
 
+        /// <summary>
+        /// A full IP address as written: four dotted numbers for IPv4 and colons for IPv6. IPAddress.TryParse on its own reads
+        /// "10.20" as 10.0.0.20 and accepts an IPv6 scope id (fe80::1%eth0), which a planner did not mean.
+        /// </summary>
+        public static bool TryParseAddress(string text, out IPAddress address)
+        {
+            address = null;
+            if (text.Contains('/') || text.Contains('%') || !IPAddress.TryParse(text, out var parsed))
+                return false;
+            var wellFormed = parsed.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6
+                ? text.Contains(':')
+                : text.Split('.').Length == 4;
+            if (!wellFormed)
+                return false;
+            address = parsed;
+
+            return true;
+        }
+
         /// <summary>Whether <paramref name="address"/> is inside <paramref name="range"/>; true when either is not planned.</summary>
         public static bool InRange(string address, string range) =>
             address == null || range == null ||
-            (TryParseNetwork(range, out var network) && IPAddress.TryParse(address, out var ip) && network.Contains(ip));
+            (TryParseNetwork(range, out var network) && TryParseAddress(address, out var ip) && network.Contains(ip));
+
+        /// <summary>
+        /// Holds an imported file's networks and hosts to what a save is: names the MSEL has once (whatever their case),
+        /// CIDR ranges, single addresses on a network of the file and inside its range, one interface per network, and links
+        /// to exactly one team or organization. The ranges and addresses are written back as a save writes them.
+        /// </summary>
+        public static void ValidateImported(ICollection<NetworkEntity> networks, ICollection<HostEntity> hosts)
+        {
+            networks ??= [];
+            hosts ??= [];
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var network in networks)
+            {
+                network.Name = RequiredName(network.Name, "network");
+                if (!names.Add(network.Name))
+                    throw new BadRequestException($"The file has two networks named {network.Name}.");
+                network.Range = Range(network.Range, network.Name);
+                network.Purpose = Text(network.Purpose);
+                network.CasterId = Text(network.CasterId);
+                network.Links ??= [];
+                if (network.Links.Any(l => l.TeamId.HasValue == l.OrganizationId.HasValue))
+                    throw new BadRequestException($"Each link of network {network.Name} must be to one team or one organization.");
+            }
+
+            if (networks.Select(n => n.Id).Distinct().Count() != networks.Count)
+                throw new BadRequestException("The file has two networks with the same id.");
+            var byId = networks.ToDictionary(n => n.Id);
+            names.Clear();
+            foreach (var host in hosts)
+            {
+                host.Name = RequiredName(host.Name, "host");
+                if (!names.Add(host.Name))
+                    throw new BadRequestException($"The file has two hosts named {host.Name}.");
+                host.Role = Text(host.Role);
+                host.OperatingSystem = Text(host.OperatingSystem);
+                host.Description = Text(host.Description);
+                host.CasterId = Text(host.CasterId);
+                host.Links ??= [];
+                if (host.Links.Any(l => l.TeamId.HasValue == l.OrganizationId.HasValue))
+                    throw new BadRequestException($"Each link of host {host.Name} must be to one team or one organization.");
+                host.Interfaces ??= [];
+                var onNetworks = new HashSet<Guid>();
+                foreach (var hostInterface in host.Interfaces)
+                {
+                    if (!byId.TryGetValue(hostInterface.NetworkId, out var network))
+                        throw new BadRequestException($"Each interface of host {host.Name} must be on one of the file's networks.");
+                    if (!onNetworks.Add(network.Id))
+                        throw new BadRequestException($"Host {host.Name} has two interfaces on network {network.Name}.");
+                    hostInterface.Address = Address(hostInterface.Address, host.Name, network.Name);
+                    if (!InRange(hostInterface.Address, network.Range))
+                        throw new BadRequestException($"The address {hostInterface.Address} of host {host.Name} is not in network {network.Name}'s range {network.Range}.");
+                }
+            }
+        }
 
         /// <summary>The ids that are in <paramref name="allowed"/>, without repeats; any other id is refused.</summary>
         public static List<Guid> Ids(IEnumerable<Guid> ids, ICollection<Guid> allowed, string what)
@@ -73,7 +146,8 @@ namespace Blueprint.Api.Infrastructure.Extensions
         {
             network = default;
             var slash = cidr.IndexOf('/');
-            if (slash <= 0 || !IPAddress.TryParse(cidr[..slash], out var address) || !int.TryParse(cidr[(slash + 1)..], out var prefix))
+            if (slash <= 0 || !TryParseAddress(cidr[..slash], out var address) ||
+                !int.TryParse(cidr[(slash + 1)..], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var prefix))
                 return false;
             var bytes = address.GetAddressBytes();
             if (prefix < 0 || prefix > bytes.Length * 8)
@@ -85,42 +159,5 @@ namespace Blueprint.Api.Infrastructure.Extensions
 
             return true;
         }
-
-        public static ViewModels.Network ToNetwork(this NetworkEntity entity) => new()
-        {
-            Id = entity.Id,
-            MselId = entity.MselId,
-            Name = entity.Name,
-            Range = entity.Range,
-            Purpose = entity.Purpose,
-            CasterId = entity.CasterId,
-            TeamIds = entity.Links.Where(l => l.TeamId.HasValue).Select(l => l.TeamId.Value).Order().ToList(),
-            OrganizationIds = entity.Links.Where(l => l.OrganizationId.HasValue).Select(l => l.OrganizationId.Value).Order().ToList(),
-            DateCreated = entity.DateCreated,
-            DateModified = entity.DateModified,
-            CreatedBy = entity.CreatedBy,
-            ModifiedBy = entity.ModifiedBy
-        };
-
-        public static ViewModels.Host ToHost(this HostEntity entity) => new()
-        {
-            Id = entity.Id,
-            MselId = entity.MselId,
-            Name = entity.Name,
-            Role = entity.Role,
-            OperatingSystem = entity.OperatingSystem,
-            Description = entity.Description,
-            CasterId = entity.CasterId,
-            Interfaces = entity.Interfaces
-                .Select(i => new ViewModels.HostInterface { NetworkId = i.NetworkId, Address = i.Address })
-                .OrderBy(i => i.NetworkId)
-                .ToList(),
-            TeamIds = entity.Links.Where(l => l.TeamId.HasValue).Select(l => l.TeamId.Value).Order().ToList(),
-            OrganizationIds = entity.Links.Where(l => l.OrganizationId.HasValue).Select(l => l.OrganizationId.Value).Order().ToList(),
-            DateCreated = entity.DateCreated,
-            DateModified = entity.DateModified,
-            CreatedBy = entity.CreatedBy,
-            ModifiedBy = entity.ModifiedBy
-        };
     }
 }

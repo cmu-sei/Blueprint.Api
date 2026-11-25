@@ -13,7 +13,9 @@ using Blueprint.Api.Data.Models;
 using Blueprint.Api.Infrastructure.Authorization;
 using Blueprint.Api.Infrastructure.Exceptions;
 using Blueprint.Api.Infrastructure.Extensions;
+using Blueprint.Api.Infrastructure.Mappings;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Blueprint.Api.Services
 {
@@ -79,6 +81,8 @@ namespace Blueprint.Api.Services
             await RangeAccess.RequireEditAsync(_user.GetId(), entity.MselId, hasSystemPermission, _context, ct);
             await ApplyAsync(entity, network, ct);
             entity.ModifiedBy = _user.GetId();
+            // a link-only edit leaves the row itself unchanged, so stamp it
+            entity.DateModified = DateTime.UtcNow;
             await SaveAsync(entity.MselId, _user.GetId(), ct);
 
             return entity.ToNetwork();
@@ -103,6 +107,17 @@ namespace Blueprint.Api.Services
                 throw new BadRequestException($"The MSEL already has a network named {name}.");
             entity.Name = name;
             entity.Range = RangeRules.Range(network.Range, name);
+            // a new range must still hold the addresses of the hosts already on the network
+            if (entity.Range != null && _context.Entry(entity).State != EntityState.Added)
+            {
+                var outside = await _context.HostInterfaces
+                    .Where(i => i.NetworkId == entity.Id && i.Address != null)
+                    .Select(i => new { i.Address, HostName = i.Host.Name })
+                    .ToListAsync(ct);
+                var first = outside.FirstOrDefault(i => !RangeRules.InRange(i.Address, entity.Range));
+                if (first != null)
+                    throw new BadRequestException($"The address {first.Address} of host {first.HostName} is not in network {name}'s range {entity.Range}; change or remove the host's address first.");
+            }
             entity.Purpose = RangeRules.Text(network.Purpose);
             entity.CasterId = RangeRules.Text(network.CasterId);
             var (teamIds, organizationIds) = await RangeAccess.LinkIdsAsync(entity.MselId, network.TeamIds, network.OrganizationIds, _context, ct);
@@ -116,7 +131,15 @@ namespace Blueprint.Api.Services
 
         private async Task SaveAsync(Guid mselId, Guid userId, CancellationToken ct)
         {
-            await _context.SaveChangesAsync(ct);
+            try
+            {
+                await _context.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+            {
+                // the name check before the save cannot see a network another request saved in between, or an id that is taken
+                throw new BadRequestException("The network's name or id is already used in the MSEL.");
+            }
             await ServiceUtilities.SetMselModifiedAsync(mselId, userId, DateTime.UtcNow, _context, ct);
         }
     }

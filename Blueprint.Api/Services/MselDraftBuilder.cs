@@ -151,6 +151,7 @@ namespace Blueprint.Api.Services
         public static MselPageEntity AddInjects(MselEntity mselEntity, MselDraft draft, IReadOnlyDictionary<string, CompetencyEntity> competencies,
             Dictionary<MselDraftInject, ScenarioEventEntity> created = null)
         {
+            SetDomains(mselEntity, draft.Indicators);
             // each move's situation briefing is written with the injects
             foreach (var move in draft.Moves.Where(m => !string.IsNullOrWhiteSpace(m.SituationDescription)))
                 if (mselEntity.Moves.FirstOrDefault(m => m.MoveNumber == move.MoveNumber) is MoveEntity entity)
@@ -338,6 +339,25 @@ namespace Blueprint.Api.Services
 
         /// <summary>What needs the whole MSEL: the overview, the facilitator guide, the profile pages and the Player applications</summary>
         /// <summary>The catalog metadata on the Info page; the template's stays where the draft has none</summary>
+        /// <summary>
+        /// Gives each organization, and each team the set names a domain for, the domain the indicator set wrote for it, so the
+        /// documents and the range agree. A domain the planner or the template already set is kept, and only a reserved domain
+        /// nobody can register is taken, whatever the model wrote.
+        /// </summary>
+        public static void SetDomains(MselEntity mselEntity, MselIndicatorSet indicators)
+        {
+            if (indicators?.Domains == null)
+                return;
+            foreach (var entry in indicators.Domains.Where(d => !string.IsNullOrWhiteSpace(d?.Organization) && MselIndicatorRules.IsSafeDomain(d.Domain)))
+            {
+                var domain = entry.Domain.Trim().TrimEnd('.').ToLowerInvariant();
+                foreach (var organization in mselEntity.Organizations.Where(o => string.IsNullOrWhiteSpace(o.Domain) && entry.Organization.Trim().Equals(o.ShortName, StringComparison.OrdinalIgnoreCase)))
+                    organization.Domain = domain;
+                foreach (var team in mselEntity.Teams.Where(t => string.IsNullOrWhiteSpace(t.Domain) && entry.Organization.Trim().Equals(t.ShortName, StringComparison.OrdinalIgnoreCase)))
+                    team.Domain = domain;
+            }
+        }
+
         public static void SetMetadata(MselEntity mselEntity, MselDraftMetadata metadata)
         {
             if (metadata == null)

@@ -2507,6 +2507,10 @@ namespace Blueprint.Api.Services
             var mselEntity = await LoadMselGraphAsync(template.Id, ct);
             MselDraftRules.AddDraftFields(mselEntity);
             MselDraftBuilder.PrepareShell(mselEntity, draft, competencies);
+            // the ATT&CK techniques the injects name go into the MSEL's pool and its technique column
+            await MselDraftTechniques.ApplyAsync(_context, mselEntity, draft, mselEntity.MselTechniques.Select(t => t.TechniqueId).ToList(),
+                techniqueId => mselEntity.MselTechniques.Add(new MselTechniqueEntity { Id = Guid.NewGuid(), TechniqueId = techniqueId }),
+                message => AddChange(result, "techniques", message), ct);
             var readInPage = MselDraftBuilder.AddInjects(mselEntity, draft, competencies);
             MselDraftBuilder.Finish(mselEntity, draft, readInPage);
 

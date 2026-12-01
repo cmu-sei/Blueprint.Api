@@ -49,43 +49,40 @@ namespace Blueprint.Api.Infrastructure.Extensions
         }
 
         // Create a Player View for this MSEL
-        public static async Task CreateViewAsync(MselEntity msel, Guid? playerViewId, PlayerApiClient playerApiClient, BlueprintContext blueprintContext, CancellationToken ct)
+        public static async Task CreateViewAsync(MselEntity msel, Guid? playerViewId, PlayerApiClient playerApiClient, BlueprintContext blueprintContext, CancellationToken ct, IReadOnlyCollection<Guid> adminUserIds = null)
         {
-            ViewForm viewForm = new ViewForm() {
+            CreateViewCommand viewForm = new CreateViewCommand() {
                 Id = (Guid)msel.PlayerViewId,
                 Name = msel.Name,
                 Description = msel.Description,
                 Status = ViewStatus.Active,
                 CreateAdminTeam = !msel.Teams.Any(t => IsAdminTeam(t.Name))
             };
+            // Player puts these users on the view's admin team. A MSEL Admin team takes that team's place and is
+            // made later, so CreateTeamsAsync adds them to it instead.
+            if (viewForm.CreateAdminTeam && adminUserIds is { Count: > 0 })
+                viewForm.AdminUserIds = [.. adminUserIds];
             if (playerViewId != null) viewForm.Id = (Guid)playerViewId;
             await playerApiClient.CreateViewAsync(viewForm, ct);
         }
 
         // The role Player gives its own Admin team, for a MSEL Admin team that takes its place.
-        // Player.Api.Client 3.2.0 predates team roles, so this reads them directly.
-        public static async Task<Guid> GetViewAdminRoleIdAsync(HttpClient playerHttpClient, CancellationToken ct)
+        public static async Task<Guid> GetViewAdminRoleIdAsync(PlayerApiClient playerApiClient, CancellationToken ct)
         {
-            var roles = await playerHttpClient.GetFromJsonAsync<List<PlayerTeamRole>>("api/team-roles", ct);
-            return roles?.FirstOrDefault(r => r.Name == ViewAdminRoleName)?.Id
+            var roles = await playerApiClient.GetTeamRolesAsync(ct);
+            return roles.FirstOrDefault(r => r.Name == ViewAdminRoleName)?.Id
                 ?? throw new Exception($"Player has no \"{ViewAdminRoleName}\" team role to give the MSEL's {PlayerAdminTeamName} team.");
         }
 
-        private class PlayerTeamRole
-        {
-            public Guid Id { get; set; }
-            public string Name { get; set; }
-        }
-
         // Create Player Teams for this MSEL. viewAdminRoleId is the role for a MSEL Admin team.
-        public static async Task CreateTeamsAsync(MselEntity msel, PlayerApiClient playerApiClient, BlueprintContext blueprintContext, HashSet<Guid> playerUserIds, Guid? viewAdminRoleId, CancellationToken ct)
+        public static async Task CreateTeamsAsync(MselEntity msel, PlayerApiClient playerApiClient, BlueprintContext blueprintContext, HashSet<Guid> playerUserIds, Guid? viewAdminRoleId, CancellationToken ct, IReadOnlyCollection<Guid> adminUserIds = null)
         {
             // use eager-loaded teams from the MSEL
             var teams = msel.Teams.ToList();
             foreach (var team in teams)
             {
                 // create team in Player using the Blueprint team ID
-                var playerTeamForm = new TeamForm() {
+                var playerTeamForm = new CreateTeamCommand() {
                     Id = team.Id,
                     Name = team.Name,
                     RoleId = IsAdminTeam(team.Name) ? viewAdminRoleId : null
@@ -99,7 +96,7 @@ namespace Blueprint.Api.Infrastructure.Extensions
                     // if this user is not in Player, add it
                     if (!playerUserIds.Contains(user.Id))
                     {
-                        var newUser = new User() {
+                        var newUser = new CreateUserCommand() {
                             Id = user.Id,
                             Name = user.Name
                         };
@@ -110,6 +107,46 @@ namespace Blueprint.Api.Infrastructure.Extensions
                     await playerApiClient.AddUserToTeamAsync(team.Id, user.Id, ct);
                 });
                 await Task.WhenAll(userTasks);
+
+                // the MSEL's Admin team took the place of Player's own, so it is the one the admin users join
+                if (IsAdminTeam(team.Name) && adminUserIds != null)
+                {
+                    var memberIds = users.Select(u => u.Id).ToHashSet();
+                    foreach (var adminUserId in adminUserIds.Where(id => !memberIds.Contains(id)))
+                        await playerApiClient.AddUserToTeamAsync(team.Id, adminUserId, ct);
+                }
+            }
+        }
+
+        // Player needs a user record before it can put someone on a team, and a service account may never have signed in.
+        public static async Task EnsureUsersAsync(IEnumerable<Guid> userIds, PlayerApiClient playerApiClient, HashSet<Guid> playerUserIds, CancellationToken ct)
+        {
+            foreach (var userId in userIds.Distinct().Where(id => !playerUserIds.Contains(id)))
+            {
+                try
+                {
+                    await playerApiClient.CreateUserAsync(new CreateUserCommand() { Id = userId, Name = userId.ToString() }, ct);
+                }
+                catch (ApiException)
+                {
+                    // Another push may have created the same user since the user list was read, and Player reports a
+                    // duplicate as a server error. If the user is there, that's all this needed; if not, the create
+                    // error is the one worth reporting.
+                    bool exists;
+                    try
+                    {
+                        await playerApiClient.GetUserAsync(userId, ct);
+                        exists = true;
+                    }
+                    catch (ApiException)
+                    {
+                        exists = false;
+                    }
+
+                    if (!exists)
+                        throw;
+                }
+                playerUserIds.Add(userId);
             }
         }
 
@@ -161,21 +198,20 @@ namespace Blueprint.Api.Infrastructure.Extensions
                     .Replace("{vmUrl}", (clientOptions.VmUiUrl ?? "").TrimEnd('/'))
                     .Replace("{blueprintUrl}", clientOptions.BlueprintUiUrl ?? "");
 
-                var playerApplication = new Application() {
+                var applicationCommand = new CreateApplicationCommand() {
                     Name = application.Name,
                     Embeddable = application.Embeddable,
-                    ViewId = (Guid)msel.PlayerViewId,
                     Url = applicationUrl,
                     Icon = iconString,
                     LoadInBackground = application.LoadInBackground
                 };
-                playerApplication = await playerApiClient.CreateApplicationAsync((Guid)msel.PlayerViewId, playerApplication, ct);
+                var playerApplication = await playerApiClient.CreateApplicationAsync((Guid)msel.PlayerViewId, applicationCommand, ct);
 
                 // create the Player Team Applications sequentially to avoid overwhelming the API
                 var applicationTeams = allApplicationTeams.Where(apt => apt.PlayerApplicationId == application.Id).ToList();
                 foreach (var applicationTeam in applicationTeams)
                 {
-                    var applicationInstanceForm = new ApplicationInstanceForm() {
+                    var applicationInstanceForm = new CreateApplicationInstanceCommand() {
                         TeamId = applicationTeam.Team.Id,
                         ApplicationId = (Guid)playerApplication.Id,
                         DisplayOrder = applicationTeam.DisplayOrder
@@ -201,7 +237,7 @@ namespace Blueprint.Api.Infrastructure.Extensions
             {
                 try
                 {
-                    var playerUser = new User() { Id = user.Id, Name = user.Name };
+                    var playerUser = new CreateUserCommand() { Id = user.Id, Name = user.Name };
                     await playerApiClient.CreateUserAsync(playerUser, ct);
                 }
                 catch (System.Exception)

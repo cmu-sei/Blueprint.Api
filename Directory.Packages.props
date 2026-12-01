@@ -39,7 +39,7 @@
        output checked in under Blueprint.Api/Cite.Api.Client and Blueprint.Api/GalleryApiClient. -->
   <ItemGroup>
     <PackageVersion Include="caster.api.client" Version="1.5.0" />
-    <PackageVersion Include="Player.Api.Client" Version="3.2.0" />
+    <PackageVersion Include="Player.Api.Client" Version="3.5.2-local1" />
     <PackageVersion Include="steamfitter.api.client" Version="3.11.0" />
     <PackageVersion Include="TinCanStandard" Version="1.5.0" />
   </ItemGroup>

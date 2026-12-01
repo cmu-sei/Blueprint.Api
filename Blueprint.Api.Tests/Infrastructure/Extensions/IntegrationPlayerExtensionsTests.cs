@@ -231,17 +231,35 @@ public class IntegrationPlayerExtensionsTests(DatabaseFixture fixture) : Databas
         Assert.Single(handler.Sent, x => x.Path == $"api/teams/{admin.Id}/users/{actor.Id}");
     }
 
+    /// <remarks>Player answers a duplicate user create with a server error, so the user is looked up afterward.</remarks>
     [Fact]
     public async Task EnsureUsers_ToleratesAUserAnotherPushJustCreated()
     {
         var unknown = Guid.NewGuid();
         var playerUserIds = new HashSet<Guid>();
 
-        var handler = Handler().Answers("api/users", HttpStatusCode.Conflict);
+        var handler = Handler()
+            .Answers("api/users", HttpStatusCode.InternalServerError)
+            .AnswersJson($"api/users/{unknown}", UserJson);
 
         await IntegrationPlayerExtensions.EnsureUsersAsync([unknown], Client(handler), playerUserIds, Ct);
 
         Assert.Contains(unknown, playerUserIds);
+    }
+
+    [Fact]
+    public async Task EnsureUsers_FailsWhenTheUserCannotBeCreatedAndIsNotThere()
+    {
+        var unknown = Guid.NewGuid();
+        var playerUserIds = new HashSet<Guid>();
+
+        var handler = Handler()
+            .Answers("api/users", HttpStatusCode.InternalServerError)
+            .Answers($"api/users/{unknown}", HttpStatusCode.NotFound);
+
+        await Assert.ThrowsAsync<ApiException>(() =>
+            IntegrationPlayerExtensions.EnsureUsersAsync([unknown], Client(handler), playerUserIds, Ct));
+        Assert.Empty(playerUserIds);
     }
 
     [Fact]

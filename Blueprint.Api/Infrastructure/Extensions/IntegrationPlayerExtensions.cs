@@ -127,9 +127,11 @@ namespace Blueprint.Api.Infrastructure.Extensions
                 {
                     await playerApiClient.CreateUserAsync(new CreateUserCommand() { Id = userId, Name = userId.ToString() }, ct);
                 }
-                catch (ApiException ex) when (ex.StatusCode == (int)System.Net.HttpStatusCode.Conflict)
+                catch (ApiException)
                 {
-                    // another push created the same user between the user list and now
+                    // Another push may have created the same user since the user list was read, and Player reports a
+                    // duplicate as a server error. If the user is there, that's all this needed.
+                    await playerApiClient.GetUserAsync(userId, ct);
                 }
                 playerUserIds.Add(userId);
             }

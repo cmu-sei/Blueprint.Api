@@ -775,7 +775,9 @@ namespace Blueprint.Api.Services
                 await SendIntegrationStatusAsync(blueprintContext, msel.Id, "Pushing View to Player", ct);
                 // a MSEL that uses Caster has its Terraform provider's account on the view's admin team
                 IReadOnlyCollection<Guid> adminUserIds = msel.UseCaster ? [.. _clientOptions.CurrentValue.CasterServiceUserIds.Distinct()] : [];
+                currentProcessStep = "Player create service users";
                 await IntegrationPlayerExtensions.EnsureUsersAsync(adminUserIds, playerApiClient, playerUserIds, ct);
+                currentProcessStep = "Player create view";
                 await IntegrationPlayerExtensions.CreateViewAsync(msel, playerViewId, playerApiClient, blueprintContext, ct, adminUserIds);
                 // create the Player Teams
                 currentProcessStep = "Player create teams";

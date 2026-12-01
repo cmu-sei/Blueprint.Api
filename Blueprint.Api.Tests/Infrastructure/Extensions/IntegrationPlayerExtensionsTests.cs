@@ -247,7 +247,7 @@ public class IntegrationPlayerExtensionsTests(DatabaseFixture fixture) : Databas
             $$"""[{"id":"{{Guid.NewGuid()}}","name":"View Member"},{"id":"{{viewAdmin}}","name":"View Admin"}]""");
 
         var id = await IntegrationPlayerExtensions.GetViewAdminRoleIdAsync(
-            ApiClientsExtensions.GetHttpClient(handler.AsFactory(), "http://player.example/", null), Ct);
+            Client(handler), Ct);
 
         Assert.Equal(viewAdmin, id);
     }
@@ -258,7 +258,7 @@ public class IntegrationPlayerExtensionsTests(DatabaseFixture fixture) : Databas
         var handler = Handler().AnswersJson("api/team-roles", $$"""[{"id":"{{Guid.NewGuid()}}","name":"View Member"}]""");
 
         var ex = await Assert.ThrowsAsync<Exception>(() => IntegrationPlayerExtensions.GetViewAdminRoleIdAsync(
-            ApiClientsExtensions.GetHttpClient(handler.AsFactory(), "http://player.example/", null), Ct));
+            Client(handler), Ct));
 
         Assert.Contains("View Admin", ex.Message);
     }

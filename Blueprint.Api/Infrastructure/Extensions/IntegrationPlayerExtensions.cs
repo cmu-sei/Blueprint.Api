@@ -67,18 +67,11 @@ namespace Blueprint.Api.Infrastructure.Extensions
         }
 
         // The role Player gives its own Admin team, for a MSEL Admin team that takes its place.
-        // Player.Api.Client 3.2.0 predates team roles, so this reads them directly.
-        public static async Task<Guid> GetViewAdminRoleIdAsync(HttpClient playerHttpClient, CancellationToken ct)
+        public static async Task<Guid> GetViewAdminRoleIdAsync(PlayerApiClient playerApiClient, CancellationToken ct)
         {
-            var roles = await playerHttpClient.GetFromJsonAsync<List<PlayerTeamRole>>("api/team-roles", ct);
-            return roles?.FirstOrDefault(r => r.Name == ViewAdminRoleName)?.Id
+            var roles = await playerApiClient.GetTeamRolesAsync(ct);
+            return roles.FirstOrDefault(r => r.Name == ViewAdminRoleName)?.Id
                 ?? throw new Exception($"Player has no \"{ViewAdminRoleName}\" team role to give the MSEL's {PlayerAdminTeamName} team.");
-        }
-
-        private class PlayerTeamRole
-        {
-            public Guid Id { get; set; }
-            public string Name { get; set; }
         }
 
         // Create Player Teams for this MSEL. viewAdminRoleId is the role for a MSEL Admin team.

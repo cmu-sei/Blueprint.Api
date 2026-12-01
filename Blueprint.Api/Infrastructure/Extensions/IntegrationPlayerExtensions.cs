@@ -130,8 +130,21 @@ namespace Blueprint.Api.Infrastructure.Extensions
                 catch (ApiException)
                 {
                     // Another push may have created the same user since the user list was read, and Player reports a
-                    // duplicate as a server error. If the user is there, that's all this needed.
-                    await playerApiClient.GetUserAsync(userId, ct);
+                    // duplicate as a server error. If the user is there, that's all this needed; if not, the create
+                    // error is the one worth reporting.
+                    bool exists;
+                    try
+                    {
+                        await playerApiClient.GetUserAsync(userId, ct);
+                        exists = true;
+                    }
+                    catch (ApiException)
+                    {
+                        exists = false;
+                    }
+
+                    if (!exists)
+                        throw;
                 }
                 playerUserIds.Add(userId);
             }

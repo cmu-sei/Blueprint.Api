@@ -257,8 +257,10 @@ public class IntegrationPlayerExtensionsTests(DatabaseFixture fixture) : Databas
             .Answers("api/users", HttpStatusCode.InternalServerError)
             .Answers($"api/users/{unknown}", HttpStatusCode.NotFound);
 
-        await Assert.ThrowsAsync<ApiException>(() =>
+        // the create error is reported, not the lookup's 404
+        var ex = await Assert.ThrowsAsync<ApiException>(() =>
             IntegrationPlayerExtensions.EnsureUsersAsync([unknown], Client(handler), playerUserIds, Ct));
+        Assert.Equal((int)HttpStatusCode.InternalServerError, ex.StatusCode);
         Assert.Empty(playerUserIds);
     }
 

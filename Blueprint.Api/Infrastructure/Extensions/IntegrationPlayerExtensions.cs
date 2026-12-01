@@ -123,7 +123,14 @@ namespace Blueprint.Api.Infrastructure.Extensions
         {
             foreach (var userId in userIds.Distinct().Where(id => !playerUserIds.Contains(id)))
             {
-                await playerApiClient.CreateUserAsync(new CreateUserCommand() { Id = userId, Name = userId.ToString() }, ct);
+                try
+                {
+                    await playerApiClient.CreateUserAsync(new CreateUserCommand() { Id = userId, Name = userId.ToString() }, ct);
+                }
+                catch (ApiException ex) when (ex.StatusCode == (int)System.Net.HttpStatusCode.Conflict)
+                {
+                    // another push created the same user between the user list and now
+                }
                 playerUserIds.Add(userId);
             }
         }

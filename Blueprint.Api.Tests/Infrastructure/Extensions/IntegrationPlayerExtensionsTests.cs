@@ -188,7 +188,7 @@ public class IntegrationPlayerExtensionsTests(DatabaseFixture fixture) : Databas
         await IntegrationPlayerExtensions.CreateViewAsync(msel, null, Client(handler), null, Ct, [Guid.NewGuid()]);
 
         var form = Body(Assert.Single(handler.Sent).Body);
-        Assert.False(form.TryGetValue("adminUserIds", out var ids) && ids.ValueKind == JsonValueKind.Array && ids.GetArrayLength() > 0);
+        Assert.False(form.ContainsKey("adminUserIds") && form["adminUserIds"].ValueKind != JsonValueKind.Null);
     }
 
     [Fact]
@@ -229,6 +229,19 @@ public class IntegrationPlayerExtensionsTests(DatabaseFixture fixture) : Databas
             await Reload(msel.Id), Client(handler), null, [actor.Id], null, Ct, [actor.Id]);
 
         Assert.Single(handler.Sent, x => x.Path == $"api/teams/{admin.Id}/users/{actor.Id}");
+    }
+
+    [Fact]
+    public async Task EnsureUsers_ToleratesAUserAnotherPushJustCreated()
+    {
+        var unknown = Guid.NewGuid();
+        var playerUserIds = new HashSet<Guid>();
+
+        var handler = Handler().Answers("api/users", HttpStatusCode.Conflict);
+
+        await IntegrationPlayerExtensions.EnsureUsersAsync([unknown], Client(handler), playerUserIds, Ct);
+
+        Assert.Contains(unknown, playerUserIds);
     }
 
     [Fact]

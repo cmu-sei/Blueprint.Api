@@ -213,6 +213,25 @@ public class IntegrationPlayerExtensionsTests(DatabaseFixture fixture) : Databas
     }
 
     [Fact]
+    public async Task CreateTeams_DoesNotAddAnAdminUserWhoIsAlreadyOnTheMselAdminTeam()
+    {
+        var msel = await SeedMsel();
+        var admin = TestData.Team(msel.Id);
+        admin.Name = "Admin";
+        await Seed(admin);
+        var actor = await Actor().WithName("Ada").OnTeam(admin).SeedAsync();
+
+        var handler = Handler()
+            .AnswersJson($"api/views/{ViewId}/teams", TeamJson, HttpStatusCode.Created)
+            .AnswersJson($"api/teams/{admin.Id}/users/{actor.Id}", UserJson);
+
+        await IntegrationPlayerExtensions.CreateTeamsAsync(
+            await Reload(msel.Id), Client(handler), null, [actor.Id], null, Ct, [actor.Id]);
+
+        Assert.Single(handler.Sent, x => x.Path == $"api/teams/{admin.Id}/users/{actor.Id}");
+    }
+
+    [Fact]
     public async Task EnsureUsers_CreatesOnlyTheUsersPlayerDoesNotHave()
     {
         var known = Guid.NewGuid();

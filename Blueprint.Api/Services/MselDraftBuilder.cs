@@ -337,8 +337,6 @@ namespace Blueprint.Api.Services
             return AddPage(mselEntity, $"{mselEntity.Name} Read-In", draft.ReadIn);
         }
 
-        /// <summary>What needs the whole MSEL: the overview, the facilitator guide, the profile pages and the Player applications</summary>
-        /// <summary>The catalog metadata on the Info page; the template's stays where the draft has none</summary>
         /// <summary>
         /// Gives each organization, and each team the set names a domain for, the domain the indicator set wrote for it, so the
         /// documents and the range agree. A domain the planner or the template already set is kept, and only a reserved domain
@@ -358,6 +356,7 @@ namespace Blueprint.Api.Services
             }
         }
 
+        /// <summary>The catalog metadata on the Info page; the template's stays where the draft has none</summary>
         public static void SetMetadata(MselEntity mselEntity, MselDraftMetadata metadata)
         {
             if (metadata == null)
@@ -370,6 +369,7 @@ namespace Blueprint.Api.Services
             mselEntity.Language = metadata.Language ?? mselEntity.Language;
         }
 
+        /// <summary>What needs the whole MSEL: the overview, the facilitator guide, the profile pages and the Player applications</summary>
         public static void Finish(MselEntity mselEntity, MselDraft draft, MselPageEntity readInPage)
         {
             // the overview and profiles are pages every participant can see, and part of the playbook;

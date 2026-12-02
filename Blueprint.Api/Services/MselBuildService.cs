@@ -24,10 +24,6 @@ using Microsoft.Extensions.Logging;
 
 namespace Blueprint.Api.Services
 {
-    /// <summary>
-    /// What the stages of building a MSEL from its AI draft keep between requests: the draft so far, what it was written
-    /// from, and what has been written. Kept as JSON on the MSEL, so a build can stop and resume.
-    /// </summary>
     /// <summary>The stages a MSEL built from its AI draft goes through; none once it is built</summary>
     public static class MselBuildStage
     {
@@ -36,6 +32,10 @@ namespace Blueprint.Api.Services
         public const string Finish = "Finish";
     }
 
+    /// <summary>
+    /// What the stages of building a MSEL from its AI draft keep between requests: the draft so far, what it was written
+    /// from, and what has been written. Kept as JSON on the MSEL, so a build can stop and resume.
+    /// </summary>
     public class MselBuildState
     {
         public Guid TemplateMselId { get; set; }

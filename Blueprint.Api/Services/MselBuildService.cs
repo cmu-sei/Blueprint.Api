@@ -150,6 +150,8 @@ namespace Blueprint.Api.Services
 
         public async Task<MselBuildStatus> WriteInjectsAsync(Guid mselId, string connectionId, bool hasSystemPermission, CancellationToken ct)
         {
+            // a caller who may not build this MSEL is refused before taking the step, so they cannot hold it from its builder
+            await AuthorizeAsync(mselId, hasSystemPermission, ct);
             // one outline at a time: a second, from a tab that was taken over, would add every inject again
             using var step = _claims.Run(mselId, MselBuildStage.Injects, "The MSEL's injects are");
             var (msel, state) = await LoadAsync(mselId, connectionId, hasSystemPermission, MselBuildStage.Injects, ct);
@@ -194,6 +196,8 @@ namespace Blueprint.Api.Services
 
         public async Task<MselBuildContent> WriteRowAsync(Guid mselId, Guid scenarioEventId, string connectionId, bool hasSystemPermission, CancellationToken ct)
         {
+            // a caller who may not build this MSEL is refused before taking the step, so they cannot hold it from its builder
+            await AuthorizeAsync(mselId, hasSystemPermission, ct);
             using var step = _claims.Run(mselId, scenarioEventId.ToString(), "That inject is");
             var (msel, state) = await LoadAsync(mselId, connectionId, hasSystemPermission, MselBuildStage.Articles, ct);
             if (!state.Rows.TryGetValue(scenarioEventId, out var index))
@@ -218,6 +222,8 @@ namespace Blueprint.Api.Services
 
         public async Task<ArticleDraftResult> WriteArticleAsync(Guid mselId, Guid scenarioEventId, string connectionId, bool hasSystemPermission, CancellationToken ct)
         {
+            // a caller who may not build this MSEL is refused before taking the step, so they cannot hold it from its builder
+            await AuthorizeAsync(mselId, hasSystemPermission, ct);
             using var step = _claims.Run(mselId, scenarioEventId.ToString(), "That article is");
             var (msel, state) = await LoadAsync(mselId, connectionId, hasSystemPermission, MselBuildStage.Articles, ct);
             if (!state.Articles.TryGetValue(scenarioEventId, out var index))
@@ -240,6 +246,8 @@ namespace Blueprint.Api.Services
 
         public async Task<ProfileDraftResult> WriteProfileAsync(Guid mselId, Guid ownerId, string connectionId, bool hasSystemPermission, CancellationToken ct)
         {
+            // a caller who may not build this MSEL is refused before taking the step, so they cannot hold it from its builder
+            await AuthorizeAsync(mselId, hasSystemPermission, ct);
             using var step = _claims.Run(mselId, ownerId.ToString(), "That profile is");
             var (msel, state) = await LoadAsync(mselId, connectionId, hasSystemPermission, MselBuildStage.Articles, ct);
             if (!state.Profiles.Contains(ownerId))
@@ -272,6 +280,8 @@ namespace Blueprint.Api.Services
 
         public async Task<MselBuildStatus> FinishAsync(Guid mselId, string connectionId, bool hasSystemPermission, CancellationToken ct)
         {
+            // a caller who may not build this MSEL is refused before taking the step, so they cannot hold it from its builder
+            await AuthorizeAsync(mselId, hasSystemPermission, ct);
             // one finish at a time: a second would add the pages and Player applications again
             using var step = _claims.Run(mselId, MselBuildStage.Finish, "The MSEL's pages, Player applications and CITE are");
             var (msel, state) = await LoadAsync(mselId, connectionId, hasSystemPermission, null, ct);

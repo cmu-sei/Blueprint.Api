@@ -454,6 +454,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "importMselDraft")]
         public async Task<IActionResult> ImportDraftAsync([FromBody] MselDraftImport draftImport, CancellationToken ct)
         {
+            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
             if (!await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct))
                 throw new ForbiddenException();
 

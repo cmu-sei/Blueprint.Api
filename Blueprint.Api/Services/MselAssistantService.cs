@@ -281,7 +281,9 @@ Rules:
                         Email = team.Email,
                         canTeamLeaderInvite = team.canTeamLeaderInvite,
                         canTeamMemberInvite = team.canTeamMemberInvite,
-                        CasterTeamVariable = team.CasterTeamVariable
+                        CasterTeamVariable = team.CasterTeamVariable,
+                        // an edit leaves out what it does not change, and the update would clear it
+                        Domain = team.Domain
                     }, permissions.EditMsels, ct);
                     break;
                 }
@@ -305,7 +307,8 @@ Rules:
                         Name = change.Name ?? organization.Name,
                         Summary = change.Summary ?? organization.Summary,
                         Description = change.Description ?? organization.Description,
-                        Email = organization.Email
+                        Email = organization.Email,
+                        Domain = organization.Domain
                     }, permissions.EditMsels, permissions.ManageOrganizations, ct);
                     break;
                 }

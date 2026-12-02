@@ -143,6 +143,35 @@ public class MselAssistEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
         Assert.Equal("What participants know", (await db.Cards.SingleAsync(c => c.MselId == msel.Id && c.Name == "Situation", Ct)).Description);
     }
 
+    /// <summary>
+    /// An edit of a team or organization keeps its Domain, which the change does not mention, and a target written in
+    /// another case than the stored one still finds its row.
+    /// </summary>
+    [Fact]
+    public async Task Apply_KeepsTheDomain_AndFindsATargetWhateverItsCase()
+    {
+        var (msel, blue) = await SeedMsel();
+        await using (var context = NewContext())
+        {
+            await context.Teams.Where(t => t.Id == blue.Id).ExecuteUpdateAsync(x => x.SetProperty(t => t.Domain, "blue.example"), Ct);
+            await context.Organizations.Where(o => o.MselId == msel.Id).ExecuteUpdateAsync(x => x.SetProperty(o => o.Domain, "news.example"), Ct);
+        }
+        var admin = await Actor().WithAllSystemPermissions().SeedAsync();
+
+        var result = await Read<MselAssistApplyResult>(await Apply(admin, msel.Id,
+            new MselChange { Op = "team.update", Target = "blue", Description = "Defends the plant" },
+            new MselChange { Op = "organization.update", Target = "news", Summary = "Regional outlet" },
+            new MselChange { Op = "card.update", Target = "situation", Description = "What participants know" }));
+
+        Assert.All(result.Results, r => Assert.True(r.Applied, $"{r.Label}: {r.Error}"));
+        await using var db = NewContext();
+        var team = await db.Teams.SingleAsync(t => t.Id == blue.Id, Ct);
+        Assert.Equal("Defends the plant", team.Description);
+        Assert.Equal("blue.example", team.Domain);
+        Assert.Equal("news.example", (await db.Organizations.SingleAsync(o => o.MselId == msel.Id && o.ShortName == "NEWS", Ct)).Domain);
+        Assert.Equal("What participants know", (await db.Cards.SingleAsync(c => c.MselId == msel.Id && c.Name == "Situation", Ct)).Description);
+    }
+
     /// <summary>A change that was possible when proposed but not now is reported, and the rest still apply.</summary>
     [Fact]
     public async Task Apply_ChecksEachChangeAgainstTheMselAsItIsNow()

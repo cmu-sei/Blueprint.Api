@@ -221,7 +221,7 @@ public class SeededTemplateCopyTests(DatabaseFixture fixture, BlueprintAppFactor
     private void SeedFromTheShippedSeedFile()
     {
         var log = new RecordingLogger<Blueprint.Api.Program>();
-        var builder = Host.CreateEmptyApplicationBuilder(
+        var builder = Microsoft.Extensions.Hosting.Host.CreateEmptyApplicationBuilder(
             new HostApplicationBuilderSettings { ContentRootPath = AppContext.BaseDirectory });
 
         builder.Services.AddSingleton<ILogger<Blueprint.Api.Program>>(log);

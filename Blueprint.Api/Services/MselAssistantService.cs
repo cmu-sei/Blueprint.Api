@@ -1349,7 +1349,6 @@ Rules:
                             break;
                         }
                         change.Target = field.Name;
-                        change.Target = field.Name;
                         if (change.DataType != null)
                             change.DataType = ColumnType(change.DataType) == field.DataType.ToString() ? null : ColumnType(change.DataType);
                         change.Options = change.Options == null ? null : CleanOptions(change.Options);
@@ -1414,7 +1413,6 @@ Rules:
                             problem = $"there is no page {change.Target}";
                             break;
                         }
-                        change.Target = page.Name;
                         change.Target = page.Name;
                         change.Content = change.Content == null ? null : PageHtml(change.Content, warnings);
                         if (change.Content == page.Content)

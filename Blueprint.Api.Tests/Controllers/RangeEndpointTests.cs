@@ -464,7 +464,10 @@ public class RangeEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fac
         var (msel, team, _) = await SeedRange();
         var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
         var host = await ReadBack(db => db.Hosts.Include(h => h.Interfaces).SingleAsync(h => h.MselId == msel.Id, Ct));
-        var before = host.DateModified;
+        // seeding leaves DateModified empty, so give it a known old value the edit has to replace
+        var before = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        await using (var context = NewContext())
+            await context.Hosts.Where(h => h.Id == host.Id).ExecuteUpdateAsync(x => x.SetProperty(h => h.DateModified, before), Ct);
 
         var response = await Client(actor).PutAsJsonAsync($"api/hosts/{host.Id}", new ViewModels.Host
         {
@@ -476,7 +479,7 @@ public class RangeEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fac
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var after = await ReadBack(db => db.Hosts.SingleAsync(h => h.Id == host.Id, Ct));
-        Assert.True(after.DateModified > before || before == default);
+        Assert.True(after.DateModified > before);
         Assert.Equal(actor.Id, after.ModifiedBy);
     }
 

@@ -84,12 +84,9 @@ namespace Blueprint.Api.Services
             var assessment = draft.Design?.CiteAssessment;
             if (assessment is null or MselDraftRules.NoAssessment or MselDraftRules.TemplateModel)
                 return;
-            // a template that authors its own model hands the MSEL a copy; the draft does not write over it
-            if (msel.ScoringModel != null)
-            {
-                addChange("citeScoringModel", $"Kept the template's own CITE scoring model \"{msel.ScoringModel.Description}\". Review it under the CITE settings on the Info tab.");
-                return;
-            }
+            // a template that authors its own model hands the MSEL a copy, which the design keeps by default (Template); another
+            // model chosen in the design replaces it, so the MSEL is scored as its overview and pages say
+            var inherited = msel.ScoringModel;
             MselScoringModelEntity model;
             if (assessment == MselDraftRules.QuestionsByMove)
             {
@@ -128,7 +125,18 @@ namespace Blueprint.Api.Services
                     option.CreatedBy = msel.CreatedBy;
                 }
             }
-            msel.ScoringModel = model;
+            if (inherited == null)
+                msel.ScoringModel = model;
+            else
+            {
+                // the copy is kept as the row and given the chosen model's fields and categories, since a MSEL has one model
+                var replaced = inherited.Description;
+                model.CopyFieldsTo(inherited);
+                inherited.Categories.Clear();
+                foreach (var category in model.Categories)
+                    inherited.Categories.Add(category);
+                addChange("citeScoringModel", $"Replaced the template's CITE scoring model \"{replaced}\" with the one chosen in the design.");
+            }
             // the MSEL's own model is pushed, so no CITE model is linked beside it
             msel.CiteScoringModelId = null;
             msel.CiteScoringModelName = null;

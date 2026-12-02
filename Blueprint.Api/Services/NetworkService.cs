@@ -108,10 +108,12 @@ namespace Blueprint.Api.Services
             entity.Name = name;
             entity.Range = RangeRules.Range(network.Range, name);
             // a new range must still hold the addresses of the hosts already on the network
-            if (entity.Range != null && _context.Entry(entity).State != EntityState.Added)
+            // a network being created has no hosts yet (it is not tracked until after this), and a caller-chosen id must not
+            // read another MSEL's hosts, so only a stored network of this MSEL is checked
+            if (entity.Range != null && _context.Entry(entity).State is EntityState.Unchanged or EntityState.Modified)
             {
                 var outside = await _context.HostInterfaces
-                    .Where(i => i.NetworkId == entity.Id && i.Address != null)
+                    .Where(i => i.NetworkId == entity.Id && i.Host.MselId == entity.MselId && i.Address != null)
                     .Select(i => new { i.Address, HostName = i.Host.Name })
                     .ToListAsync(ct);
                 var first = outside.FirstOrDefault(i => !RangeRules.InRange(i.Address, entity.Range));

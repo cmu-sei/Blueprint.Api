@@ -434,6 +434,26 @@ public class RangeEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fac
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
+    /// <summary>
+    /// A create with another MSEL's network id is refused for the id, without reading that MSEL's hosts: the range check
+    /// that names a host outside the range runs only for a stored network of the caller's MSEL.
+    /// </summary>
+    [Fact]
+    public async Task CreateNetwork_WithAnotherMselsNetworkId_DoesNotNameItsHosts()
+    {
+        var (other, _, _) = await SeedRange();
+        var otherNetwork = await ReadBack(db => db.Networks.SingleAsync(n => n.MselId == other.Id, Ct));
+        var (msel, _, _) = await SeedMsel();
+        var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
+
+        var response = await Client(actor).PostAsJsonAsync("api/networks", new ViewModels.Network { Id = otherNetwork.Id, MselId = msel.Id, Name = "probe", Range = "192.168.0.0/24" }, Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync(Ct);
+        Assert.DoesNotContain("10.20.0.10", body);
+        Assert.DoesNotContain("of host", body);
+    }
+
     /// <summary>An edit of only a host's interfaces or links still stamps the host as modified.</summary>
     [Fact]
     public async Task UpdateHost_OfOnlyItsLinks_StampsTheHost()

@@ -198,7 +198,8 @@ public class AiUsageEndpointTests(DatabaseFixture fixture, AiEnabledFactory fact
     {
         var template = TestData.Msel(isTemplate: true);
         await Seed(template, TestData.DataField(template.Id, name: "Title", displayOrder: 1));
-        var planner = await Actor().WithSystemPermissions(SystemPermission.CreateMsels).SeedAsync();
+        // importing a draft is an AI route, so it needs UseAi
+        var planner = await Actor().WithSystemPermissions(SystemPermission.CreateMsels, SystemPermission.UseAi).SeedAsync();
         var draftId = Guid.NewGuid();
         var mine = Usage(null, "draft", "test-model", 1000, 1000, draftId: draftId, createdBy: planner.Id);
         var theirs = Usage(null, "article", "test-model", 1000, 1000, draftId: draftId, createdBy: Guid.NewGuid());

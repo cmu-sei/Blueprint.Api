@@ -63,15 +63,20 @@ namespace Blueprint.Api.Infrastructure.Extensions
             address = null;
             if (text.Contains('/') || text.Contains('%') || !IPAddress.TryParse(text, out var parsed))
                 return false;
+            // IPAddress.TryParse reads an IPv4 part with a leading zero as octal (010 = 8) and 0x0a as hex, so each part must
+            // be a plain decimal 0-255; the UI makes the same check
             var wellFormed = parsed.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6
                 ? text.Contains(':')
-                : text.Split('.').Length == 4;
+                : text.Split('.') is { Length: 4 } parts && parts.All(IsDecimalOctet);
             if (!wellFormed)
                 return false;
             address = parsed;
 
             return true;
         }
+
+        private static bool IsDecimalOctet(string part) =>
+            part.Length is > 0 and <= 3 && part.All(char.IsAsciiDigit) && (part.Length == 1 || part[0] != '0') && int.Parse(part) <= 255;
 
         /// <summary>Whether <paramref name="address"/> is inside <paramref name="range"/>; true when either is not planned.</summary>
         public static bool InRange(string address, string range) =>

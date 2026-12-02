@@ -387,6 +387,8 @@ public class RangeEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fac
     /// <summary>An address or range must be written in full: IPAddress would read 10.20 as 10.0.0.20 and take a scope id.</summary>
     [Theory]
     [InlineData("10.20")]
+    [InlineData("010.20.0.1")]
+    [InlineData("0x0a.20.0.1")]
     [InlineData("1")]
     [InlineData("fe80::1%eth0")]
     [InlineData("10.20.0.1/24")]
@@ -410,6 +412,7 @@ public class RangeEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fac
     [Theory]
     [InlineData("10.20.0.0/+24")]
     [InlineData("10.20/16")]
+    [InlineData("010.20.0.0/24")]
     [InlineData("10.20.0.0/ 24")]
     public async Task CreateNetwork_RefusesALooseRange(string range)
     {

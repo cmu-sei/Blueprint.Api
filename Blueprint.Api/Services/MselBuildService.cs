@@ -321,7 +321,7 @@ namespace Blueprint.Api.Services
                 var comma = dataUri?.IndexOf(',') ?? -1;
                 if (comma < 0 || !dataUri.StartsWith("data:", StringComparison.Ordinal))
                     return;
-                var contentType = dataUri[5..dataUri.IndexOf(';')];
+                var contentType = GalleryArticleHtml.DataUriType(dataUri);
                 _context.MselImages.Add(new MselImageEntity { MselId = msel.Id, Data = Convert.FromBase64String(dataUri[(comma + 1)..]), ContentType = contentType });
                 msel.ImageDateModified = DateTime.UtcNow;
                 changes.Add("Made the MSEL's picture from its scenario.");

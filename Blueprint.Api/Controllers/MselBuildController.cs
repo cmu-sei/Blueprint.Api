@@ -110,6 +110,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "saveMselArticle")]
         public async Task<IActionResult> SaveArticleAsync(Guid id, Guid scenarioEventId, [FromBody] MselBuildContent content, [FromQuery] string connectionId, CancellationToken ct)
         {
+            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
             await _mselBuildService.SaveArticleAsync(id, scenarioEventId, content?.Html, connectionId, await CanEditAllAsync(ct), ct);
             return NoContent();
         }
@@ -130,6 +131,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "saveMselProfile")]
         public async Task<IActionResult> SaveProfileAsync(Guid id, Guid ownerId, [FromBody] MselBuildContent content, [FromQuery] string connectionId, CancellationToken ct)
         {
+            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
             await _mselBuildService.SaveProfileAsync(id, ownerId, content?.Html, connectionId, await CanEditAllAsync(ct), ct);
             return NoContent();
         }
@@ -157,8 +159,12 @@ namespace Blueprint.Api.Controllers
         [HttpPost("msels/{id}/ai-draft/claim")]
         [ProducesResponseType(typeof(MselBuildBuilder), (int)HttpStatusCode.OK)]
         [SwaggerOperation(OperationId = "claimMselBuild")]
-        public async Task<IActionResult> ClaimAsync(Guid id, [FromQuery] string connectionId, [FromQuery] bool takeOver, CancellationToken ct) =>
-            Ok(await _mselBuildService.ClaimAsync(id, connectionId, takeOver, await CanEditAllAsync(ct), ct));
+        public async Task<IActionResult> ClaimAsync(Guid id, [FromQuery] string connectionId, [FromQuery] bool takeOver, CancellationToken ct)
+        {
+            // claiming, or taking over, an AI build stops the builder who has it, so it needs UseAi like the build's steps
+            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            return Ok(await _mselBuildService.ClaimAsync(id, connectionId, takeOver, await CanEditAllAsync(ct), ct));
+        }
 
         /// <summary> Stop building a MSEL with AI in this browser tab </summary>
         /// <remarks> Frees the build for another tab; what is written stays. </remarks>
@@ -167,6 +173,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "releaseMselBuild")]
         public async Task<IActionResult> ReleaseAsync(Guid id, [FromQuery] string connectionId, CancellationToken ct)
         {
+            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
             await _mselBuildService.ReleaseAsync(id, connectionId, await CanEditAllAsync(ct), ct);
             return NoContent();
         }

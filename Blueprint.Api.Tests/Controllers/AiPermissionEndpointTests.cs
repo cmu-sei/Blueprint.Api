@@ -35,6 +35,11 @@ public class AiPermissionEndpointTests(DatabaseFixture fixture, AiEnabledFactory
         { "POST", "api/msels/ai-draft" },
         { "POST", "api/msels/ai-draft/article" },
         { "POST", "api/msels/ai-draft/profile" },
+        { "POST", "api/msels/ai-draft/import" },
+        { "PUT", "api/msels/{msel}/ai-draft/articles/{msel}" },
+        { "PUT", "api/msels/{msel}/ai-draft/profiles/{msel}" },
+        { "POST", "api/msels/{msel}/ai-draft/claim" },
+        { "DELETE", "api/msels/{msel}/ai-draft/claim" },
         { "POST", "api/msels/{msel}/ai-draft/injects" },
         { "POST", "api/msels/{msel}/ai-draft/rows/{msel}" },
         { "POST", "api/msels/{msel}/ai-draft/articles/{msel}" },
@@ -60,7 +65,7 @@ public class AiPermissionEndpointTests(DatabaseFixture fixture, AiEnabledFactory
         await Seed(msel);
         var actor = await Actor().WithSystemPermissions(AuthoringWithoutAi).OnMsel(msel, MselRole.Owner).SeedAsync();
         var request = new HttpRequestMessage(new HttpMethod(method), route.Replace("{msel}", msel.Id.ToString()));
-        if (method == "POST")
+        if (method is "POST" or "PUT")
             request.Content = JsonContent.Create(new { });
 
         var response = await Client(actor).SendAsync(request, Ct);

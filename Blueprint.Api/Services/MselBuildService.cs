@@ -175,13 +175,14 @@ namespace Blueprint.Api.Services
                 .Where(x => created.ContainsKey(x.inject) && ArticleFields.IsArticle(msel, x.inject.Values))
                 .ToDictionary(x => created[x.inject].Id, x => x.index);
             // a row that is not an article still has its long columns to write, one row at a time
+            // an article's own long columns besides its body, such as controller notes, are written as a row's are
             var longFields = MselDraftService.LongFields(msel.DataFields);
-            state.Rows = longFields.Any()
-                ? draft.Injects
-                    .Select((inject, index) => (inject, index))
-                    .Where(x => created.ContainsKey(x.inject) && !state.Articles.ContainsKey(created[x.inject].Id))
-                    .ToDictionary(x => created[x.inject].Id, x => x.index)
-                : new Dictionary<Guid, int>();
+            var articleBody = ArticleFields.Body(msel);
+            state.Rows = draft.Injects
+                .Select((inject, index) => (inject, index))
+                .Where(x => created.ContainsKey(x.inject)
+                    && RowFields(longFields, articleBody, state.Articles.ContainsKey(created[x.inject].Id)).Any())
+                .ToDictionary(x => created[x.inject].Id, x => x.index);
             var drafted = new HashSet<string>(draft.Teams.Select(t => t.ShortName).Concat(draft.Organizations.Select(o => o.ShortName)), StringComparer.OrdinalIgnoreCase);
             state.Profiles = msel.Teams.Where(t => drafted.Contains(t.ShortName)).Select(t => t.Id)
                 .Concat(msel.Organizations.Where(o => drafted.Contains(o.ShortName)).Select(o => o.Id))
@@ -204,7 +205,8 @@ namespace Blueprint.Api.Services
                 throw new BadRequestException("That row is not one of the drafted injects.");
             string first = null;
             var replaced = new List<IndicatorCheck.Replacement>();
-            foreach (var field in MselDraftService.LongFields(msel.DataFields))
+            // an article's body is the article step's to write
+            foreach (var field in RowFields(MselDraftService.LongFields(msel.DataFields), ArticleFields.Body(msel), state.Articles.ContainsKey(scenarioEventId)))
             {
                 var html = await _mselDraftService.WriteInjectTextAsync(msel, state.Draft, index, field, ct);
                 // every address, domain, hash and sender the scenario's indicator set does not have becomes one it has
@@ -502,6 +504,10 @@ namespace Blueprint.Api.Services
                 await _aiUsageService.LinkDraftAsync(draftId, msel.Id, ct);
         }
 
+        // the long columns a row's step writes: all of them, or for a Gallery article all but its body
+        private static IEnumerable<DataFieldEntity> RowFields(IEnumerable<DataFieldEntity> longFields, DataFieldEntity articleBody, bool isArticle) =>
+            isArticle && articleBody != null ? longFields.Where(f => f.Id != articleBody.Id) : longFields;
+
         private async Task<MselBuildStatus> StatusAsync(MselEntity msel, MselBuildState state, CancellationToken ct)
         {
             var status = new MselBuildStatus { MselId = msel.Id, Stage = msel.AiDraftStage, Parallel = Math.Max(1, _aiOptions.Parallel), Builder = Builder(_claims.Holder(msel.Id)) };
@@ -533,7 +539,7 @@ namespace Blueprint.Api.Services
                 .Select(id => new MselBuildItem { Id = id, Kind = "article", Name = Title(id) })
                 .ToList();
             status.Injects = state.Rows.OrderBy(r => r.Value).Select(r => r.Key)
-                .Where(id => longFields.Any(f => !Has(id, f)))
+                .Where(id => longFields.Any(f => !(state.Articles.ContainsKey(id) && f == body?.Id) && !Has(id, f)))
                 .Select(id => new MselBuildItem { Id = id, Kind = "inject", Name = Title(id) })
                 .ToList();
             var owners = await _context.Teams.AsNoTracking().Where(t => state.Profiles.Contains(t.Id)).Select(t => new { t.Id, t.ShortName, t.Description, Kind = "team" })

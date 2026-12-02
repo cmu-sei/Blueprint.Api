@@ -265,13 +265,14 @@ public class MselBuildEndpointTests(DatabaseFixture fixture, AiEnabledFactory fa
 
     /// <summary>
     /// A Gallery article's other long columns, such as controller notes, are written as a row's are; the row step leaves the
-    /// article's body to the article step.
+    /// article's body to the article step, and the columns the server fills, such as the expected action, alone.
     /// </summary>
     [Fact]
     public async Task ArticleRows_GetTheirOtherLongColumnsWritten()
     {
         var template = await SeedTemplate();
-        await Seed(TestData.DataField(template.Id, dataType: DataFieldType.Html, name: "Controller Notes", displayOrder: 5));
+        await Seed(TestData.DataField(template.Id, dataType: DataFieldType.Html, name: "Controller Notes", displayOrder: 5),
+            TestData.DataField(template.Id, dataType: DataFieldType.Html, name: "Expected Actions", displayOrder: 6));
         var (mselId, planner) = await CreateFromDesign(template);
         var status = await Read<MselBuildStatus>(await Client(planner).PostAsync($"/api/msels/{mselId}/ai-draft/injects", null, Ct));
         var article = status.Articles.Single();
@@ -282,6 +283,8 @@ public class MselBuildEndpointTests(DatabaseFixture fixture, AiEnabledFactory fa
         var rowCalls = _calls.Where(c => c.Prompt.Contains("Its outline:")).Select(c => c.Prompt).ToList();
         Assert.Contains(rowCalls, p => p.Contains("Write the Controller Notes of inject #1"));
         Assert.DoesNotContain(rowCalls, p => p.Contains("Write the Details of inject #1"));
+        // the expected action is filled from the outline, so the row step does not write over it
+        Assert.DoesNotContain(rowCalls, p => p.Contains("Write the Expected Actions of inject #1"));
         var remaining = await Read<MselBuildStatus>(await Client(planner).GetAsync($"/api/msels/{mselId}/ai-draft", Ct));
         Assert.DoesNotContain(remaining.Injects, i => i.Id == article.Id);
         Assert.Contains(remaining.Articles, a => a.Id == article.Id);

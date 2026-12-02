@@ -199,7 +199,8 @@ namespace Blueprint.Api.Services
         {
             // a caller who may not build this MSEL is refused before taking the step, so they cannot hold it from its builder
             await AuthorizeAsync(mselId, hasSystemPermission, ct);
-            using var step = _claims.Run(mselId, scenarioEventId.ToString(), "That inject is");
+            // its own key: an article's row columns and its body are written at the same time, by different steps
+            using var step = _claims.Run(mselId, "row:" + scenarioEventId, "That inject is");
             var (msel, state) = await LoadAsync(mselId, connectionId, hasSystemPermission, MselBuildStage.Articles, ct);
             if (!state.Rows.TryGetValue(scenarioEventId, out var index))
                 throw new BadRequestException("That row is not one of the drafted injects.");
@@ -504,9 +505,10 @@ namespace Blueprint.Api.Services
                 await _aiUsageService.LinkDraftAsync(draftId, msel.Id, ct);
         }
 
-        // the long columns a row's step writes: all of them, or for a Gallery article all but its body
+        // the long columns a row's step writes: not those the server fills, such as the expected action, and for a Gallery
+        // article not its body, which the article step writes
         private static IEnumerable<DataFieldEntity> RowFields(IEnumerable<DataFieldEntity> longFields, DataFieldEntity articleBody, bool isArticle) =>
-            isArticle && articleBody != null ? longFields.Where(f => f.Id != articleBody.Id) : longFields;
+            longFields.Where(f => !MselDraftRules.IsServerFilled(f) && !(isArticle && articleBody != null && f.Id == articleBody.Id));
 
         private async Task<MselBuildStatus> StatusAsync(MselEntity msel, MselBuildState state, CancellationToken ct)
         {
@@ -520,7 +522,7 @@ namespace Blueprint.Api.Services
             var fields = await _context.DataFields.AsNoTracking().Where(f => f.MselId == msel.Id).ToListAsync(ct);
             var body = msel.UseGallery || fields.Any(f => f.GalleryArticleParameter == nameof(Data.Enumerations.GalleryArticleParameter.Description))
                 ? fields.FirstOrDefault(f => f.GalleryArticleParameter == nameof(Data.Enumerations.GalleryArticleParameter.Description)) : null;
-            var longFields = MselDraftService.LongFields(fields).Select(f => f.Id).ToList();
+            var longFields = MselDraftService.LongFields(fields);
             var ids = state.Articles.Keys.Concat(state.Rows.Keys).ToList();
             var events = await _context.ScenarioEvents.AsNoTracking()
                 .Where(e => ids.Contains(e.Id))
@@ -539,7 +541,7 @@ namespace Blueprint.Api.Services
                 .Select(id => new MselBuildItem { Id = id, Kind = "article", Name = Title(id) })
                 .ToList();
             status.Injects = state.Rows.OrderBy(r => r.Value).Select(r => r.Key)
-                .Where(id => longFields.Any(f => !(state.Articles.ContainsKey(id) && f == body?.Id) && !Has(id, f)))
+                .Where(id => RowFields(longFields, body, state.Articles.ContainsKey(id)).Any(f => !Has(id, f.Id)))
                 .Select(id => new MselBuildItem { Id = id, Kind = "inject", Name = Title(id) })
                 .ToList();
             var owners = await _context.Teams.AsNoTracking().Where(t => state.Profiles.Contains(t.Id)).Select(t => new { t.Id, t.ShortName, t.Description, Kind = "team" })

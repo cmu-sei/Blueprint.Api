@@ -132,6 +132,8 @@ namespace Blueprint.Api.Services
                 // the copy is kept as the row and given the chosen model's fields and categories, since a MSEL has one model
                 var replaced = inherited.Description;
                 model.CopyFieldsTo(inherited);
+                // CopyFieldsTo leaves the display out, as each side maps it; the matrix CITE shows beside the model is the chosen one's
+                inherited.RightSideDisplay = model.RightSideDisplay;
                 inherited.Categories.Clear();
                 foreach (var category in model.Categories)
                     inherited.Categories.Add(category);

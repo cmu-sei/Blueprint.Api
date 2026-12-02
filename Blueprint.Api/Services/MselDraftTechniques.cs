@@ -41,12 +41,8 @@ namespace Blueprint.Api.Services
                 .ToList();
             if (named.Count == 0)
                 return;
+            // the pool is the MSEL's own, so it is filled whether or not the template has a column to show them per inject
             var field = msel.DataFields.FirstOrDefault(f => f.DataType == DataFieldType.AttackTechnique);
-            if (field == null)
-            {
-                note("The injects name ATT&CK techniques, which stay in their text: the template has no attack technique column.");
-                return;
-            }
 
             var wanted = named.SelectMany(x => x.ids).Select(id => id.ToUpperInvariant()).Distinct().ToList();
             var candidates = await db.Techniques.AsNoTracking()
@@ -98,6 +94,12 @@ namespace Blueprint.Api.Services
             if (left.Count > 0)
                 note($"Left out {string.Join(", ", left)} from the techniques: no loaded technique release the MSEL can use has {(left.Count == 1 ? "it" : "them")}. They stay in the injects' text.");
 
+            if (field == null)
+            {
+                if (chosen.Count > 0)
+                    note("The techniques the injects name are in the MSEL's pool. The template has no attack technique column, so they stay in each inject's text.");
+                return;
+            }
             foreach (var (inject, ids) in named)
             {
                 var kept = ids.Where(chosen.ContainsKey).Select(id => chosen[id].ExternalId).Distinct().ToList();

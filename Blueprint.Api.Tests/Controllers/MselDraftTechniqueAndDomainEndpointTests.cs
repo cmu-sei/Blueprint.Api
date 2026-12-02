@@ -106,17 +106,22 @@ public class MselDraftTechniqueAndDomainEndpointTests(DatabaseFixture fixture, A
         Assert.Contains(result.Changes, c => c.Field == "techniques" && c.Message.Contains("No technique release is loaded"));
     }
 
-    /// <summary>A template with no attack technique column keeps the techniques in the text: no column is added, and the pool is left alone.</summary>
+    /// <summary>
+    /// A template with no attack technique column still gets the techniques in the MSEL's pool; no column is added, so each
+    /// inject keeps them in its text.
+    /// </summary>
     [Fact]
-    public async Task Import_WithoutATechniqueColumn_LeavesTheTechniquesInTheText()
+    public async Task Import_WithoutATechniqueColumn_PoolsTheTechniquesAndKeepsThemInTheText()
     {
-        var (template, _) = await SeedTemplate(withColumn: false, withRelease: true);
+        var (template, release) = await SeedTemplate(withColumn: false, withRelease: true);
         var planner = await Actor().WithSystemPermissions(SystemPermission.CreateMsels, SystemPermission.UseAi).SeedAsync();
 
         var result = await Import(planner, template, Draft(techniques: ["T1059 Command and Scripting Interpreter"]));
 
         await using var db = NewContext();
-        Assert.Empty(await db.MselTechniques.Where(m => m.MselId == result.Msel.Id).ToListAsync(Ct));
+        var pooled = await db.MselTechniques.Where(m => m.MselId == result.Msel.Id).Select(m => m.Technique).ToListAsync(Ct);
+        Assert.Equal("T1059", Assert.Single(pooled).ExternalId);
+        Assert.Equal(release.Id, pooled[0].TechniqueReleaseId);
         Assert.DoesNotContain(await db.DataFields.Where(f => f.MselId == result.Msel.Id).ToListAsync(Ct), f => f.DataType == DataFieldType.AttackTechnique);
         Assert.Contains(result.Changes, c => c.Field == "techniques" && c.Message.Contains("no attack technique column"));
     }

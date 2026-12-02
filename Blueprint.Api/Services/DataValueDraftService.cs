@@ -308,7 +308,7 @@ Answer only by calling the tool.";
         private static readonly HashSet<string> _allowedTags = new(StringComparer.OrdinalIgnoreCase)
         {
             "p", "br", "ul", "ol", "li", "strong", "b", "em", "i", "u", "h3", "h4", "blockquote",
-            // inject documents are asked for tables of indicators and timelines; attributes are still dropped
+            // inject documents are asked for tables of indicators and timelines
             "table", "thead", "tbody", "tr", "th", "td"
         };
 
@@ -316,14 +316,23 @@ Answer only by calling the tool.";
         /// Keeps the formatting the editor offers and nothing else: unknown tags go, and every attribute
         /// goes, so the model cannot add scripts, styles or links.
         /// </summary>
+        // a table keeps the border and spacing the prompts ask for, as small numbers; every other attribute is dropped
+        private static string TableAttributes(Match tag)
+        {
+            if (tag.Groups[1].Value == "/" || !tag.Groups[2].Value.Equals("table", StringComparison.OrdinalIgnoreCase))
+                return "";
+            return string.Concat(Regex.Matches(tag.Groups[3].Value, @"\b(border|cellpadding|cellspacing)\s*=\s*[""']?(\d{1,2})[""']?", RegexOptions.IgnoreCase)
+                .Select(a => $" {a.Groups[1].Value.ToLower()}=\"{a.Groups[2].Value}\""));
+        }
+
         public static string CleanHtml(string html)
         {
             if (string.IsNullOrWhiteSpace(html))
                 return html;
             html = Regex.Replace(html, @"<(script|style)\b[^>]*>.*?</\1\s*>", "", RegexOptions.IgnoreCase | RegexOptions.Singleline);
-            html = Regex.Replace(html, @"<(/?)([a-zA-Z][a-zA-Z0-9]*)\b[^>]*?(/?)>", m =>
+            html = Regex.Replace(html, @"<(/?)([a-zA-Z][a-zA-Z0-9]*)\b([^>]*?)(/?)>", m =>
                 _allowedTags.Contains(m.Groups[2].Value)
-                    ? $"<{m.Groups[1].Value}{m.Groups[2].Value.ToLower()}>"
+                    ? $"<{m.Groups[1].Value}{m.Groups[2].Value.ToLower()}{TableAttributes(m)}>"
                     : "");
             html = html.Trim();
             // plain text from the model still renders as a paragraph

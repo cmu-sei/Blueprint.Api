@@ -8,14 +8,14 @@ namespace Blueprint.Api.Tests.Services;
 
 public class DataValueDraftCleanHtmlTests
 {
-    /// <summary>An inject document's table of indicators keeps its rows and cells, with their attributes dropped.</summary>
+    /// <summary>An inject document's table of indicators keeps its rows and cells, and the table its border and spacing; other attributes are dropped.</summary>
     [Fact]
     public void CleanHtml_KeepsATablesStructure()
     {
-        var html = "<table border=\"1\"><thead><tr><th>Indicator</th></tr></thead><tbody><tr><td onclick=\"x()\">203.0.113.10</td></tr></tbody></table>";
+        var html = "<table border=\"1\" cellpadding=\"6\" style=\"x\"><thead><tr><th>Indicator</th></tr></thead><tbody><tr><td onclick=\"x()\">203.0.113.10</td></tr></tbody></table>";
 
         Assert.Equal(
-            "<table><thead><tr><th>Indicator</th></tr></thead><tbody><tr><td>203.0.113.10</td></tr></tbody></table>",
+            "<table border=\"1\" cellpadding=\"6\"><thead><tr><th>Indicator</th></tr></thead><tbody><tr><td>203.0.113.10</td></tr></tbody></table>",
             DataValueDraftService.CleanHtml(html));
     }
 

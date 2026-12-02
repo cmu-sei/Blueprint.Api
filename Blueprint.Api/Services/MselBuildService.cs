@@ -46,13 +46,10 @@ namespace Blueprint.Api.Services
         public Guid? ReadInPageId { get; set; }
         /// <summary>Each Gallery article's scenario event, and its inject's position in the draft</summary>
         public Dictionary<Guid, int> Articles { get; set; } = new Dictionary<Guid, int>();
-        public List<Guid> ArticlesWritten { get; set; } = new List<Guid>();
         /// <summary>The other rows whose long text is written one at a time, and each one's position in the draft</summary>
         public Dictionary<Guid, int> Rows { get; set; } = new Dictionary<Guid, int>();
-        public List<Guid> RowsWritten { get; set; } = new List<Guid>();
         /// <summary>The drafted teams and organizations, whose profiles are written</summary>
         public List<Guid> Profiles { get; set; } = new List<Guid>();
-        public List<Guid> ProfilesWritten { get; set; } = new List<Guid>();
 
         private static readonly JsonSerializerOptions _options = new() { PropertyNameCaseInsensitive = true };
 

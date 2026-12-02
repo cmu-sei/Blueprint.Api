@@ -3,7 +3,10 @@
 
 using System;
 using System.Linq;
+using System.Net;
 using System.Text.Json;
+using Amazon.BedrockRuntime;
+using Amazon.Runtime;
 using Blueprint.Api.Services;
 using Xunit;
 
@@ -355,4 +358,29 @@ public class BedrockAiModelClientTests
     }
 
     private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement.Clone();
+
+    /// <summary>
+    /// Throttling, access and quota errors are about the account, not the schema, so they are not retried without strict
+    /// mode; a stream failure or a server error still is.
+    /// </summary>
+    [Theory]
+    [InlineData("ThrottlingException", HttpStatusCode.BadRequest, true)]
+    [InlineData("AccessDeniedException", HttpStatusCode.Forbidden, true)]
+    [InlineData("ServiceQuotaExceededException", HttpStatusCode.BadRequest, true)]
+    [InlineData("", HttpStatusCode.TooManyRequests, true)]
+    [InlineData("ModelStreamErrorException", HttpStatusCode.BadRequest, false)]
+    [InlineData("InternalServerException", HttpStatusCode.InternalServerError, false)]
+    public void IsServiceRefusal_TellsAccountErrorsFromSchemaFailures(string code, HttpStatusCode status, bool expected)
+    {
+        var ex = new AmazonBedrockRuntimeException("failed", ErrorType.Sender, code, "request-1", status);
+
+        Assert.Equal(expected, BedrockAiModelClient.IsServiceRefusal(ex));
+    }
+
+    /// <summary>An error that is not from the service, such as a broken stream, is not a service refusal.</summary>
+    [Fact]
+    public void IsServiceRefusal_IsFalseForOtherErrors()
+    {
+        Assert.False(BedrockAiModelClient.IsServiceRefusal(new System.IO.IOException("The stream ended.")));
+    }
 }

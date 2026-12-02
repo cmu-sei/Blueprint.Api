@@ -464,10 +464,12 @@ public class RangeEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fac
         var (msel, team, _) = await SeedRange();
         var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
         var host = await ReadBack(db => db.Hosts.Include(h => h.Interfaces).SingleAsync(h => h.MselId == msel.Id, Ct));
-        // seeding leaves DateModified empty, so give it a known old value the edit has to replace
+        // seeding leaves DateModified and ModifiedBy empty; set them as if this actor already edited the host long ago, so
+        // a links-only edit changes no column of the row and only the explicit stamp can move DateModified
         var before = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         await using (var context = NewContext())
-            await context.Hosts.Where(h => h.Id == host.Id).ExecuteUpdateAsync(x => x.SetProperty(h => h.DateModified, before), Ct);
+            await context.Hosts.Where(h => h.Id == host.Id)
+                .ExecuteUpdateAsync(x => x.SetProperty(h => h.DateModified, before).SetProperty(h => h.ModifiedBy, actor.Id), Ct);
 
         var response = await Client(actor).PutAsJsonAsync($"api/hosts/{host.Id}", new ViewModels.Host
         {

@@ -142,12 +142,12 @@ public class MselDraftCiteEndpointTests(DatabaseFixture fixture, AiEnabledFactor
 
     /// <summary>
     /// A template that authors its own model, as the seeded Crucible MSEL does with NCISS, hands the drafted MSEL a copy of
-    /// it under new ids, whatever questions the draft wrote; nothing is made in CITE.
+    /// it under new ids when the design keeps the template's model; nothing is made in CITE.
     /// </summary>
     [Fact]
     public async Task Import_FromATemplateWithAnAuthoredModel_CopiesIt()
     {
-        var (mselId, result) = await ImportWithResult("QuestionsByMove", authoredTemplateModel: true);
+        var (mselId, result) = await ImportWithResult("Template", authoredTemplateModel: true);
 
         await _cite.DidNotReceive().CreateScoringModelAsync(Arg.Any<CreateScoringModelRequest>(), Arg.Any<CancellationToken>());
         await using var db = NewContext();
@@ -156,7 +156,23 @@ public class MselDraftCiteEndpointTests(DatabaseFixture fixture, AiEnabledFactor
         Assert.Equal(8, model.Categories.Count);
         var templateModel = await db.MselScoringModels.Include(m => m.Categories).SingleAsync(m => m.MselId == _templateId, Ct);
         Assert.Empty(model.Categories.Select(c => c.Id).Intersect(templateModel.Categories.Select(c => c.Id)));
-        Assert.Contains(result.Changes, c => c.Message.StartsWith("Kept the template's own CITE scoring model \"CISA NCISS\""));
+        Assert.DoesNotContain(result.Changes, c => c.Message.StartsWith("Replaced the template's CITE scoring model"));
+    }
+
+    /// <summary>
+    /// A model chosen in the design other than the template's replaces the copy the MSEL got from the template, so the MSEL is
+    /// scored as the design says.
+    /// </summary>
+    [Fact]
+    public async Task Import_FromATemplateWithAnAuthoredModel_AndAnotherChoice_ReplacesIt()
+    {
+        var (mselId, result) = await ImportWithResult("QuestionsByMove", authoredTemplateModel: true);
+
+        await using var db = NewContext();
+        var model = await Authored(db, mselId);
+        Assert.EndsWith("Questions by Move", model.Description);
+        Assert.DoesNotContain(model.Categories, c => c.Description.Contains("Functional Impact"));
+        Assert.Contains(result.Changes, c => c.Message.StartsWith("Replaced the template's CITE scoring model \"CISA NCISS\""));
     }
 
     private Guid _templateId;

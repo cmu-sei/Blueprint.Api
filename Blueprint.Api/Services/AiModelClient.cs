@@ -238,9 +238,20 @@ malware, or step-by-step attack instructions; the scenario does not need them.";
         };
 
         // a 5xx is left to the retry: a stream that fails while the answer is held to a large schema can come back as one
-        public static bool IsServiceRefusal(Exception ex) =>
-            ex is Amazon.Runtime.AmazonServiceException service
-            && (_serviceRefusals.Contains(service.ErrorCode ?? "") || (int)service.StatusCode is 401 or 403 or 429);
+        // the stream's own error is wrapped in the one InvokeAsync throws, so each exception in the chain is read: its code, its
+        // status, or, for a stream event exception that carries neither, its type's name
+        public static bool IsServiceRefusal(Exception ex)
+        {
+            for (var e = ex; e != null; e = e.InnerException)
+            {
+                if (_serviceRefusals.Contains(e.GetType().Name))
+                    return true;
+                if (e is Amazon.Runtime.AmazonServiceException service
+                    && (_serviceRefusals.Contains(service.ErrorCode ?? "") || (int)service.StatusCode is 401 or 403 or 429))
+                    return true;
+            }
+            return false;
+        }
 
         private static bool RefusesEffort(Exception ex) =>
             ex.Message.Contains("output_config", StringComparison.OrdinalIgnoreCase)

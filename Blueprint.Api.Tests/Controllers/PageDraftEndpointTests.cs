@@ -57,6 +57,29 @@ public class PageDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory fa
         Assert.DoesNotContain("Read-In;", _prompt);
     }
 
+    /// <summary>
+    /// A page longer than the model is shown is refused before the model is asked, since the page it writes back would
+    /// lose what it was not shown.
+    /// </summary>
+    [Fact]
+    public async Task Draft_OfAPageTooLongToRewrite_IsRefusedWithoutAskingTheModel()
+    {
+        var (msel, readIn) = await SeedMsel();
+        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Owner).SeedAsync();
+
+        var response = await Draft(owner, msel.Id, new PageDraftRequest
+        {
+            PageId = readIn.Id,
+            Name = "Read-In",
+            Content = "<p>" + new string('x', 20_001) + "</p>",
+            Instruction = "Fix a typo"
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("longer than AI can rewrite", await response.Content.ReadAsStringAsync(Ct));
+        Assert.Empty(_model.ReceivedCalls());
+    }
+
     /// <summary>A viewer may not have a page written, and the model is not asked.</summary>
     [Fact]
     public async Task Draft_ByAViewer_IsForbiddenWithoutAskingTheModel()

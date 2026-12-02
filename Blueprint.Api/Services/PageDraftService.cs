@@ -73,6 +73,9 @@ Answer only by calling the tool.";
                 throw new ForbiddenException();
             if (string.IsNullOrWhiteSpace(request?.Name) && string.IsNullOrWhiteSpace(request?.Instruction))
                 throw new BadRequestException("Name the page, or say what to write.");
+            // the model writes the whole page back, so a page longer than it is shown would come back without its end
+            if ((request.Content?.Trim().Length ?? 0) > PageLength)
+                throw new BadRequestException($"This page is longer than AI can rewrite as a whole ({PageLength:N0} characters). Edit it by hand, or split it into shorter pages.");
 
             var msel = await _context.Msels
                 .AsNoTracking()
@@ -165,7 +168,7 @@ Answer only by calling the tool.";
             if (!string.IsNullOrWhiteSpace(DataValueDraftService.StripHtml(request.Content)))
             {
                 var content = request.Content.Trim();
-                sb.AppendLine("Its current content:").AppendLine(content.Length <= PageLength ? content : content[..PageLength] + "...");
+                sb.AppendLine("Its current content:").AppendLine(content);
             }
             else
                 sb.AppendLine("It is empty: write it from nothing.");

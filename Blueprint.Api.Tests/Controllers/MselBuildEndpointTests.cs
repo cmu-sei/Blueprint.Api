@@ -342,6 +342,44 @@ public class MselBuildEndpointTests(DatabaseFixture fixture, AiEnabledFactory fa
     }
 
     /// <summary>
+    /// At the finish, a matrix chosen in the design replaces the scoring model the MSEL copied from its template, which is
+    /// already saved: its row is kept and given the matrix's fields, display and categories.
+    /// </summary>
+    [Fact]
+    public async Task Finish_WithAMatrixChosen_ReplacesTheTemplatesSavedModel()
+    {
+        var template = await SeedTemplate(useCite: true);
+        var authored = ScoringModelPresets.Nciss();
+        authored.MselId = template.Id;
+        foreach (var category in authored.Categories)
+        {
+            category.Id = Guid.NewGuid();
+            category.MselScoringModelId = template.Id;
+            foreach (var option in category.Options)
+            {
+                option.Id = Guid.NewGuid();
+                option.MselScoringCategoryId = category.Id;
+            }
+        }
+        await Seed(authored);
+        Answer(Design(citeAssessment: "Likelihood"));
+        var (mselId, planner) = await CreateFromDesign(template);
+        await using (var before = NewContext())
+            Assert.Equal("CISA NCISS", (await before.MselScoringModels.SingleAsync(m => m.MselId == mselId, Ct)).Description);
+
+        await Read<MselBuildStatus>(await Client(planner).PostAsync($"/api/msels/{mselId}/ai-draft/injects", null, Ct));
+        await Read<MselBuildStatus>(await Client(planner).PostAsync($"/api/msels/{mselId}/ai-draft/finish", null, Ct));
+
+        await using var db = NewContext();
+        var model = await db.MselScoringModels.Include(m => m.Categories).SingleAsync(m => m.MselId == mselId, Ct);
+        var likelihood = ScoringModelPresets.Likelihood();
+        Assert.Equal(likelihood.Description, model.Description);
+        Assert.Equal(likelihood.RightSideDisplay, model.RightSideDisplay);
+        Assert.Equal(likelihood.Categories.Count, model.Categories.Count);
+        Assert.Equal(likelihood.Categories.Count, await db.MselScoringCategories.CountAsync(c => c.MselScoringModelId == mselId, Ct));
+    }
+
+    /// <summary>
     /// With the assessment left to the model, the design step offers the choices as an enum (the template's own model only
     /// where it has one) and the model's choice becomes the design's; a choice it did not make falls back to questions by move.
     /// </summary>

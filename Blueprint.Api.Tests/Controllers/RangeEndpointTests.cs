@@ -391,6 +391,7 @@ public class RangeEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fac
     [InlineData("0x0a.20.0.1")]
     [InlineData("1")]
     [InlineData("fe80::1%eth0")]
+    [InlineData("[::1]")]
     [InlineData("10.20.0.1/24")]
     public async Task CreateHost_RefusesALooseAddress(string address)
     {
@@ -464,10 +465,12 @@ public class RangeEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fac
         var (msel, team, _) = await SeedRange();
         var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
         var host = await ReadBack(db => db.Hosts.Include(h => h.Interfaces).SingleAsync(h => h.MselId == msel.Id, Ct));
-        // seeding leaves DateModified empty, so give it a known old value the edit has to replace
+        // seeding leaves DateModified and ModifiedBy empty; set them as if this actor already edited the host long ago, so
+        // a links-only edit changes no column of the row and only the explicit stamp can move DateModified
         var before = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         await using (var context = NewContext())
-            await context.Hosts.Where(h => h.Id == host.Id).ExecuteUpdateAsync(x => x.SetProperty(h => h.DateModified, before), Ct);
+            await context.Hosts.Where(h => h.Id == host.Id)
+                .ExecuteUpdateAsync(x => x.SetProperty(h => h.DateModified, before).SetProperty(h => h.ModifiedBy, actor.Id), Ct);
 
         var response = await Client(actor).PutAsJsonAsync($"api/hosts/{host.Id}", new ViewModels.Host
         {
@@ -544,6 +547,7 @@ public class RangeEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fac
     [InlineData("networks")]
     [InlineData("hosts")]
     [InlineData("interfaces")]
+    [InlineData("links")]
     public async Task ImportJson_WithANullEntry_Is400(string where)
     {
         var (msel, _, _) = await SeedRange();
@@ -551,8 +555,8 @@ public class RangeEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fac
 
         var response = await ImportAsync(MutateExport(json, root =>
         {
-            var list = where == "interfaces"
-                ? Property(Property(root, "hosts").AsArray()[0].AsObject(), "interfaces").AsArray()
+            var list = where is "interfaces" or "links"
+                ? Property(Property(root, "hosts").AsArray()[0].AsObject(), where).AsArray()
                 : Property(root, where).AsArray();
             list.Add(null);
         }));

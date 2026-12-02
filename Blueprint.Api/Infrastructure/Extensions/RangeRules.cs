@@ -56,12 +56,12 @@ namespace Blueprint.Api.Infrastructure.Extensions
 
         /// <summary>
         /// A full IP address as written: four dotted numbers for IPv4 and colons for IPv6. IPAddress.TryParse on its own reads
-        /// "10.20" as 10.0.0.20 and accepts an IPv6 scope id (fe80::1%eth0), which a planner did not mean.
+        /// "10.20" as 10.0.0.20 and accepts an IPv6 scope id (fe80::1%eth0) and brackets ([::1]), which a planner did not mean.
         /// </summary>
         public static bool TryParseAddress(string text, out IPAddress address)
         {
             address = null;
-            if (text.Contains('/') || text.Contains('%') || !IPAddress.TryParse(text, out var parsed))
+            if (text.Contains('/') || text.Contains('%') || text.Contains('[') || text.Contains(']') || !IPAddress.TryParse(text, out var parsed))
                 return false;
             // IPAddress.TryParse reads an IPv4 part with a leading zero as octal (010 = 8) and 0x0a as hex, so each part must
             // be a plain decimal 0-255; the UI makes the same check

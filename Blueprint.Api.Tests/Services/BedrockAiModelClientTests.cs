@@ -377,6 +377,19 @@ public class BedrockAiModelClientTests
         Assert.Equal(expected, BedrockAiModelClient.IsServiceRefusal(ex));
     }
 
+    /// <summary>
+    /// A throttling error the stream sent is wrapped in the error the client throws, which has no code of its own, and is still
+    /// read as a service refusal.
+    /// </summary>
+    [Fact]
+    public void IsServiceRefusal_ReadsTheStreamsWrappedError()
+    {
+        var wrapped = new AmazonBedrockRuntimeException("Bedrock stopped the answer with an error",
+            new Amazon.BedrockRuntime.Model.ThrottlingException("Too many requests"));
+
+        Assert.True(BedrockAiModelClient.IsServiceRefusal(wrapped));
+    }
+
     /// <summary>An error that is not from the service, such as a broken stream, is not a service refusal.</summary>
     [Fact]
     public void IsServiceRefusal_IsFalseForOtherErrors()

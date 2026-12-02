@@ -95,18 +95,28 @@ namespace Blueprint.Api.Hubs
 
         public override async Task OnDisconnectedAsync(Exception exception)
         {
+            // the connection is forgotten first, so a send below that fails leaves no tab showing as present
+            var departed = _hubCache.Connections.TryRemove(Context.ConnectionId, out var connection) && !string.IsNullOrEmpty(connection.MselId);
             // a closed tab builds nothing: its MSELs are free for another tab to continue
-            foreach (var mselId in _buildClaims.ReleaseConnection(Context.ConnectionId))
-            {
-                await Clients.Group(mselId.ToString()).SendAsync(
-                    MainHubMethods.AiBuilderChanged,
-                    new ViewModels.MselBuildBuilderChange { MselId = mselId, Builder = null });
-            }
-            if (_hubCache.Connections.TryRemove(Context.ConnectionId, out var connection) && !string.IsNullOrEmpty(connection.MselId))
+            var freed = _buildClaims.ReleaseConnection(Context.ConnectionId).ToList();
+            if (departed)
             {
                 await Clients.OthersInGroup(connection.MselId).SendAsync(
                     MainHubMethods.PresenceDeparted,
                     new { id = connection.UserId, name = connection.UserName });
+            }
+            foreach (var mselId in freed)
+            {
+                try
+                {
+                    await Clients.Group(mselId.ToString()).SendAsync(
+                        MainHubMethods.AiBuilderChanged,
+                        new ViewModels.MselBuildBuilderChange { MselId = mselId, Builder = null });
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // the build is free either way; a tab that missed this sees it on its next status read
+                }
             }
             await base.OnDisconnectedAsync(exception);
         }

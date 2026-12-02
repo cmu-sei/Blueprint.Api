@@ -4,12 +4,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
-using Blueprint.Api.Data;
-using Blueprint.Api.Data.Models;
-using Blueprint.Api.Infrastructure.Exceptions;
-using Microsoft.EntityFrameworkCore;
 
 namespace Blueprint.Api.Services
 {
@@ -72,23 +66,5 @@ namespace Blueprint.Api.Services
 
         public static bool Same(string url, string other) =>
             string.Equals(View(url), View(other), StringComparison.OrdinalIgnoreCase);
-
-        /// <summary>
-        /// A team shows each view once in Player: refuses giving the team this application when it has it already, or has
-        /// another for the same view.
-        /// </summary>
-        public static async Task EnsureTeamHasNoSameViewAsync(BlueprintContext context, Guid teamId, PlayerApplicationEntity application, CancellationToken ct)
-        {
-            var teamApplications = await context.PlayerApplicationTeams
-                .Where(pt => pt.TeamId == teamId)
-                .Select(pt => new { pt.PlayerApplicationId, pt.PlayerApplication.Name, pt.PlayerApplication.Url, Team = pt.Team.ShortName ?? pt.Team.Name })
-                .ToListAsync(ct);
-            // the team's name is read with its applications, so a team with none has nothing to refuse
-            if (teamApplications.Any(a => a.PlayerApplicationId == application.Id))
-                throw new ConflictException($"{teamApplications[0].Team} already has {application.Name}.");
-            var same = teamApplications.FirstOrDefault(a => Same(a.Url, application.Url));
-            if (same != null)
-                throw new ConflictException($"{same.Team} already has {same.Name}, which shows the same view as {application.Name}.");
-        }
     }
 }

@@ -89,6 +89,24 @@ public class MselIndicatorsTests
         Assert.Equal(files.Select(f => f.Value), MselIndicatorRules.Clean(Input(), Draft(), null, new()).Adversary.Where(a => a.Type == "sha256").Select(a => a.Value));
     }
 
+    /// <summary>
+    /// A participant team the model gave a domain keeps it, as the team's Domain field is filled from it; a team given none
+    /// gets none, while every organization still has one for its senders.
+    /// </summary>
+    [Fact]
+    public void Clean_KeepsADomainTheModelGaveATeam()
+    {
+        var draft = Draft();
+        draft.Teams = [new MselDraftTeam { ShortName = "SOC", Name = "Security operations" }, new MselDraftTeam { ShortName = "IT", Name = "IT staff" }];
+
+        var set = MselIndicatorRules.Clean(new MselIndicatorSet
+        {
+            Domains = [new MselIndicatorDomain { Organization = "soc", Domain = "soc.example" }]
+        }, draft, null, new());
+
+        Assert.Equal([("HPWR", "hpwr.example"), ("NEWS", "news.example"), ("SOC", "soc.example")], set.Domains.Select(d => (d.Organization, d.Domain)));
+    }
+
     /// <summary>An empty set still has one indicator of each kind a document names, so a stray value always has one to become.</summary>
     [Fact]
     public void Clean_FillsInAnEmptySet()

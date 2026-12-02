@@ -194,7 +194,7 @@ public class MselBuildIndicatorEndpointTests(DatabaseFixture fixture, AiEnabledF
             Assert.Contains("Name only these values: no other IP address, network, domain, file hash or email address.", p);
             Assert.Contains("- IP address (C2 server): 203.0.113.10", p);
             Assert.Contains("- Domain (C2 domain): update-check.example", p);
-            Assert.Contains("Organization domains: HPWR harborpower.example", p);
+            Assert.Contains("Team and organization domains: HPWR harborpower.example", p);
         });
         Assert.DoesNotContain("CTI event (MISP style), with these values", prompts[0]);
         var ctiPrompt = prompts[1];

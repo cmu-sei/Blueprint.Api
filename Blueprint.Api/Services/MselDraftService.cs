@@ -288,7 +288,10 @@ row the Standard layout.";
             var fields = MselDraftRules.DraftedFields(template).ToList();
             var schema = InjectsSchema(BuildSchema(fields, _aiOptions.MaxInjects, competencies, MselDraftRules.UsesCards(template), template.UseCite,
                 design.Design?.CiteAssessment == MselDraftRules.QuestionsByMove), fields,
-                (design.Organizations ?? new List<MselDraftOrganization>()).Select(o => o.ShortName).Where(n => !string.IsNullOrWhiteSpace(n)).ToList());
+                // teams and organizations both get a domain: the Domain field on each is filled from it
+                (design.Teams ?? new List<MselDraftTeam>()).Select(t => t.ShortName)
+                    .Concat((design.Organizations ?? new List<MselDraftOrganization>()).Select(o => o.ShortName))
+                    .Where(n => !string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
             var sb = new StringBuilder(BuildPrompt(prompt ?? design.Description ?? design.Name, template, fields, _aiOptions.MaxInjects, competencies, design.Design));
             sb.AppendLine();
             sb.AppendLine("The approved design:");

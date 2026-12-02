@@ -1233,6 +1233,9 @@ Rules:
                         change.Label = $"Add Gallery card {change.Name} (move {change.Move}, inject {change.Inject})";
                         break;
                     case CardUpdate:
+                        // matched whatever its case, and applied by its stored spelling
+                        if (change.Target != null && cards.TryGetValue(change.Target, out var storedCard))
+                            change.Target = storedCard;
                         if (change.Target == null || !cards.Contains(change.Target))
                             problem = $"there is no card {change.Target}";
                         else if (change.Name != null && !change.Name.Equals(change.Target, StringComparison.OrdinalIgnoreCase) && !cards.Add(change.Name))
@@ -1245,6 +1248,9 @@ Rules:
                     case CompetencyRemove:
                     {
                         var add = change.Op == CompetencyAdd;
+                        // the team is matched whatever its case, and applied by its stored spelling
+                        if (change.Target != null && teams.TryGetValue(change.Target, out var storedTeam))
+                            change.Target = storedTeam;
                         var owner = change.Target == null ? "the MSEL" : $"team {change.Target}";
                         change.Label = $"{(add ? "Add" : "Remove")} {change.IdNumber} {(add ? "to" : "from")} {owner}";
                         if (change.IdNumber == null || !state.Competencies.TryGetValue(change.IdNumber, out var competency))
@@ -1343,6 +1349,7 @@ Rules:
                             break;
                         }
                         change.Target = field.Name;
+                        change.Target = field.Name;
                         if (change.DataType != null)
                             change.DataType = ColumnType(change.DataType) == field.DataType.ToString() ? null : ColumnType(change.DataType);
                         change.Options = change.Options == null ? null : CleanOptions(change.Options);
@@ -1407,6 +1414,7 @@ Rules:
                             problem = $"there is no page {change.Target}";
                             break;
                         }
+                        change.Target = page.Name;
                         change.Target = page.Name;
                         change.Content = change.Content == null ? null : PageHtml(change.Content, warnings);
                         if (change.Content == page.Content)
@@ -1616,8 +1624,10 @@ Rules:
         // the target must exist, and a new short name must not belong to another
         private static string Rename(HashSet<string> names, MselChange change, string kind)
         {
-            if (change.Target == null || !names.Contains(change.Target))
+            if (change.Target == null || !names.TryGetValue(change.Target, out var stored))
                 return $"there is no {kind} {change.Target}";
+            // the names are matched whatever their case, but applying the change finds the row by its stored spelling
+            change.Target = stored;
             if (change.ShortName == null || change.ShortName.Equals(change.Target, StringComparison.OrdinalIgnoreCase))
             {
                 change.ShortName = null;

@@ -64,7 +64,8 @@ public class MselAssistRulesTests
         var change = Assert.Single(Review(State(), new MselChange { Op = "team.update", Target = "blue", ShortName = "BLUE", Description = "Defenders" }));
 
         Assert.Null(change.ShortName);
-        Assert.Equal("Edit team blue: description", change.Label);
+        // the target is named as it is stored
+        Assert.Equal("Edit team BLUE: description", change.Label);
     }
 
     [Fact]

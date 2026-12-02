@@ -544,6 +544,7 @@ public class RangeEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fac
     [InlineData("networks")]
     [InlineData("hosts")]
     [InlineData("interfaces")]
+    [InlineData("links")]
     public async Task ImportJson_WithANullEntry_Is400(string where)
     {
         var (msel, _, _) = await SeedRange();
@@ -551,8 +552,8 @@ public class RangeEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fac
 
         var response = await ImportAsync(MutateExport(json, root =>
         {
-            var list = where == "interfaces"
-                ? Property(Property(root, "hosts").AsArray()[0].AsObject(), "interfaces").AsArray()
+            var list = where is "interfaces" or "links"
+                ? Property(Property(root, "hosts").AsArray()[0].AsObject(), where).AsArray()
                 : Property(root, where).AsArray();
             list.Add(null);
         }));

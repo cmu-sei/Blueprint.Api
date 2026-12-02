@@ -104,8 +104,9 @@ namespace Blueprint.Api.Hubs
                         MainHubMethods.AiBuilderChanged,
                         new ViewModels.MselBuildBuilderChange { MselId = mselId, Builder = null });
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    // the build is free either way; a tab that missed this sees it on its next status read
                     _logger.LogWarning(ex, "Could not send the AI builder change for MSEL {MselId}", mselId);
                 }
             }

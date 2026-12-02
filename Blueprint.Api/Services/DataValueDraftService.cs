@@ -307,7 +307,9 @@ Answer only by calling the tool.";
 
         private static readonly HashSet<string> _allowedTags = new(StringComparer.OrdinalIgnoreCase)
         {
-            "p", "br", "ul", "ol", "li", "strong", "b", "em", "i", "u", "h3", "h4", "blockquote"
+            "p", "br", "ul", "ol", "li", "strong", "b", "em", "i", "u", "h3", "h4", "blockquote",
+            // inject documents are asked for tables of indicators and timelines; attributes are still dropped
+            "table", "thead", "tbody", "tr", "th", "td"
         };
 
         /// <summary>

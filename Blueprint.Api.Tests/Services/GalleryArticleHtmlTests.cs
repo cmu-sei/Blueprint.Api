@@ -63,6 +63,11 @@ public class GalleryArticleHtmlTests
     [InlineData("<svg height=\"50\" viewBox=\"0 0 200 100\"></svg>", 100, 50)]
     [InlineData("<svg width=\"64px\" height=\"64px\"></svg>", 64, 64)]
     [InlineData("<svg></svg>", 120, 40)]
+    // the model writes these: a viewBox that does not read as numbers, or one too large for a pixel size, falls back
+    [InlineData("<svg viewBox=\"0 0 720 .\"></svg>", 120, 40)]
+    [InlineData("<svg viewBox=\"0 0 1.2.3 40\"></svg>", 120, 40)]
+    [InlineData("<svg viewBox=\"0 0 99999999999 10\"></svg>", 120, 40)]
+    [InlineData("<svg width=\"99999999999\" height=\"40\"></svg>", 120, 40)]
     public void Prepare_SizesAnSvgFromWhatItGives(string svg, int width, int height)
     {
         var html = GalleryArticleHtml.Prepare(svg, _notes);
@@ -133,5 +138,17 @@ public class GalleryArticleHtmlTests
         var html = GalleryArticleHtml.Prepare("<table bgcolor=\"#FFFFFF\"><tbody><tr><td>Plain text</td></tr></tbody></table>", _notes, 680);
 
         Assert.StartsWith("<table width=\"680\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" bgcolor=\"#FFFFFF\"><tbody><tr><td><font color=\"#1A1A1A\"><table", html);
+    }
+
+    /// <summary>A data URI's media type, and image/png for one that names none, so a picture is not lost for it.</summary>
+    [Theory]
+    [InlineData("data:image/jpeg;base64,AAAA", "image/jpeg")]
+    [InlineData("data:image/webp,AAAA", "image/webp")]
+    [InlineData("data:;base64,AAAA", "image/png")]
+    [InlineData("data:,AAAA", "image/png")]
+    [InlineData("data:AAAA", "image/png")]
+    public void DataUriType_ReadsTheTypeOrDefaults(string dataUri, string expected)
+    {
+        Assert.Equal(expected, GalleryArticleHtml.DataUriType(dataUri));
     }
 }

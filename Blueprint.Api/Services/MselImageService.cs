@@ -75,7 +75,7 @@ namespace Blueprint.Api.Services
             if (comma < 0 || !dataUri.StartsWith("data:", StringComparison.Ordinal))
                 throw new InvalidOperationException("The image model returned nothing usable. Try again.");
             var data = Convert.FromBase64String(dataUri[(comma + 1)..]);
-            var contentType = DetectContentType(data) ?? dataUri[5..dataUri.IndexOf(';')];
+            var contentType = DetectContentType(data) ?? GalleryArticleHtml.DataUriType(dataUri);
             return (data, contentType);
         }
 

@@ -171,22 +171,31 @@ namespace Blueprint.Api.Services
         private static (int Width, int Height) Size(IElement svg)
         {
             int? Pixels(string value) =>
-                value != null && double.TryParse(value.Replace("px", "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && number > 0
+                value != null && double.TryParse(value.Replace("px", "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && number > 0 && number < 100_000
                     ? (int)Math.Round(number) : null;
             var width = Pixels(svg.GetAttribute("width"));
             var height = Pixels(svg.GetAttribute("height"));
             var viewBox = ViewBox.Match(svg.GetAttribute("viewBox") ?? svg.GetAttribute("viewbox") ?? "");
-            if (viewBox.Success)
+            // the model writes the viewBox, so a value such as "." or "1.2.3", or one too large for a pixel size, falls back
+            if (viewBox.Success
+                && double.TryParse(viewBox.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var vw)
+                && double.TryParse(viewBox.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var vh))
             {
-                var vw = double.Parse(viewBox.Groups[1].Value, CultureInfo.InvariantCulture);
-                var vh = double.Parse(viewBox.Groups[2].Value, CultureInfo.InvariantCulture);
-                if (vw > 0 && vh > 0)
+                if (vw > 0 && vh > 0 && vw < 100_000 && vh < 100_000)
                 {
                     width ??= height.HasValue ? (int)Math.Round(height.Value * vw / vh) : (int)Math.Round(vw);
                     height ??= (int)Math.Round(width.Value * vh / vw);
                 }
             }
             return (width ?? DefaultSvgWidth, height ?? DefaultSvgHeight);
+        }
+
+        /// <summary>The media type of a data: URI, "image/png" when it names none (data:,... or data:image/png,...)</summary>
+        public static string DataUriType(string dataUri)
+        {
+            var end = dataUri.IndexOfAny([';', ',']);
+            var type = end > 5 ? dataUri[5..end] : "";
+            return string.IsNullOrWhiteSpace(type) ? "image/png" : type;
         }
 
         private static string Shorten(string value) => value.Length <= 60 ? value : value[..60] + "...";

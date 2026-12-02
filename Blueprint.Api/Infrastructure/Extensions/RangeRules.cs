@@ -92,6 +92,10 @@ namespace Blueprint.Api.Infrastructure.Extensions
         {
             networks ??= [];
             hosts ??= [];
+            // a hand-edited file can hold a null entry ("networks": [null]); refuse it with a message, not a 500
+            if (networks.Any(n => n == null || n.Links?.Any(l => l == null) == true) ||
+                hosts.Any(h => h == null || h.Links?.Any(l => l == null) == true || h.Interfaces?.Any(i => i == null) == true))
+                throw new BadRequestException("The file has an empty network, host, link or interface.");
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var network in networks)
             {

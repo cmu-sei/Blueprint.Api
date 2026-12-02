@@ -536,6 +536,27 @@ public class RangeEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fac
         Assert.Equal(0, await ReadBack(db => db.HostInterfaces.CountAsync(i => i.Host.MselId == imported.Id, Ct)));
     }
 
+    /// <summary>A null entry in a hand-edited file is refused with a 400, not a 500.</summary>
+    [Theory]
+    [InlineData("networks")]
+    [InlineData("hosts")]
+    [InlineData("interfaces")]
+    public async Task ImportJson_WithANullEntry_Is400(string where)
+    {
+        var (msel, _, _) = await SeedRange();
+        var json = await Export(msel.Id);
+
+        var response = await ImportAsync(MutateExport(json, root =>
+        {
+            var list = where == "interfaces"
+                ? Property(Property(root, "hosts").AsArray()[0].AsObject(), "interfaces").AsArray()
+                : Property(root, where).AsArray();
+            list.Add(null);
+        }));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     private async Task<string> Export(Guid mselId)
     {
         var download = await RootClient.GetAsync($"api/msels/{mselId}/json", Ct);

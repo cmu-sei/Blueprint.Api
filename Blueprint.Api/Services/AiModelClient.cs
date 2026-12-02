@@ -174,7 +174,7 @@ malware, or step-by-step attack instructions; the scenario does not need them.";
                     continue;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not UnreadableAnswerException
-                    && ex is not InvalidOperationException && body["tools"][0].AsObject().ContainsKey("strict"))
+                    && ex is not InvalidOperationException && !IsServiceRefusal(ex) && body["tools"][0].AsObject().ContainsKey("strict"))
                 {
                     // the stream failed while the answer was constrained to its schema; a schema too large for strict mode fails
                     // this way, so ask once more without it
@@ -228,6 +228,19 @@ malware, or step-by-step attack instructions; the scenario does not need them.";
             || ex.Message.Contains("schema", StringComparison.OrdinalIgnoreCase)
             || ex.Message.Contains("grammar", StringComparison.OrdinalIgnoreCase)
             || ex.Message.Contains("too complex", StringComparison.OrdinalIgnoreCase);
+
+        // errors that are about the account or the service, not the schema: asking again without strict mode would only double
+        // the call, and its answer would not be held to the schema
+        private static readonly HashSet<string> _serviceRefusals = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "ThrottlingException", "AccessDeniedException", "ServiceUnavailableException", "ServiceQuotaExceededException",
+            "ResourceNotFoundException", "ModelNotReadyException", "UnrecognizedClientException", "ExpiredTokenException"
+        };
+
+        // a 5xx is left to the retry: a stream that fails while the answer is held to a large schema can come back as one
+        public static bool IsServiceRefusal(Exception ex) =>
+            ex is Amazon.Runtime.AmazonServiceException service
+            && (_serviceRefusals.Contains(service.ErrorCode ?? "") || (int)service.StatusCode is 401 or 403 or 429);
 
         private static bool RefusesEffort(Exception ex) =>
             ex.Message.Contains("output_config", StringComparison.OrdinalIgnoreCase)

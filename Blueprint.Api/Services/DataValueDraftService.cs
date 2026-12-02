@@ -312,10 +312,6 @@ Answer only by calling the tool.";
             "table", "thead", "tbody", "tr", "th", "td"
         };
 
-        /// <summary>
-        /// Keeps the formatting the editor offers and nothing else: unknown tags go, and every attribute
-        /// goes, so the model cannot add scripts, styles or links.
-        /// </summary>
         // a table keeps the border and spacing the prompts ask for, as small numbers; every other attribute is dropped
         private static string TableAttributes(Match tag)
         {
@@ -325,6 +321,10 @@ Answer only by calling the tool.";
                 .Select(a => $" {a.Groups[1].Value.ToLower()}=\"{a.Groups[2].Value}\""));
         }
 
+        /// <summary>
+        /// Keeps the formatting the editor offers and nothing else: unknown tags go, and every attribute goes but a table's
+        /// border and spacing, so the model cannot add scripts, styles or links.
+        /// </summary>
         public static string CleanHtml(string html)
         {
             if (string.IsNullOrWhiteSpace(html))

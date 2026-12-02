@@ -104,9 +104,9 @@ namespace Blueprint.Api.Services
             if (organizations.Count > 0)
                 properties["domains"] = Arr(new JsonObject
                 {
-                    ["organization"] = Enum(organizations, "The organization's short name"),
+                    ["organization"] = Enum(organizations, "The team's or organization's short name"),
                     ["domain"] = Str("Its own domain, ending .example, e.g. harborpower.example")
-                }, "Each organization's own domain, for its email addresses and web site");
+                }, "Each team's and organization's own domain, for its email addresses and web site");
             return new JsonObject
             {
                 ["type"] = "object",
@@ -200,16 +200,20 @@ namespace Blueprint.Api.Services
                 }
             }
 
-            // each organization's own domain, a reserved one
-            var organizations = draft.Organizations ?? new List<MselDraftOrganization>();
-            foreach (var organization in organizations.Where(o => !string.IsNullOrWhiteSpace(o.ShortName)))
+            // each organization's own domain, a reserved one, and each participant team's that the model named
+            var organizations = (draft.Organizations ?? new List<MselDraftOrganization>()).Select(o => (o.ShortName, Always: true));
+            var teams = (draft.Teams ?? new List<MselDraftTeam>()).Select(t => (t.ShortName, Always: false));
+            foreach (var (shortName, always) in organizations.Concat(teams).Where(o => !string.IsNullOrWhiteSpace(o.ShortName)).DistinctBy(o => o.ShortName, StringComparer.OrdinalIgnoreCase))
             {
-                var asked = (set.Domains ?? new List<MselIndicatorDomain>()).FirstOrDefault(d => organization.ShortName.Equals(d?.Organization?.Trim(), StringComparison.OrdinalIgnoreCase))?.Domain?.Trim().TrimEnd('.').ToLowerInvariant();
-                var domain = IsSafeDomain(asked) ? asked : SafeDomain(string.IsNullOrWhiteSpace(asked) ? organization.ShortName : asked);
+                var asked = (set.Domains ?? new List<MselIndicatorDomain>()).FirstOrDefault(d => shortName.Equals(d?.Organization?.Trim(), StringComparison.OrdinalIgnoreCase))?.Domain?.Trim().TrimEnd('.').ToLowerInvariant();
+                // an organization always has a domain for its senders; a team has one only when the scenario gives it one
+                if (!always && string.IsNullOrWhiteSpace(asked))
+                    continue;
+                var domain = IsSafeDomain(asked) ? asked : SafeDomain(string.IsNullOrWhiteSpace(asked) ? shortName : asked);
                 if (!string.IsNullOrWhiteSpace(asked) && asked != domain)
                     replaced.Add($"{asked} with {domain}");
                 domain = Unique(domain, cleaned.Domains.Select(d => d.Domain));
-                cleaned.Domains.Add(new MselIndicatorDomain { Organization = organization.ShortName, Domain = domain });
+                cleaned.Domains.Add(new MselIndicatorDomain { Organization = shortName, Domain = domain });
             }
 
             // the adversary's infrastructure, in safe ranges; the hashes are made up here, never a real file's
@@ -405,7 +409,7 @@ namespace Blueprint.Api.Services
             sb.AppendLine("Blueprint replaces any value the scenario's indicator set does not have. Organizations' people write from their own domain.");
             sb.AppendLine($"Threat actor: {set.ThreatActor}");
             if (set.Domains.Any())
-                sb.AppendLine($"Organization domains: {string.Join("; ", set.Domains.Select(d => $"{d.Organization} {d.Domain}"))}");
+                sb.AppendLine($"Team and organization domains: {string.Join("; ", set.Domains.Select(d => $"{d.Organization} {d.Domain}"))}");
             foreach (var asset in assets)
                 sb.AppendLine($"- Host {asset.HostName} ({asset.Role}): {asset.IpAddress} on {asset.Network}{(asset.Gateway == null ? "" : $", gateway {asset.Gateway}")}");
             foreach (var indicator in adversary)

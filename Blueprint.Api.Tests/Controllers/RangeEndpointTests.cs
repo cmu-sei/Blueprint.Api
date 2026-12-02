@@ -391,6 +391,7 @@ public class RangeEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fac
     [InlineData("0x0a.20.0.1")]
     [InlineData("1")]
     [InlineData("fe80::1%eth0")]
+    [InlineData("[::1]")]
     [InlineData("10.20.0.1/24")]
     public async Task CreateHost_RefusesALooseAddress(string address)
     {

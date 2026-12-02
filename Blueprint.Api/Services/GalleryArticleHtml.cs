@@ -183,11 +183,14 @@ namespace Blueprint.Api.Services
             {
                 if (vw > 0 && vh > 0 && vw < 100_000 && vh < 100_000)
                 {
-                    width ??= height.HasValue ? (int)Math.Round(height.Value * vw / vh) : (int)Math.Round(vw);
-                    height ??= (int)Math.Round(width.Value * vh / vw);
+                    // a size worked out from an odd ratio can still be too large for a pixel size; it is then left to the default
+                    width ??= Size(height.HasValue ? height.Value * vw / vh : vw);
+                    height ??= width.HasValue ? Size(width.Value * vh / vw) : null;
                 }
             }
             return (width ?? DefaultSvgWidth, height ?? DefaultSvgHeight);
+
+            static int? Size(double value) => value >= 1 && value < 100_000 ? (int)Math.Round(value) : null;
         }
 
         /// <summary>The media type of a data: URI, "image/png" when it names none (data:,... or data:image/png,...)</summary>

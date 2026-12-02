@@ -68,6 +68,7 @@ public class GalleryArticleHtmlTests
     [InlineData("<svg viewBox=\"0 0 1.2.3 40\"></svg>", 120, 40)]
     [InlineData("<svg viewBox=\"0 0 99999999999 10\"></svg>", 120, 40)]
     [InlineData("<svg width=\"99999999999\" height=\"40\"></svg>", 120, 40)]
+    [InlineData("<svg width=\"90000\" viewBox=\"0 0 0.001 90000\"></svg>", 90000, 40)]
     public void Prepare_SizesAnSvgFromWhatItGives(string svg, int width, int height)
     {
         var html = GalleryArticleHtml.Prepare(svg, _notes);

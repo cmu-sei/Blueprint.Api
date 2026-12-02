@@ -175,6 +175,19 @@ public class MselDraftCiteEndpointTests(DatabaseFixture fixture, AiEnabledFactor
         Assert.Contains(result.Changes, c => c.Message.StartsWith("Replaced the template's CITE scoring model \"CISA NCISS\""));
     }
 
+    /// <summary>The chosen matrix replaces the template's with its own display, which CITE shows beside the model.</summary>
+    [Fact]
+    public async Task Import_FromATemplateWithAnAuthoredModel_AndAMatrixChosen_TakesItsDisplay()
+    {
+        var (mselId, _) = await ImportWithResult("Likelihood", authoredTemplateModel: true);
+
+        await using var db = NewContext();
+        var model = await Authored(db, mselId);
+        var preset = ScoringModelPresets.Likelihood();
+        Assert.Equal(preset.Description, model.Description);
+        Assert.Equal(preset.RightSideDisplay, model.RightSideDisplay);
+    }
+
     private Guid _templateId;
 
     private async Task<Guid> Import(string assessment, ScoringModel templateModel = null) =>

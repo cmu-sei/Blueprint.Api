@@ -633,6 +633,35 @@ public class MselBuildEndpointTests(DatabaseFixture fixture, AiEnabledFactory fa
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsync($"/api/msels/{mselId}/ai-draft/claim?connectionId=tab-c", null, Ct)).StatusCode);
     }
 
+    /// <summary>
+    /// A copy, or an exported and imported file, of a MSEL whose build has not finished is a MSEL as it is now: the build's
+    /// state names the source's rows and teams, so it is not carried over.
+    /// </summary>
+    [Fact]
+    public async Task CopyAndImport_OfAnUnfinishedBuild_CarryNoBuild()
+    {
+        var (mselId, planner) = await CreateFromDesign();
+        var client = Client(planner);
+        Assert.NotNull((await Read<MselBuildStatus>(await client.GetAsync($"/api/msels/{mselId}/ai-draft", Ct))).Stage);
+
+        var copy = await Read<Msel>(await client.PostAsync($"/api/msels/{mselId}/copy", null, Ct));
+        // downloading a MSEL's file is an administrator's
+        var download = await RootClient.GetAsync($"/api/msels/{mselId}/json", Ct);
+        Assert.Equal(HttpStatusCode.OK, download.StatusCode);
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent(await download.Content.ReadAsStringAsync(Ct), System.Text.Encoding.UTF8, "application/json"), "ToUpload", "msel.json");
+        var imported = await Read<Msel>(await RootClient.PostAsync("/api/msels/json", form, Ct));
+
+        await using var db = NewContext();
+        foreach (var id in new[] { copy.Id, imported.Id })
+        {
+            var msel = await db.Msels.SingleAsync(m => m.Id == id, Ct);
+            Assert.Null(msel.AiDraftStage);
+            Assert.Null(msel.AiDraft);
+        }
+        Assert.NotNull((await db.Msels.SingleAsync(m => m.Id == mselId, Ct)).AiDraftStage);
+    }
+
     // the tabs' hub connections, as the hub marks them open when they connect
     private void Open(params string[] connectionIds)
     {

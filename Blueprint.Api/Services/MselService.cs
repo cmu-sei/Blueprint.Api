@@ -311,7 +311,16 @@ namespace Blueprint.Api.Services
             var mselEntity = await LoadMselGraphAsync(mselId, ct);
             if (!keepCasterCopy)
                 mselEntity.CasterExport = null;
+            ClearAiBuild(mselEntity);
             return await privateMselCopyAsync(mselEntity, currentUserTeamId, ct);
+        }
+
+        // An unfinished AI build names the source's scenario events, teams and pages, which a copy or an imported file gives
+        // new ids, so it cannot be continued there; and a file must not set the build's state. The copy is a MSEL as it is now.
+        private static void ClearAiBuild(MselEntity mselEntity)
+        {
+            mselEntity.AiDraft = null;
+            mselEntity.AiDraftStage = null;
         }
 
         // the whole MSEL, untracked, ready to be given new IDs and saved as a copy
@@ -2427,6 +2436,7 @@ namespace Blueprint.Api.Services
             // importer's to write, so keeping the date would copy whatever image that ID has here,
             // even one of a MSEL the importer cannot view.
             mselEntity.ImageDateModified = null;
+            ClearAiBuild(mselEntity);
             // the file's marking is read straight into the entity, so it is cleaned as a create or save cleans it
             (mselEntity.ArticleMarking, mselEntity.ArticleMarkingText) = ArticleMarkings.CleanRequested(mselEntity.ArticleMarking, mselEntity.ArticleMarkingText);
             var droppedTeamUsers = mselEntity.Teams.Sum(t => t.TeamUsers?.Count ?? 0);

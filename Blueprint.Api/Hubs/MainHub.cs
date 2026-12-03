@@ -27,6 +27,7 @@ namespace Blueprint.Api.Hubs
         private readonly CancellationToken _ct;
         private readonly IBlueprintAuthorizationService _blueprintAuthorizationService;
         private readonly HubCache _hubCache;
+        private readonly MselBuildClaims _buildClaims;
         public const string ADMIN_DATA_GROUP = "AdminDataGroup";
         public const string GROUP_GROUP = "AdminGroupGroup";
         public const string ROLE_GROUP = "AdminRoleGroup";
@@ -38,9 +39,11 @@ namespace Blueprint.Api.Hubs
             BlueprintContext context,
             DatabaseOptions options,
             IBlueprintAuthorizationService blueprintAuthorizationService,
-            HubCache hubCache
+            HubCache hubCache,
+            MselBuildClaims buildClaims
         )
         {
+            _buildClaims = buildClaims;
             _teamService = teamService;
             _mselService = mselService;
             _context = context;
@@ -83,13 +86,37 @@ namespace Blueprint.Api.Hubs
             }
         }
 
+        public override async Task OnConnectedAsync()
+        {
+            // only an open connection's tab can hold a MSEL's AI build
+            _buildClaims.Connected(Context.ConnectionId);
+            await base.OnConnectedAsync();
+        }
+
         public override async Task OnDisconnectedAsync(Exception exception)
         {
-            if (_hubCache.Connections.TryRemove(Context.ConnectionId, out var connection) && !string.IsNullOrEmpty(connection.MselId))
+            // the connection is forgotten first, so a send below that fails leaves no tab showing as present
+            var departed = _hubCache.Connections.TryRemove(Context.ConnectionId, out var connection) && !string.IsNullOrEmpty(connection.MselId);
+            // a closed tab builds nothing: its MSELs are free for another tab to continue
+            var freed = _buildClaims.ReleaseConnection(Context.ConnectionId).ToList();
+            if (departed)
             {
                 await Clients.OthersInGroup(connection.MselId).SendAsync(
                     MainHubMethods.PresenceDeparted,
                     new { id = connection.UserId, name = connection.UserName });
+            }
+            foreach (var mselId in freed)
+            {
+                try
+                {
+                    await Clients.Group(mselId.ToString()).SendAsync(
+                        MainHubMethods.AiBuilderChanged,
+                        new ViewModels.MselBuildBuilderChange { MselId = mselId, Builder = null });
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // the build is free either way; a tab that missed this sees it on its next status read
+                }
             }
             await base.OnDisconnectedAsync(exception);
         }
@@ -297,6 +324,9 @@ namespace Blueprint.Api.Hubs
         public const string MselDeleted = "MselDeleted";
         public const string IntegrationStatusUpdated = "IntegrationStatusUpdated";
         public const string CasterIdsUpdated = "CasterIdsUpdated";
+        public const string AiDraftProgress = "AiDraftProgress";
+        public const string AiBuilderChanged = "AiBuilderChanged";
+        public const string AiBuildTakenOver = "AiBuildTakenOver";
 
         public const string MoveCreated = "MoveCreated";
         public const string MoveUpdated = "MoveUpdated";

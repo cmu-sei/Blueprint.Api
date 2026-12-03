@@ -197,7 +197,8 @@ summary, sender and recipients specific enough to write it from and keep the sto
 Write the scenario's indicator set once, in indicators, and use only it: the defenders' hosts (assets), each organization's own
 domain (domains), and the adversary's infrastructure (adversary: C2 addresses, domains, files, phishing senders and user agents,
 each with what it is for). Adversary addresses come from 192.0.2.0/24, 198.51.100.0/24 or 203.0.113.0/24, hosts from 10.0.0.0/8,
-172.16.0.0/12 or 192.168.0.0/16, and every domain ends .example or .test; give a file its name, Blueprint makes up its hashes. Reuse
+172.16.0.0/12 or 192.168.0.0/16, and every domain ends .example or .test; give each host the organization or team that runs it, and give a business,
+agency or utility that runs its own network a few hosts on its own subnet so its range is real, while a news outlet or the adversary needs none; give a file its name, Blueprint makes up its hashes. Reuse
 the same indicators across moves so participants can pivot from one alert or report to the next. In each inject, list in indicators
 the values its document names (host names, addresses, domains, files, senders) and in techniques the ATT&CK techniques it shows, as
 ID and name. Give two to four Intel articles the CtiEvent layout, a MISP-style CTI event of what is known by then, and every other

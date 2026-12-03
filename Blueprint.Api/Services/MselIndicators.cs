@@ -102,6 +102,8 @@ namespace Blueprint.Api.Services
                 }, "The adversary's infrastructure: 5 to 15 indicators the documents share")
             };
             if (organizations.Count > 0)
+                properties["assets"]["items"]["properties"]["organization"] = Enum(organizations, "The team or organization that runs the host; leave out for a host that belongs to none");
+            if (organizations.Count > 0)
                 properties["domains"] = Arr(new JsonObject
                 {
                     ["organization"] = Enum(organizations, "The team's or organization's short name"),
@@ -133,6 +135,10 @@ namespace Blueprint.Api.Services
             var external = (range?.ExternalNetworks ?? new List<string>())
                 .Select(c => TryParseNetwork(c, out var n) ? n : (IPNetwork?)null).Where(n => n != null).Select(n => n.Value).ToList();
             var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var owners = (draft.Organizations ?? new List<MselDraftOrganization>()).Select(o => o.ShortName)
+                .Concat((draft.Teams ?? new List<MselDraftTeam>()).Select(t => t.ShortName))
+                .Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
+            string OwnerOf(MselIndicatorAsset asked) => owners.FirstOrDefault(n => n.Equals(asked?.Organization?.Trim(), StringComparison.OrdinalIgnoreCase));
 
             // the hosts: the range's machines, with the addresses Caster gives, else ones on their network
             var modelAssets = (set.Assets ?? new List<MselIndicatorAsset>()).Where(a => !string.IsNullOrWhiteSpace(a?.HostName)).ToList();
@@ -164,6 +170,7 @@ namespace Blueprint.Api.Services
                         Role = Roles.FirstOrDefault(r => r.Equals(asked?.Role?.Trim(), StringComparison.OrdinalIgnoreCase)) ?? RangeRole(host.Role),
                         IpAddress = address,
                         Network = (network ?? NetworkOf(address)).ToString(),
+                        Organization = OwnerOf(asked),
                         Gateway = host.Gateway
                     });
                 }
@@ -195,7 +202,8 @@ namespace Blueprint.Api.Services
                         HostName = name,
                         Role = Roles.FirstOrDefault(r => r.Equals(asset.Role?.Trim(), StringComparison.OrdinalIgnoreCase)) ?? "Other",
                         IpAddress = address,
-                        Network = (network ?? NetworkOf(address)).ToString()
+                        Network = (network ?? NetworkOf(address)).ToString(),
+                        Organization = OwnerOf(asset)
                     });
                 }
             }

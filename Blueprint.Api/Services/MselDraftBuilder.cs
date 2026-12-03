@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Blueprint.Api.Data.Enumerations;
 using Blueprint.Api.Data.Models;
+using Blueprint.Api.Infrastructure.Extensions;
 using Blueprint.Api.ViewModels;
 
 namespace Blueprint.Api.Services
@@ -152,6 +153,7 @@ namespace Blueprint.Api.Services
             Dictionary<MselDraftInject, ScenarioEventEntity> created = null)
         {
             SetDomains(mselEntity, draft.Indicators);
+            SetRange(mselEntity, draft.Indicators);
             // each move's situation briefing is written with the injects
             foreach (var move in draft.Moves.Where(m => !string.IsNullOrWhiteSpace(m.SituationDescription)))
                 if (mselEntity.Moves.FirstOrDefault(m => m.MoveNumber == move.MoveNumber) is MoveEntity entity)
@@ -354,6 +356,87 @@ namespace Blueprint.Api.Services
                 foreach (var team in mselEntity.Teams.Where(t => string.IsNullOrWhiteSpace(t.Domain) && entry.Organization.Trim().Equals(t.ShortName, StringComparison.OrdinalIgnoreCase)))
                     team.Domain = domain;
             }
+        }
+
+        /// <summary>
+        /// The indicator set's hosts become the MSEL's own networks and hosts, so the range the documents describe is on the MSEL:
+        /// a network for each subnet the hosts sit on, linked to the organization or team that runs all of them, and a host with
+        /// its address on that network. A network with a range the MSEL has, a host with a name it has, and anything the range
+        /// rules refuse are left out, so the template's and Caster's stay as they are and a build never fails on them.
+        /// </summary>
+        public static void SetRange(MselEntity mselEntity, MselIndicatorSet indicators)
+        {
+            var assets = indicators?.Assets?.Where(a => !string.IsNullOrWhiteSpace(a?.HostName) && !string.IsNullOrWhiteSpace(a.Network) && !string.IsNullOrWhiteSpace(a.IpAddress)).ToList();
+            if (assets == null || assets.Count == 0)
+                return;
+            mselEntity.Networks ??= [];
+            mselEntity.Hosts ??= [];
+            var ranges = new HashSet<string>(mselEntity.Networks.Select(n => n.Range).Where(r => r != null), StringComparer.OrdinalIgnoreCase);
+            var hostNames = new HashSet<string>(mselEntity.Hosts.Select(h => h.Name), StringComparer.OrdinalIgnoreCase);
+            var networkNames = new HashSet<string>(mselEntity.Networks.Select(n => n.Name), StringComparer.OrdinalIgnoreCase);
+            OrganizationEntity OrganizationOf(string shortName) => string.IsNullOrWhiteSpace(shortName) ? null
+                : mselEntity.Organizations.FirstOrDefault(o => shortName.Trim().Equals(o.ShortName, StringComparison.OrdinalIgnoreCase));
+            TeamEntity TeamOf(string shortName) => string.IsNullOrWhiteSpace(shortName) ? null
+                : mselEntity.Teams.FirstOrDefault(t => shortName.Trim().Equals(t.ShortName, StringComparison.OrdinalIgnoreCase));
+
+            var networks = new List<NetworkEntity>();
+            var hosts = new List<HostEntity>();
+            foreach (var group in assets.GroupBy(a => a.Network.Trim(), StringComparer.OrdinalIgnoreCase))
+            {
+                var range = RangeRules.TryParseNetwork(group.Key, out var parsed) ? parsed.ToString() : null;
+                if (range == null || ranges.Contains(range))
+                    continue;
+                var owners = group.Select(a => a.Organization?.Trim()).Where(o => !string.IsNullOrWhiteSpace(o)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                var owner = owners.Count == 1 && group.All(a => !string.IsNullOrWhiteSpace(a.Organization)) ? owners[0] : null;
+                var baseName = owner == null ? $"Network {range}" : $"{OrganizationOf(owner)?.Name ?? TeamOf(owner)?.Name ?? owner} network";
+                var name = baseName;
+                for (var i = 2; !networkNames.Add(name); i++)
+                    name = $"{baseName} {i}";
+                var network = new NetworkEntity { Id = Guid.NewGuid(), MselId = mselEntity.Id, Name = name, Range = range, Purpose = owner == null ? null : $"The network {OrganizationOf(owner)?.Name ?? TeamOf(owner)?.Name ?? owner} runs", Links = new HashSet<NetworkLinkEntity>() };
+                if (OrganizationOf(owner) is OrganizationEntity organization)
+                    network.Links.Add(new NetworkLinkEntity { Id = Guid.NewGuid(), NetworkId = network.Id, OrganizationId = organization.Id });
+                else if (TeamOf(owner) is TeamEntity team)
+                    network.Links.Add(new NetworkLinkEntity { Id = Guid.NewGuid(), NetworkId = network.Id, TeamId = team.Id });
+                var hostsBefore = hosts.Count;
+                foreach (var asset in group)
+                {
+                    var hostName = asset.HostName.Trim();
+                    if (!hostNames.Add(hostName) || !RangeRules.TryParseAddress(asset.IpAddress.Trim(), out var address) || !RangeRules.InRange(address.ToString(), range))
+                        continue;
+                    var host = new HostEntity
+                    {
+                        Id = Guid.NewGuid(),
+                        MselId = mselEntity.Id,
+                        Name = hostName,
+                        Role = System.Text.RegularExpressions.Regex.Replace(asset.Role ?? "", "(?<=[a-z])(?=[A-Z])", " "),
+                        Interfaces = new HashSet<HostInterfaceEntity>(),
+                        Links = new HashSet<HostLinkEntity>()
+                    };
+                    host.Interfaces.Add(new HostInterfaceEntity { Id = Guid.NewGuid(), HostId = host.Id, NetworkId = network.Id, Address = address.ToString() });
+                    if (OrganizationOf(asset.Organization) is OrganizationEntity hostOrganization)
+                        host.Links.Add(new HostLinkEntity { Id = Guid.NewGuid(), HostId = host.Id, OrganizationId = hostOrganization.Id });
+                    else if (TeamOf(asset.Organization) is TeamEntity hostTeam)
+                        host.Links.Add(new HostLinkEntity { Id = Guid.NewGuid(), HostId = host.Id, TeamId = hostTeam.Id });
+                    hosts.Add(host);
+                }
+                // a subnet none of whose hosts has a usable address is not worth a network
+                if (hosts.Count > hostsBefore)
+                    networks.Add(network);
+                else
+                    networkNames.Remove(name);
+            }
+            try
+            {
+                RangeRules.ValidateImported(networks, hosts);
+            }
+            catch (Blueprint.Api.Infrastructure.Exceptions.BadRequestException)
+            {
+                return;
+            }
+            foreach (var network in networks)
+                mselEntity.Networks.Add(network);
+            foreach (var host in hosts)
+                mselEntity.Hosts.Add(host);
         }
 
         /// <summary>The catalog metadata on the Info page; the template's stays where the draft has none</summary>

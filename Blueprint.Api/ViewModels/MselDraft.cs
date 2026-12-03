@@ -121,6 +121,8 @@ namespace Blueprint.Api.ViewModels
         public string IpAddress { get; set; }
         /// <summary>The network the host is on, in CIDR form</summary>
         public string Network { get; set; }
+        /// <summary>The short name of the organization or team that runs the host, where the scenario says; empty for none</summary>
+        public string Organization { get; set; }
         /// <summary>The host's gateway, where its Caster workspace gives one</summary>
         public string Gateway { get; set; }
     }

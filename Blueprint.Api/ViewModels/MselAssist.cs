@@ -48,7 +48,7 @@ namespace Blueprint.Api.ViewModels
     {
         /// <summary>team.add, team.update, organization.add, organization.update, card.add, card.update, competency.add,
         /// competency.remove, move.add, move.update, inject.add, inject.update, column.add, column.update, integration.add, page.add,
-        /// page.update or technique.add</summary>
+        /// page.update, technique.add, network.add, network.update, host.add or host.update</summary>
         public string Op { get; set; }
         public string Target { get; set; }
         public string ShortName { get; set; }
@@ -120,6 +120,24 @@ namespace Blueprint.Api.ViewModels
 
         /// <summary>The inject an edit changes, set by the server from Target so a later apply finds the same one</summary>
         public System.Guid? ScenarioEventId { get; set; }
+
+        /// <summary>A network's range in CIDR form, such as 10.20.1.0/24</summary>
+        public string Range { get; set; }
+
+        /// <summary>What a host does, such as Workstation, Mail Server or Firewall</summary>
+        public string Role { get; set; }
+
+        /// <summary>A host's operating system</summary>
+        public string OperatingSystem { get; set; }
+
+        /// <summary>The name of the network a host's interface is on; with Address, the host's interface there</summary>
+        public string Network { get; set; }
+
+        /// <summary>The host's address on Network, inside that network's range</summary>
+        public string Address { get; set; }
+
+        /// <summary>The short names of the organizations and teams a network or host is linked to; the whole new list for an edit</summary>
+        public List<string> LinkedTo { get; set; }
 
         /// <summary>The change as the planner reads it, written by the server</summary>
         public string Label { get; set; }

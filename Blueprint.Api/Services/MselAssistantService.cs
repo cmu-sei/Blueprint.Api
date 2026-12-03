@@ -36,11 +36,11 @@ namespace Blueprint.Api.Services
     /// Which kinds of change the planner may make on this MSEL, by the rules of the services that make them. A change
     /// the planner may not make is left out of a proposal with the reason, rather than failing when applied.
     /// </summary>
-    public record MselAssistAccess(bool Teams, bool OrganizationsAndCards, bool Competencies, bool Moves, bool AddInjects, bool EditInjects, bool Columns, bool Integrations, bool Pages, bool Techniques = false)
+    public record MselAssistAccess(bool Teams, bool OrganizationsAndCards, bool Competencies, bool Moves, bool AddInjects, bool EditInjects, bool Columns, bool Integrations, bool Pages, bool Techniques = false, bool Range = false)
     {
-        public bool Any => Teams || OrganizationsAndCards || Competencies || Moves || AddInjects || EditInjects || Columns || Integrations || Pages || Techniques;
+        public bool Any => Teams || OrganizationsAndCards || Competencies || Moves || AddInjects || EditInjects || Columns || Integrations || Pages || Techniques || Range;
 
-        public static readonly MselAssistAccess All = new(true, true, true, true, true, true, true, true, true, true);
+        public static readonly MselAssistAccess All = new(true, true, true, true, true, true, true, true, true, true, true);
 
         /// <summary>Why the planner may not make a change of this kind, or null when they may</summary>
         public string Refusal(string op) => op switch
@@ -56,6 +56,8 @@ namespace Blueprint.Api.Services
             MselAssistRules.IntegrationAdd when !Integrations => "only the MSEL's owner can change its integrations",
             MselAssistRules.PageAdd or MselAssistRules.PageUpdate when !Pages => "only the MSEL's owner can change its pages",
             MselAssistRules.TechniqueAdd when !Techniques => "only the MSEL's owner can change its techniques",
+            MselAssistRules.NetworkAdd or MselAssistRules.NetworkUpdate or MselAssistRules.HostAdd or MselAssistRules.HostUpdate
+                when !Range => "only the MSEL's owner or an editor can change its networks and hosts",
             _ => null
         };
 
@@ -73,6 +75,7 @@ namespace Blueprint.Api.Services
             if (Integrations) parts.Add("integrations (turning one on)");
             if (Pages) parts.Add("pages");
             if (Techniques) parts.Add("techniques (adding them)");
+            if (Range) parts.Add("networks and hosts");
             return string.Join(", ", parts);
         }
     }
@@ -97,8 +100,15 @@ on the participants' Gallery wall; a card's move and inject numbers say when it 
 and tasks (DCWF or NICE) linked to the MSEL as a whole or to a team.
 You can propose these changes: add or edit a team, an organization or a Gallery card; add or remove a competency on the MSEL or a team;
 add or edit a move; add an inject or edit an existing one; add an inject column or edit one; turn on an integration; add a page or edit one;
-add a technique to the MSEL's techniques.
+add a technique to the MSEL's techniques; add or edit a network or a host of the MSEL's range.
 Rules:
+- Networks and hosts are the MSEL's range. A network has a name, a range in CIDR form (such as 10.20.1.0/24) and a purpose (description),
+  and is linked to the organizations and teams that own or defend it (linkedTo, their short names). A host has a name, a role, an
+  operating system and a description, and an interface on a network (network, by name, and address, inside that network's range),
+  and is linked to the organization or team that runs it. Add a network before a host that is on it. Give an organization that runs its
+  own infrastructure, such as a bank, a utility or an agency, a network of its own with a few hosts; a media outlet or the adversary
+  needs none. Networks and hosts that come from Caster are listed as such and cannot be edited here. Use private ranges only (RFC 1918).
+  An edit's linkedTo is the whole new list. Leave a network's range and a host's address alone unless the planner asked to change them.
 - Answer only by calling the tool. Put a short reply to the planner in reply: what you propose and why, in plain words.
 - Change only what the planner asked for, plus what that needs (a new team named in the request must exist before a competency is put on it).
 - If the request is ambiguous in a way that changes the result, ask one short question and propose no changes.
@@ -143,6 +153,8 @@ Rules:
         private readonly ITeamCompetencyService _teamCompetencyService;
         private readonly IMoveService _moveService;
         private readonly IScenarioEventService _scenarioEventService;
+        private readonly INetworkService _networkService;
+        private readonly IHostService _hostService;
         private readonly ClaimsPrincipal _user;
 
         public MselAssistantService(
@@ -161,8 +173,12 @@ Rules:
             IDataFieldService dataFieldService,
             Cite.Api.Client.ICiteApiClient citeApiClient,
             IMselPageService mselPageService,
-            IMselTechniqueService mselTechniqueService)
+            IMselTechniqueService mselTechniqueService,
+            INetworkService networkService,
+            IHostService hostService)
         {
+            _networkService = networkService;
+            _hostService = hostService;
             _mselPageService = mselPageService;
             _mselTechniqueService = mselTechniqueService;
             _usage = usage;
@@ -245,7 +261,7 @@ Rules:
                     await ApplyChangeAsync(mselId, change, state, permissions, ct);
                     outcome.Applied = true;
                 }
-                catch (Exception ex) when (ex is ForbiddenException or ArgumentException or InvalidOperationException or DbUpdateException or ConflictException
+                catch (Exception ex) when (ex is ForbiddenException or ArgumentException or InvalidOperationException or DbUpdateException or ConflictException or BadRequestException
                     || ex.GetType().Name.StartsWith("EntityNotFoundException"))
                 {
                     outcome.Error = ex is ForbiddenException ? "You do not have permission to make this change." : ex.Message;
@@ -253,6 +269,21 @@ Rules:
                 result.Results.Add(outcome);
             }
             return result;
+        }
+
+        private async Task<Guid> NetworkIdAsync(Guid mselId, string name, CancellationToken ct) =>
+            await _context.Networks.Where(n => n.MselId == mselId && n.Name == name).Select(n => n.Id).SingleAsync(ct);
+
+        // the organizations and teams, by short name, as the ids a network or host links to
+        private async Task<(List<Guid>, List<Guid>)> LinkIdsAsync(Guid mselId, List<string> names, CancellationToken ct)
+        {
+            names ??= new List<string>();
+            var organizations = await _context.Organizations.Where(o => o.MselId == mselId).Select(o => new { o.Id, o.ShortName }).ToListAsync(ct);
+            var teams = await _context.Teams.Where(t => t.MselId == mselId).Select(t => new { t.Id, t.ShortName }).ToListAsync(ct);
+            var organizationIds = organizations.Where(o => names.Contains(o.ShortName, StringComparer.OrdinalIgnoreCase)).Select(o => o.Id).ToList();
+            var teamIds = teams.Where(t => names.Contains(t.ShortName, StringComparer.OrdinalIgnoreCase)
+                && !organizations.Any(o => o.ShortName.Equals(t.ShortName, StringComparison.OrdinalIgnoreCase))).Select(t => t.Id).ToList();
+            return (teamIds, organizationIds);
         }
 
         private async Task ApplyChangeAsync(Guid mselId, MselChange change, MselAssistState state, MselAssistPermissions permissions, CancellationToken ct)
@@ -380,6 +411,63 @@ Rules:
                         DeltaSeconds = change.Minutes.HasValue ? change.Minutes.Value * 60 : move.DeltaSeconds,
                         MoveStartTime = move.MoveStartTime,
                         SituationTime = MselDraftRules.ParseUtc(change.SituationTime) ?? move.SituationTime
+                    }, permissions.EditMsels, ct);
+                    break;
+                }
+                case MselAssistRules.NetworkAdd:
+                {
+                    var (teamIds, organizationIds) = await LinkIdsAsync(mselId, change.LinkedTo, ct);
+                    await _networkService.CreateAsync(new ViewModels.Network
+                    {
+                        Id = Guid.NewGuid(), MselId = mselId, Name = change.Name, Range = change.Range, Purpose = change.Description,
+                        TeamIds = teamIds, OrganizationIds = organizationIds
+                    }, permissions.EditMsels, ct);
+                    break;
+                }
+                case MselAssistRules.NetworkUpdate:
+                {
+                    var network = await _context.Networks.AsNoTracking().Include(n => n.Links)
+                        .SingleAsync(n => n.MselId == mselId && n.Name == change.Target, ct);
+                    var links = change.LinkedTo == null ? (network.Links.Where(l => l.TeamId.HasValue).Select(l => l.TeamId.Value).ToList(), network.Links.Where(l => l.OrganizationId.HasValue).Select(l => l.OrganizationId.Value).ToList())
+                        : await LinkIdsAsync(mselId, change.LinkedTo, ct);
+                    await _networkService.UpdateAsync(network.Id, new ViewModels.Network
+                    {
+                        Id = network.Id, MselId = mselId, Name = change.Name ?? network.Name, Range = change.Range ?? network.Range,
+                        Purpose = change.Description ?? network.Purpose, CasterId = network.CasterId, TeamIds = links.Item1, OrganizationIds = links.Item2
+                    }, permissions.EditMsels, ct);
+                    break;
+                }
+                case MselAssistRules.HostAdd:
+                {
+                    var (teamIds, organizationIds) = await LinkIdsAsync(mselId, change.LinkedTo, ct);
+                    var host = new ViewModels.Host
+                    {
+                        Id = Guid.NewGuid(), MselId = mselId, Name = change.Name, Role = change.Role, OperatingSystem = change.OperatingSystem,
+                        Description = change.Description, TeamIds = teamIds, OrganizationIds = organizationIds
+                    };
+                    if (change.Network != null)
+                        host.Interfaces.Add(new ViewModels.HostInterface { NetworkId = await NetworkIdAsync(mselId, change.Network, ct), Address = change.Address });
+                    await _hostService.CreateAsync(host, permissions.EditMsels, ct);
+                    break;
+                }
+                case MselAssistRules.HostUpdate:
+                {
+                    var host = await _context.Hosts.AsNoTracking().Include(h => h.Interfaces).Include(h => h.Links)
+                        .SingleAsync(h => h.MselId == mselId && h.Name == change.Target, ct);
+                    var links = change.LinkedTo == null ? (host.Links.Where(l => l.TeamId.HasValue).Select(l => l.TeamId.Value).ToList(), host.Links.Where(l => l.OrganizationId.HasValue).Select(l => l.OrganizationId.Value).ToList())
+                        : await LinkIdsAsync(mselId, change.LinkedTo, ct);
+                    var interfaces = host.Interfaces.Select(i => new ViewModels.HostInterface { NetworkId = i.NetworkId, Address = i.Address }).ToList();
+                    if (change.Network != null)
+                    {
+                        var networkId = await NetworkIdAsync(mselId, change.Network, ct);
+                        interfaces.RemoveAll(i => i.NetworkId == networkId);
+                        interfaces.Add(new ViewModels.HostInterface { NetworkId = networkId, Address = change.Address });
+                    }
+                    await _hostService.UpdateAsync(host.Id, new ViewModels.Host
+                    {
+                        Id = host.Id, MselId = mselId, Name = change.Name ?? host.Name, Role = change.Role ?? host.Role,
+                        OperatingSystem = change.OperatingSystem ?? host.OperatingSystem, Description = change.Description ?? host.Description,
+                        CasterId = host.CasterId, Interfaces = interfaces, TeamIds = links.Item1, OrganizationIds = links.Item2
                     }, permissions.EditMsels, ct);
                     break;
                 }
@@ -646,7 +734,8 @@ Rules:
                 Columns: permissions.EditMsels || owner || editor,
                 Integrations: permissions.EditMsels || owner,
                 Pages: permissions.EditMsels || owner,
-                Techniques: permissions.ManageMsels || owner);
+                Techniques: permissions.ManageMsels || owner,
+                Range: permissions.EditMsels || owner || editor);
             if (!access.Any)
                 throw new ForbiddenException();
             return access;
@@ -658,6 +747,9 @@ Rules:
                 .AsNoTracking()
                 .Include(m => m.Teams).ThenInclude(t => t.TeamCompetencies).ThenInclude(tc => tc.Competency)
                 .Include(m => m.Organizations)
+                .Include(m => m.Networks).ThenInclude(n => n.Links)
+                .Include(m => m.Hosts).ThenInclude(h => h.Interfaces)
+                .Include(m => m.Hosts).ThenInclude(h => h.Links)
                 .Include(m => m.Cards)
                 .Include(m => m.Moves)
                 .Include(m => m.MselCompetencies).ThenInclude(mc => mc.Competency)
@@ -747,6 +839,16 @@ Rules:
             sb.AppendLine().AppendLine("Organizations:");
             foreach (var organization in msel.Organizations.OrderBy(o => o.ShortName))
                 sb.AppendLine($"- {organization.ShortName} ({organization.Name}): {organization.Summary ?? DataValueDraftService.StripHtml(organization.Description)}");
+
+            sb.AppendLine().AppendLine("Networks:");
+            foreach (var network in msel.Networks.OrderBy(n => n.Name))
+                sb.AppendLine($"- {network.Name} ({network.Range ?? "no range"}){(string.IsNullOrWhiteSpace(network.Purpose) ? "" : ": " + network.Purpose)}" +
+                    $" Linked to: {string.Join(", ", MselAssistRules.LinkNames(msel, network.Links.Select(l => (l.TeamId, l.OrganizationId))))}{(network.CasterId != null ? " (from Caster, read-only)" : "")}");
+            sb.AppendLine().AppendLine("Hosts:");
+            foreach (var host in msel.Hosts.OrderBy(h => h.Name))
+                sb.AppendLine($"- {host.Name}{(string.IsNullOrWhiteSpace(host.Role) ? "" : " (" + host.Role + ")")}: " +
+                    string.Join(", ", host.Interfaces.Select(i => $"{i.Address} on {msel.Networks.FirstOrDefault(n => n.Id == i.NetworkId)?.Name}")) +
+                    $" Linked to: {string.Join(", ", MselAssistRules.LinkNames(msel, host.Links.Select(l => (l.TeamId, l.OrganizationId))))}{(host.CasterId != null ? " (from Caster, read-only)" : "")}");
 
             sb.AppendLine().AppendLine("Gallery cards:");
             foreach (var card in msel.Cards.OrderBy(c => c.Move).ThenBy(c => c.Inject))
@@ -840,7 +942,7 @@ Rules:
                         ["properties"] = new JsonObject
                         {
                             ["op"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray(MselAssistRules.Ops.Select(o => (JsonNode)o).ToArray()) },
-                            ["target"] = new JsonObject { ["type"] = "string", ["description"] = "For a team or organization edit, its short name; for a card, column or page edit, its name; for an inject edit, its reference (E1, E2, ...). For a competency, the team's short name, or empty for the MSEL." },
+                            ["target"] = new JsonObject { ["type"] = "string", ["description"] = "For a team or organization edit, its short name; for a card, column, page, network or host edit, its name; for an inject edit, its reference (E1, E2, ...). For a competency, the team's short name, or empty for the MSEL." },
                             ["shortName"] = new JsonObject { ["type"] = "string", ["description"] = "A team's or organization's short name, new or changed." },
                             ["name"] = new JsonObject { ["type"] = "string" },
                             ["description"] = new JsonObject { ["type"] = "string", ["description"] = "A team's, organization's, card's or move's description." },
@@ -862,6 +964,12 @@ Rules:
                             ["content"] = new JsonObject { ["type"] = "string", ["description"] = "A page's whole content, in HTML." },
                             ["technique"] = new JsonObject { ["type"] = "string", ["description"] = "For a technique add, the technique's id exactly as its release lists it." },
                             ["domain"] = new JsonObject { ["type"] = "string", ["description"] = "For a technique add, the domain of the release it is from, as listed." },
+                            ["range"] = new JsonObject { ["type"] = "string", ["description"] = "A network's range in CIDR form, from 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16." },
+                            ["role"] = new JsonObject { ["type"] = "string", ["description"] = "A host's role, such as Workstation, Domain Controller, Mail Server or Firewall." },
+                            ["operatingSystem"] = new JsonObject { ["type"] = "string", ["description"] = "A host's operating system." },
+                            ["network"] = new JsonObject { ["type"] = "string", ["description"] = "The name of the network a host's interface is on." },
+                            ["address"] = new JsonObject { ["type"] = "string", ["description"] = "The host's address on that network, inside its range." },
+                            ["linkedTo"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["description"] = "The short names of the organizations and teams a network or host belongs to; for an edit, the whole new list." },
                             ["allCanView"] = new JsonObject { ["type"] = "boolean", ["description"] = "Whether participants may see a page, as they do the read-in; controllers only when false." },
                             ["values"] = new JsonObject
                             {
@@ -934,7 +1042,11 @@ Rules:
         public const string PageAdd = "page.add";
         public const string PageUpdate = "page.update";
         public const string TechniqueAdd = "technique.add";
-        public static readonly string[] Ops = [TeamAdd, TeamUpdate, OrganizationAdd, OrganizationUpdate, CardAdd, CardUpdate, CompetencyAdd, CompetencyRemove, MoveAdd, MoveUpdate, InjectAdd, InjectUpdate, ColumnAdd, ColumnUpdate, IntegrationAdd, PageAdd, PageUpdate, TechniqueAdd];
+        public const string NetworkAdd = "network.add";
+        public const string NetworkUpdate = "network.update";
+        public const string HostAdd = "host.add";
+        public const string HostUpdate = "host.update";
+        public static readonly string[] Ops = [TeamAdd, TeamUpdate, OrganizationAdd, OrganizationUpdate, CardAdd, CardUpdate, CompetencyAdd, CompetencyRemove, MoveAdd, MoveUpdate, InjectAdd, InjectUpdate, ColumnAdd, ColumnUpdate, IntegrationAdd, PageAdd, PageUpdate, TechniqueAdd, NetworkAdd, NetworkUpdate, HostAdd, HostUpdate];
         /// <summary>How much of a page the model is shown; a longer page is shown cut short and cannot be edited here</summary>
         public const int MaxPageShown = 12000;
         public static readonly string[] Integrations = ["Player", "Gallery", "Cite", "Steamfitter", "Caster"];
@@ -1197,7 +1309,31 @@ Rules:
                 .Concat(msel.Teams.SelectMany(t => t.TeamCompetencies.Select(tc => t.ShortName + "|" + tc.Competency.IdNumber)))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             var pool = new TechniquePool(state);
+            // the range as the proposal leaves it so far: each network's range, and each host's name, by name
+            var networks = msel.Networks.ToDictionary(n => n.Name, n => n.Range, StringComparer.OrdinalIgnoreCase);
+            var fromCaster = msel.Networks.Where(n => n.CasterId != null).Select(n => n.Name)
+                .Concat(msel.Hosts.Where(h => h.CasterId != null).Select(h => h.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var hosts = msel.Hosts.Select(h => h.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var reviewed = new List<(MselChange, string)>();
+
+            // the organizations and teams a network or host is linked to, by their stored short names; null when all exist
+            string Linked(MselChange c)
+            {
+                if (c.LinkedTo == null)
+                    return null;
+                var stored = new List<string>();
+                foreach (var name in c.LinkedTo)
+                {
+                    if (organizations.TryGetValue(name, out var org))
+                        stored.Add(org);
+                    else if (teams.TryGetValue(name, out var team))
+                        stored.Add(team);
+                    else
+                        return $"there is no organization or team {name}";
+                }
+                c.LinkedTo = stored.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                return null;
+            }
 
             foreach (var raw in proposed ?? Enumerable.Empty<MselChange>())
             {
@@ -1507,6 +1643,81 @@ Rules:
                             pool.Add(technique);
                         break;
                     }
+                    case NetworkAdd:
+                    {
+                        string addedRange = null;
+                        change.Label = $"Add network {change.Name} ({change.Range})";
+                        problem = change.Name == null ? "a new network needs a name"
+                            : networks.ContainsKey(change.Name) ? $"there is already a network {change.Name}"
+                            : PrivateRange(change.Range, out addedRange) is string badRange ? badRange
+                            : Linked(change);
+                        if (problem == null)
+                        {
+                            change.Range = addedRange;
+                            networks[change.Name] = addedRange;
+                        }
+                        break;
+                    }
+                    case NetworkUpdate:
+                    {
+                        change.Label = $"Edit network {change.Target}" + Describe(change);
+                        string newRange = null;
+                        if (change.Target == null || !networks.ContainsKey(change.Target))
+                            problem = $"there is no network {change.Target}";
+                        else
+                        {
+                            var stored = networks.Keys.First(k => k.Equals(change.Target, StringComparison.OrdinalIgnoreCase));
+                            change.Target = stored;
+                            problem = fromCaster.Contains(stored) ? $"network {stored} comes from Caster and is changed there"
+                                : change.Name != null && !change.Name.Equals(stored, StringComparison.OrdinalIgnoreCase) && networks.ContainsKey(change.Name) ? $"there is already a network {change.Name}"
+                                : change.Range != null && PrivateRange(change.Range, out newRange) is string bad ? bad
+                                : Linked(change);
+                            if (problem == null)
+                            {
+                                var range = newRange ?? networks[stored];
+                                if (change.Range != null)
+                                    change.Range = newRange;
+                                if (change.Name != null && !change.Name.Equals(stored, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    networks.Remove(stored);
+                                    networks[change.Name] = range;
+                                }
+                                else
+                                {
+                                    change.Name = null;
+                                    networks[stored] = range;
+                                }
+                            }
+                        }
+                        break;
+                    }
+                    case HostAdd:
+                        change.Label = $"Add host {change.Name}" + (change.Address == null ? "" : $" ({change.Address} on {change.Network})");
+                        problem = change.Name == null ? "a new host needs a name"
+                            : hosts.Contains(change.Name) ? $"there is already a host {change.Name}"
+                            : InterfaceProblem(change, networks) ?? Linked(change);
+                        if (problem == null)
+                            hosts.Add(change.Name);
+                        break;
+                    case HostUpdate:
+                    {
+                        change.Label = $"Edit host {change.Target}" + Describe(change);
+                        if (change.Target == null || !hosts.TryGetValue(change.Target, out var storedHost))
+                            problem = $"there is no host {change.Target}";
+                        else
+                        {
+                            change.Target = storedHost;
+                            problem = fromCaster.Contains(storedHost) ? $"host {storedHost} comes from Caster and is changed there"
+                                : change.Name != null && !change.Name.Equals(storedHost, StringComparison.OrdinalIgnoreCase) && hosts.Contains(change.Name) ? $"there is already a host {change.Name}"
+                                : InterfaceProblem(change, networks) ?? Linked(change);
+                            if (problem == null && change.Name != null && !change.Name.Equals(storedHost, StringComparison.OrdinalIgnoreCase))
+                            {
+                                hosts.Remove(storedHost);
+                                hosts.Add(change.Name);
+                            }
+                        }
+                        break;
+                    }
                     default:
                         problem = $"{change.Op ?? "an empty change"} is not a change the assistant can make";
                         change.Label = change.Op ?? "Unknown change";
@@ -1660,6 +1871,11 @@ Rules:
             if (change.SituationTime != null) parts.Add($"scenario time {change.SituationTime}");
             if (change.Op != MoveUpdate && change.Move != null) parts.Add($"move {change.Move}");
             if (change.Inject != null) parts.Add($"inject {change.Inject}");
+            if (change.Range != null) parts.Add($"range {change.Range}");
+            if (change.Role != null) parts.Add($"role {change.Role}");
+            if (change.OperatingSystem != null) parts.Add($"operating system {change.OperatingSystem}");
+            if (change.Network != null && change.Address != null) parts.Add($"{change.Address} on {change.Network}");
+            if (change.LinkedTo != null) parts.Add($"linked to {(change.LinkedTo.Count == 0 ? "none" : string.Join(", ", change.LinkedTo))}");
             if (change.Op == MoveUpdate && change.Minutes != null) parts.Add($"start {Time(change.Minutes.Value)}");
             return parts.Count == 0 ? "" : ": " + string.Join(", ", parts);
         }
@@ -1691,8 +1907,61 @@ Rules:
             Content = Text(change?.Content),
             AllCanView = change?.AllCanView,
             Technique = Text(change?.Technique),
-            Domain = Text(change?.Domain)
+            Domain = Text(change?.Domain),
+            Range = Text(change?.Range),
+            Role = Text(change?.Role),
+            OperatingSystem = Text(change?.OperatingSystem),
+            Network = Text(change?.Network),
+            Address = Text(change?.Address),
+            LinkedTo = change?.LinkedTo?.Select(Text).Where(x => x != null).ToList()
         };
+
+        /// <summary>The names of the organizations and teams a network's or host's links are to</summary>
+        public static IEnumerable<string> LinkNames(MselEntity msel, IEnumerable<(Guid? TeamId, Guid? OrganizationId)> links) =>
+            links.Select(l => l.OrganizationId.HasValue
+                ? msel.Organizations.FirstOrDefault(o => o.Id == l.OrganizationId)?.ShortName
+                : msel.Teams.FirstOrDefault(t => t.Id == l.TeamId)?.ShortName)
+                .Where(n => n != null).DefaultIfEmpty("none");
+
+        /// <summary>Why a range is not a private CIDR range the assistant may make a network of, or null with the range as its network address</summary>
+        private static string PrivateRange(string range, out string normalized)
+        {
+            normalized = null;
+            if (range == null)
+                return "a network needs a range in CIDR form, such as 10.20.1.0/24";
+            try
+            {
+                normalized = RangeRules.Range(range, range);
+            }
+            catch (BadRequestException)
+            {
+                return $"{range} is not a range in CIDR form, such as 10.20.1.0/24";
+            }
+            var first = normalized.Split('/')[0].Split('.');
+            var ok = first.Length == 4 && int.TryParse(first[0], out var a) && int.TryParse(first[1], out var b)
+                && (a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168));
+            if (!ok)
+                normalized = null;
+            return ok ? null : $"{range} is not a private range; use 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16";
+        }
+
+        /// <summary>Why a host's interface cannot be made: its network is not the MSEL's, or its address is not in that network's range</summary>
+        private static string InterfaceProblem(MselChange change, Dictionary<string, string> networks)
+        {
+            if (change.Network == null && change.Address == null)
+                return null;
+            if (change.Network == null || change.Address == null)
+                return "a host's interface needs both its network and its address";
+            var name = networks.Keys.FirstOrDefault(k => k.Equals(change.Network, StringComparison.OrdinalIgnoreCase));
+            if (name == null)
+                return $"there is no network {change.Network}";
+            change.Network = name;
+            if (!RangeRules.TryParseAddress(change.Address, out var address))
+                return $"{change.Address} is not an IP address";
+            change.Address = address.ToString();
+            return networks[name] != null && !RangeRules.InRange(change.Address, networks[name])
+                ? $"{change.Address} is not in network {name}'s range {networks[name]}" : null;
+        }
 
         private static string Text(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }

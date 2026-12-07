@@ -583,11 +583,11 @@ public class IntegrationServicePushTests(DatabaseFixture fixture) : DatabaseTest
 
     /// <remarks>
     /// The run is written with the pre-generated ids, before the first request, so a push that dies
-    /// leaves a run that names everything it may have created. It stays Deploying, with no start: the push
+    /// leaves a run that names everything it may have created. It is marked Failed, with no start: the push
     /// did not complete, and Remove Integrations or Cancel Push is what closes it.
     /// </remarks>
     [Fact]
-    public async Task Push_WhenAnApplicationFails_LeavesTheRunDeployingWithItsIds()
+    public async Task Push_WhenAnApplicationFails_MarksTheRunFailedWithItsIds()
     {
         var msel = await SeedPushableMsel();
         var harness = Harness(x => x.AnswersJson("gallery/api/collections", "no", HttpStatusCode.InternalServerError));
@@ -597,7 +597,7 @@ public class IntegrationServicePushTests(DatabaseFixture fixture) : DatabaseTest
         var failed = await harness.WaitForError(msel.Id, Ct);
         var run = Assert.Single(await Runs(msel.Id));
 
-        Assert.Equal(MselRunStatus.Deploying, run.Status);
+        Assert.Equal(MselRunStatus.Failed, run.Status);
         Assert.Null(run.ActualStartTime);
         Assert.Equal(failed.PlayerViewId, run.PlayerViewId);
         Assert.Equal(failed.GalleryCollectionId, run.GalleryCollectionId);
@@ -605,8 +605,8 @@ public class IntegrationServicePushTests(DatabaseFixture fixture) : DatabaseTest
         Assert.Equal(failed.SteamfitterScenarioId, run.SteamfitterScenarioId);
     }
 
-    /// <summary>Pushing again after a failed push reuses the open run, as it reuses the MSEL's ids, rather
-    /// than recording a second deployment of the same ids.</summary>
+    /// <summary>The push completes the run its request recorded, as it reuses the MSEL's ids, rather than
+    /// recording a second deployment of the same ids.</summary>
     [Fact]
     public async Task Push_OfAMselWithAnOpenRun_CompletesThatRunRatherThanAddingOne()
     {

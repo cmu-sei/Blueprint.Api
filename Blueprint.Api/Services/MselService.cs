@@ -3016,6 +3016,9 @@ namespace Blueprint.Api.Services
             }
             msel.Status = MselItemStatus.Pushing;
             msel.IntegrationStatus = "Pushing Integrations";
+            // the run is the push from the moment it is asked for, so a push cancelled or failed before it
+            // makes anything still has its row
+            await IntegrationRunExtensions.StartRunAsync(_context, msel, _user.GetId(), ct);
             await _context.SaveChangesAsync(ct);
             _integrationQueue.Add(new IntegrationInformation { MselId = mselId, PlayerViewId = null, IsPush = true, FinalStatus = MselItemStatus.Deployed, UserId = _user.GetId() });
 
@@ -3055,6 +3058,7 @@ namespace Blueprint.Api.Services
             if (claimed == 0)
                 throw new ConflictException("This push is no longer waiting for a Caster retry; one may already be running.");
             msel.IntegrationStatus = "Retrying Caster";
+            await IntegrationRunExtensions.RetryRunAsync(_context, mselId, ct);
             _integrationQueue.Add(new IntegrationInformation { MselId = mselId, PlayerViewId = null, IsPush = true, CasterOnly = true, FinalStatus = MselItemStatus.Deployed, UserId = _user.GetId() });
 
             return msel.ToMsel();
@@ -3451,6 +3455,8 @@ namespace Blueprint.Api.Services
             mselEntity.StartTime = DateTime.UtcNow;
             // increment the invitation use count
             invitation.UserCount++;
+            // the launch is a push request, so its run exists before the queue takes it
+            await IntegrationRunExtensions.StartRunAsync(_context, mselEntity, _user.GetId(), ct);
             await _context.SaveChangesAsync(ct);
             // add the launch data to the launch queue
             _integrationQueue.Add(new IntegrationInformation { MselId = mselEntity.Id, PlayerViewId = playerViewId, IsPush = true, UserId = _user.GetId() });

@@ -615,6 +615,44 @@ public class MselServiceIntegrationTests(DatabaseFixture fixture, BlueprintAppFa
         Assert.Null(stored.ModifiedBy);
     }
 
+    /// <summary>
+    /// The request records the run, Deploying and in the caller's name, in the same save that marks the
+    /// MSEL Pushing, so a push cancelled or failed before the queue takes it still has its row.
+    /// </summary>
+    [Fact]
+    public async Task Push_RecordsADeployingRunInTheCallersNameBeforeItIsQueued()
+    {
+        var msel = TestData.Msel(status: MselItemStatus.Approved);
+        await Seed(msel);
+        var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
+
+        var response = await Client(actor).PostAsync($"/api/msels/{msel.Id}/integrations", null, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(msel.Id, Enqueued(msel.Id).MselId);
+        var run = Assert.Single(await ReadBack(rb => rb.MselRuns.AsNoTracking().Where(x => x.MselId == msel.Id).ToListAsync(Ct)));
+        Assert.Equal(MselRunStatus.Deploying, run.Status);
+        Assert.Equal(actor.Id, run.CreatedBy);
+        Assert.Null(run.ActualStartTime);
+        Assert.Null(run.ActualEndTime);
+        Assert.Null(run.PlayerViewId);
+    }
+
+    /// <summary>A push refused before it is queued records no run.</summary>
+    [Fact]
+    public async Task Push_ForAnAlreadyDeployedMsel_RecordsNoRun()
+    {
+        var msel = TestData.Msel(status: MselItemStatus.Deployed);
+        msel.PlayerViewId = Guid.NewGuid();
+        await Seed(msel);
+        var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
+
+        var response = await Client(actor).PostAsync($"/api/msels/{msel.Id}/integrations", null, Ct);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Empty(await ReadBack(rb => rb.MselRuns.AsNoTracking().Where(x => x.MselId == msel.Id).ToListAsync(Ct)));
+    }
+
     /// <summary>The queue item names the caller, whom a Caster push passes to terraform as the user.</summary>
     [Fact]
     public async Task Push_QueuesThePushInTheCallersName()
@@ -953,6 +991,24 @@ public class MselServiceIntegrationTests(DatabaseFixture fixture, BlueprintAppFa
         Assert.True(queued.CasterOnly);
         Assert.Equal(MselItemStatus.Deployed, queued.FinalStatus);
         Assert.Equal(actor.Id, queued.UserId);
+    }
+
+    /// <summary>The retry takes the failed push's run back to Deploying; it is the same deployment.</summary>
+    [Fact]
+    public async Task RetryCaster_OfAPushThatFailedAtCaster_MarksItsFailedRunDeploying()
+    {
+        var msel = await SeedFailedCasterPush();
+        var failed = TestData.MselRun(msel.Id, MselRunStatus.Failed);
+        await Seed(failed);
+        Factory.Caster.ShowsDirectory((Guid)msel.CasterDirectoryId);
+        var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
+
+        var response = await Client(actor).PostAsync($"/api/msels/{msel.Id}/integrations/caster/retry", null, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var run = Assert.Single(await ReadBack(rb => rb.MselRuns.AsNoTracking().Where(x => x.MselId == msel.Id).ToListAsync(Ct)));
+        Assert.Equal(failed.Id, run.Id);
+        Assert.Equal(MselRunStatus.Deploying, run.Status);
     }
 
     [Fact]

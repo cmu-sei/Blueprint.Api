@@ -210,7 +210,7 @@ namespace Blueprint.Api.Services
                     finalMsel.IntegrationStatus = null;
                     finalMsel.Status = Data.Enumerations.MselItemStatus.Approved;
                     // the run keeps its ids: what the cancelled push sent to the LRS can still be found
-                    await IntegrationRunExtensions.RemoveRunAsync(finalContext, mselId, freshCt);
+                    await IntegrationRunExtensions.CancelRunAsync(finalContext, mselId, freshCt);
                     await finalContext.SaveChangesAsync(freshCt);
                 }
 
@@ -480,6 +480,9 @@ namespace Blueprint.Api.Services
                         var freshCt = new CancellationToken();
                         var errorStatus = $"ERROR: {currentProcessStep} failed - {ex.Message}";
                         // Use ExecuteUpdateAsync + direct SignalR for error (don't risk SaveChangesAsync in error recovery)
+                        // the run first, so whoever sees the MSEL's error also sees the Failed run
+                        if (isAPush)
+                            await IntegrationRunExtensions.FailRunAsync(blueprintContext, msel.Id);
                         await blueprintContext.Msels
                             .Where(m => m.Id == msel.Id)
                             .ExecuteUpdateAsync(s => s.SetProperty(m => m.IntegrationStatus, errorStatus), freshCt);
@@ -507,6 +510,8 @@ namespace Blueprint.Api.Services
                     if (mselId != Guid.Empty)
                     {
                         var errorStatus = $"ERROR: {currentProcessStep} failed - {ex.Message}";
+                        if (integrationInformation.IsPush)
+                            await IntegrationRunExtensions.FailRunAsync(blueprintContext, mselId);
                         await blueprintContext.Msels
                             .Where(m => m.Id == mselId)
                             .ExecuteUpdateAsync(s => s

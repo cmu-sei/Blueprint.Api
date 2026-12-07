@@ -116,10 +116,10 @@ public class IntegrationServiceCancelTests(DatabaseFixture fixture) : DatabaseTe
         Assert.Equal(MselItemStatus.Approved, cleared.Status);
     }
 
-    /// <summary>The cancel deletes what the push's run names; the run keeps the ids and is marked Removed,
+    /// <summary>The cancel deletes what the push's run names; the run keeps the ids and is marked Cancelled,
     /// so whatever the cancelled push sent to the LRS can still be found.</summary>
     [Fact]
-    public async Task CancelPush_PullsWhatTheRunNamesAndMarksItRemovedWithItsIds()
+    public async Task CancelPush_PullsWhatTheRunNamesAndMarksItCancelledWithItsIds()
     {
         var msel = await SeedDeployedMsel(withCite: false);
         var run = TestData.MselRun(msel.Id, MselRunStatus.Deploying);
@@ -137,12 +137,32 @@ public class IntegrationServiceCancelTests(DatabaseFixture fixture) : DatabaseTe
 
         var stored = await ReadBack(db => db.MselRuns.AsNoTracking().SingleAsync(x => x.Id == run.Id, Ct));
         Assert.Contains($"api/evaluations/{CiteEvaluationId}", handler.Paths);
-        Assert.Equal(MselRunStatus.Removed, stored.Status);
+        Assert.Equal(MselRunStatus.Cancelled, stored.Status);
         Assert.NotNull(stored.ActualEndTime);
         Assert.Null(stored.ActualStartTime);
         Assert.Equal(PlayerViewId, stored.PlayerViewId);
         Assert.Equal(CiteEvaluationId, stored.CiteEvaluationId);
         Assert.Equal(SteamfitterScenarioId, stored.SteamfitterScenarioId);
+    }
+
+    /// <summary>Cancelling a push that failed closes its Failed run as Cancelled, keeping its ids.</summary>
+    [Fact]
+    public async Task CancelPush_OfAFailedPush_MarksItsRunCancelled()
+    {
+        var msel = await SeedDeployedMsel(withCite: false);
+        var run = TestData.MselRun(msel.Id, MselRunStatus.Failed);
+        run.PlayerViewId = PlayerViewId;
+        await Seed(run);
+        var handler = Idp().AllFourPullsSucceed();
+
+        Service(handler).CancelPush(msel.Id);
+
+        await WaitForApproval(msel.Id);
+
+        var stored = await ReadBack(db => db.MselRuns.AsNoTracking().SingleAsync(x => x.Id == run.Id, Ct));
+        Assert.Equal(MselRunStatus.Cancelled, stored.Status);
+        Assert.NotNull(stored.ActualEndTime);
+        Assert.Equal(PlayerViewId, stored.PlayerViewId);
     }
 
     /// <remarks>

@@ -1013,6 +1013,29 @@ public class MselServiceInvitationTests(DatabaseFixture fixture, BlueprintAppFac
     }
 
     /// <summary>
+    /// A launch is a push request, so the clone's run is recorded, Deploying and in the participant's name,
+    /// with the Player view id the push is queued with.
+    /// </summary>
+    [Fact]
+    public async Task Launch_RecordsADeployingRunForTheClone()
+    {
+        var template = await SeedTemplate(m => m.UsePlayer = true);
+        var team = await SeedTeam(template);
+        await SeedInvitation(template, team);
+        var actor = await Actor().SeedAsync();
+
+        var launched = await Read<Msel>(await Launch(ClientWithEmail(actor, "a@example.test"), template.Id));
+
+        var queued = Assert.Single(DrainIntegrationQueue());
+        await using var db = NewContext();
+        var run = await db.MselRuns.AsNoTracking().SingleAsync(r => r.MselId == launched.Id, Ct);
+        Assert.Equal(MselRunStatus.Deploying, run.Status);
+        Assert.Equal(actor.Id, run.CreatedBy);
+        Assert.Equal(queued.PlayerViewId, run.PlayerViewId);
+        Assert.False(await db.MselRuns.AnyAsync(r => r.MselId == template.Id, Ct));
+    }
+
+    /// <summary>
     /// The clone is saved with the <c>PlayerViewId</c> the push is queued with.
     /// </summary>
     /// <remarks>

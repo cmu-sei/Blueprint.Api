@@ -242,10 +242,10 @@ public class IntegrationServiceCasterTests(DatabaseFixture fixture) : DatabaseTe
         Assert.Equal(RunId, run.CasterRunId);
     }
 
-    /// <summary>A Caster step that fails leaves its ids on the run too, which stays Deploying for the retry
-    /// or the cleanup.</summary>
+    /// <summary>A Caster step that fails leaves its ids on the run too, which is marked Failed until the
+    /// retry or the cleanup.</summary>
     [Fact]
-    public async Task Push_WhenTheCasterPlanFails_KeepsTheWorkspaceAndRunIdsOnTheDeployingRun()
+    public async Task Push_WhenTheCasterPlanFails_KeepsTheWorkspaceAndRunIdsOnTheFailedRun()
     {
         var msel = await SeedCasterMsel();
         var harness = PushHarness(x => x.AnswersJson($"GET caster/api/runs/{RunId}", Run("Failed")));
@@ -254,7 +254,7 @@ public class IntegrationServiceCasterTests(DatabaseFixture fixture) : DatabaseTe
         await harness.WaitForError(msel.Id, Ct);
 
         var run = await ReadBack(db => db.MselRuns.AsNoTracking().SingleAsync(x => x.MselId == msel.Id, Ct));
-        Assert.Equal(MselRunStatus.Deploying, run.Status);
+        Assert.Equal(MselRunStatus.Failed, run.Status);
         Assert.Equal(WorkspaceId, run.CasterWorkspaceId);
         Assert.Equal(RunId, run.CasterRunId);
     }
@@ -286,6 +286,31 @@ public class IntegrationServiceCasterTests(DatabaseFixture fixture) : DatabaseTe
         Assert.Equal(PlayerViewId, run.PlayerViewId);
         Assert.Equal(WorkspaceId, run.CasterWorkspaceId);
         Assert.Equal(RunId, run.CasterRunId);
+    }
+
+    /// <summary>A retry that fails at Caster again marks the run Failed again, for another retry or the
+    /// cleanup.</summary>
+    [Fact]
+    public async Task RetryCaster_ThatFailsAgain_MarksItsRunFailed()
+    {
+        var msel = await SeedFailedCasterPush();
+        var open = TestData.MselRun(msel.Id, MselRunStatus.Deploying);
+        open.PlayerViewId = PlayerViewId;
+        open.CasterWorkspaceId = WorkspaceId;
+        await Seed(open);
+        var harness = RetryHarness(first: x => x.AnswersJson($"GET caster/api/runs/{RunId}", Run("Failed")));
+        // what RetryCasterAsync writes when it claims the retry, so the wait below sees the new error
+        await using (var db = NewContext())
+            await db.Msels.Where(x => x.Id == msel.Id)
+                .ExecuteUpdateAsync(x => x.SetProperty(m => m.IntegrationStatus, "Retrying Caster"), Ct);
+
+        await RetryAsync(harness, msel.Id);
+        await harness.WaitForError(msel.Id, Ct);
+
+        var run = await ReadBack(db => db.MselRuns.AsNoTracking().SingleAsync(x => x.MselId == msel.Id, Ct));
+        Assert.Equal(open.Id, run.Id);
+        Assert.Equal(MselRunStatus.Failed, run.Status);
+        Assert.Null(run.ActualStartTime);
     }
 
     /// <summary>A retry of a push from before runs were recorded still ends with a run.</summary>

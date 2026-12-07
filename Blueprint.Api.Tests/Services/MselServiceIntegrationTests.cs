@@ -615,6 +615,141 @@ public class MselServiceIntegrationTests(DatabaseFixture fixture, BlueprintAppFa
         Assert.Null(stored.ModifiedBy);
     }
 
+    /// <summary>
+    /// The request records the run, Deploying and in the caller's name, in the same save that marks the
+    /// MSEL Pushing, so a push cancelled or failed before the queue takes it still has its row.
+    /// </summary>
+    [Fact]
+    public async Task Push_RecordsADeployingRunInTheCallersNameBeforeItIsQueued()
+    {
+        var msel = TestData.Msel(status: MselItemStatus.Approved);
+        await Seed(msel);
+        var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
+
+        var response = await Client(actor).PostAsync($"/api/msels/{msel.Id}/integrations", null, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(msel.Id, Enqueued(msel.Id).MselId);
+        var run = Assert.Single(await ReadBack(rb => rb.MselRuns.AsNoTracking().Where(x => x.MselId == msel.Id).ToListAsync(Ct)));
+        Assert.Equal(MselRunStatus.Deploying, run.Status);
+        Assert.Equal(actor.Id, run.CreatedBy);
+        Assert.Null(run.ActualStartTime);
+        Assert.Null(run.ActualEndTime);
+        Assert.Null(run.PlayerViewId);
+    }
+
+    /// <summary>
+    /// Two push requests at once leave one open run and one queued push: the second either reads the
+    /// first's run or, when both read before either saved, is refused by the open-run index, a 409 either way.
+    /// </summary>
+    [Fact]
+    public async Task Push_TwiceAtOnce_LeavesOneOpenRunAndNoServerError()
+    {
+        var msel = TestData.Msel(status: MselItemStatus.Approved);
+        await Seed(msel);
+        var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
+
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            var responses = await Task.WhenAll(
+                Client(actor).PostAsync($"/api/msels/{msel.Id}/integrations", null, Ct),
+                Client(actor).PostAsync($"/api/msels/{msel.Id}/integrations", null, Ct));
+
+            Assert.Single(responses, r => r.StatusCode == HttpStatusCode.OK);
+            Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Conflict);
+            var open = await ReadBack(rb => rb.MselRuns.AsNoTracking()
+                .Where(x => x.MselId == msel.Id && x.Status != MselRunStatus.Removed && x.Status != MselRunStatus.Cancelled)
+                .ToListAsync(Ct));
+            Assert.Single(open);
+
+            // close it so the next attempt races to start a new one
+            await using var db = NewContext();
+            await db.MselRuns.Where(x => x.MselId == msel.Id)
+                .ExecuteUpdateAsync(x => x.SetProperty(r => r.Status, MselRunStatus.Removed), Ct);
+            while (TryTake(TimeSpan.FromMilliseconds(25), out _))
+            {
+            }
+        }
+    }
+
+    /// <summary>A second request while the first push is under way, or once it is live, is refused: it would
+    /// queue a second worker on the same run.</summary>
+    [Theory]
+    [InlineData(MselRunStatus.Deploying, "is already being pushed.")]
+    [InlineData(MselRunStatus.Active, "is already deployed.")]
+    [InlineData(MselRunStatus.Ended, "is already deployed.")]
+    public async Task Push_OfAMselWhoseRunIsUnderWayOrLive_Is409AndEnqueuesNothing(MselRunStatus status, string reason)
+    {
+        var msel = TestData.Msel(status: MselItemStatus.Approved);
+        var run = TestData.MselRun(msel.Id, status);
+        await Seed(msel, run);
+        var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
+
+        var response = await Client(actor).PostAsync($"/api/msels/{msel.Id}/integrations", null, Ct);
+
+        Assert.EndsWith(reason, (await AssertJsonError<ApiError>(HttpStatusCode.Conflict, response)).Title);
+        AssertNothingEnqueued();
+        Assert.Equal(status,
+            (await ReadBack(rb => rb.MselRuns.AsNoTracking().SingleAsync(x => x.Id == run.Id, Ct))).Status);
+    }
+
+    /// <summary>A failed push is pushed again on its own run, which goes back to Deploying.</summary>
+    [Fact]
+    public async Task Push_OfAMselWhosePushFailed_ReusesItsRunAndEnqueuesIt()
+    {
+        var msel = TestData.Msel(status: MselItemStatus.Pushing);
+        var failed = TestData.MselRun(msel.Id, MselRunStatus.Failed);
+        await Seed(msel, failed);
+        var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
+
+        var response = await Client(actor).PostAsync($"/api/msels/{msel.Id}/integrations", null, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(msel.Id, Enqueued(msel.Id).MselId);
+        var run = Assert.Single(await ReadBack(rb => rb.MselRuns.AsNoTracking().Where(x => x.MselId == msel.Id).ToListAsync(Ct)));
+        Assert.Equal(failed.Id, run.Id);
+        Assert.Equal(MselRunStatus.Deploying, run.Status);
+        Assert.NotNull(run.DateModified);
+    }
+
+    /// <summary>Two requests to push a failed push again at once: one claims the run and is queued, the
+    /// other is a 409 and queues nothing.</summary>
+    [Fact]
+    public async Task Push_OfAFailedPushTwiceAtOnce_QueuesOnePush()
+    {
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            var msel = TestData.Msel(status: MselItemStatus.Pushing);
+            var failed = TestData.MselRun(msel.Id, MselRunStatus.Failed);
+            await Seed(msel, failed);
+            var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
+
+            var responses = await Task.WhenAll(
+                Client(actor).PostAsync($"/api/msels/{msel.Id}/integrations", null, Ct),
+                Client(actor).PostAsync($"/api/msels/{msel.Id}/integrations", null, Ct));
+
+            Assert.Single(responses, r => r.StatusCode == HttpStatusCode.OK);
+            Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Conflict);
+            Assert.Equal(msel.Id, Enqueued(msel.Id).MselId);
+            AssertNothingEnqueued();
+        }
+    }
+
+    /// <summary>A push refused before it is queued records no run.</summary>
+    [Fact]
+    public async Task Push_ForAnAlreadyDeployedMsel_RecordsNoRun()
+    {
+        var msel = TestData.Msel(status: MselItemStatus.Deployed);
+        msel.PlayerViewId = Guid.NewGuid();
+        await Seed(msel);
+        var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
+
+        var response = await Client(actor).PostAsync($"/api/msels/{msel.Id}/integrations", null, Ct);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Empty(await ReadBack(rb => rb.MselRuns.AsNoTracking().Where(x => x.MselId == msel.Id).ToListAsync(Ct)));
+    }
+
     /// <summary>The queue item names the caller, whom a Caster push passes to terraform as the user.</summary>
     [Fact]
     public async Task Push_QueuesThePushInTheCallersName()
@@ -953,6 +1088,24 @@ public class MselServiceIntegrationTests(DatabaseFixture fixture, BlueprintAppFa
         Assert.True(queued.CasterOnly);
         Assert.Equal(MselItemStatus.Deployed, queued.FinalStatus);
         Assert.Equal(actor.Id, queued.UserId);
+    }
+
+    /// <summary>The retry takes the failed push's run back to Deploying; it is the same deployment.</summary>
+    [Fact]
+    public async Task RetryCaster_OfAPushThatFailedAtCaster_MarksItsFailedRunDeploying()
+    {
+        var msel = await SeedFailedCasterPush();
+        var failed = TestData.MselRun(msel.Id, MselRunStatus.Failed);
+        await Seed(failed);
+        Factory.Caster.ShowsDirectory((Guid)msel.CasterDirectoryId);
+        var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
+
+        var response = await Client(actor).PostAsync($"/api/msels/{msel.Id}/integrations/caster/retry", null, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var run = Assert.Single(await ReadBack(rb => rb.MselRuns.AsNoTracking().Where(x => x.MselId == msel.Id).ToListAsync(Ct)));
+        Assert.Equal(failed.Id, run.Id);
+        Assert.Equal(MselRunStatus.Deploying, run.Status);
     }
 
     [Fact]

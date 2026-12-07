@@ -3016,7 +3016,37 @@ namespace Blueprint.Api.Services
             }
             msel.Status = MselItemStatus.Pushing;
             msel.IntegrationStatus = "Pushing Integrations";
-            await _context.SaveChangesAsync(ct);
+            // The run is the push from the moment it is asked for, so a push cancelled or failed before it
+            // makes anything still has its row. Only one request may start it: a MSEL whose run is under way
+            // or live is refused, and a failed push is pushed again on its own run, as it reuses its ids.
+            var openRun = await _context.MselRuns.AsNoTracking()
+                .Where(r => r.MselId == mselId)
+                .Where(IntegrationRunExtensions.IsOpen)
+                .Select(r => new { r.Id, r.Status })
+                .FirstOrDefaultAsync(ct);
+            if (openRun != null && openRun.Status != MselRunStatus.Failed)
+                throw new ConflictException(openRun.Status == MselRunStatus.Deploying
+                    ? $"MSEL {mselId} is already being pushed."
+                    : $"MSEL {mselId} is already deployed.");
+            // The run and the MSEL's Pushing status commit together, and only for the request that wins the
+            // run: a failed run is claimed in one conditional update, and a new one is always inserted, so
+            // the open-run index refuses it if another request started one since the read above.
+            await using (var transaction = await _context.Database.BeginTransactionAsync(ct))
+            {
+                if (openRun != null && await IntegrationRunExtensions.RetryRunAsync(_context, mselId, ct) == 0)
+                    throw new ConflictException($"MSEL {mselId} is already being pushed.");
+                if (openRun == null)
+                    IntegrationRunExtensions.AddRun(_context, msel, _user.GetId());
+                try
+                {
+                    await _context.SaveChangesAsync(ct);
+                }
+                catch (DbUpdateException ex) when (ex.GetBaseException().Message.Contains(MselRunConfiguration.OpenRunIndex))
+                {
+                    throw new ConflictException($"MSEL {mselId} is already being pushed.");
+                }
+                await transaction.CommitAsync(ct);
+            }
             _integrationQueue.Add(new IntegrationInformation { MselId = mselId, PlayerViewId = null, IsPush = true, FinalStatus = MselItemStatus.Deployed, UserId = _user.GetId() });
 
             // Track xAPI - Exercise Started
@@ -3048,12 +3078,20 @@ namespace Blueprint.Api.Services
             // Claim the retry in one conditional update, and only queue it if this request won. Two retries
             // (a double-click, or two planners) would run two Caster threads on the same workspace, and a
             // cancel would reach only one of them.
+            // The claim and the run's return to Deploying commit together: a claim left behind by a request
+            // that stopped between the two would refuse every later retry with nothing queued.
             var failedStatus = msel.IntegrationStatus;
-            var claimed = await _context.Msels
-                .Where(m => m.Id == mselId && m.Status == MselItemStatus.Pushing && m.IntegrationStatus == failedStatus)
-                .ExecuteUpdateAsync(s => s.SetProperty(m => m.IntegrationStatus, "Retrying Caster"), ct);
-            if (claimed == 0)
-                throw new ConflictException("This push is no longer waiting for a Caster retry; one may already be running.");
+            await using (var transaction = await _context.Database.BeginTransactionAsync(ct))
+            {
+                // the run first, then the MSEL: the order a push request writes them in, so the two cannot deadlock
+                await IntegrationRunExtensions.RetryRunAsync(_context, mselId, ct);
+                var claimed = await _context.Msels
+                    .Where(m => m.Id == mselId && m.Status == MselItemStatus.Pushing && m.IntegrationStatus == failedStatus)
+                    .ExecuteUpdateAsync(s => s.SetProperty(m => m.IntegrationStatus, "Retrying Caster"), ct);
+                if (claimed == 0)
+                    throw new ConflictException("This push is no longer waiting for a Caster retry; one may already be running.");
+                await transaction.CommitAsync(ct);
+            }
             msel.IntegrationStatus = "Retrying Caster";
             _integrationQueue.Add(new IntegrationInformation { MselId = mselId, PlayerViewId = null, IsPush = true, CasterOnly = true, FinalStatus = MselItemStatus.Deployed, UserId = _user.GetId() });
 
@@ -3451,6 +3489,8 @@ namespace Blueprint.Api.Services
             mselEntity.StartTime = DateTime.UtcNow;
             // increment the invitation use count
             invitation.UserCount++;
+            // the launch is a push request, so its run exists before the queue takes it
+            IntegrationRunExtensions.AddRun(_context, mselEntity, _user.GetId());
             await _context.SaveChangesAsync(ct);
             // add the launch data to the launch queue
             _integrationQueue.Add(new IntegrationInformation { MselId = mselEntity.Id, PlayerViewId = playerViewId, IsPush = true, UserId = _user.GetId() });

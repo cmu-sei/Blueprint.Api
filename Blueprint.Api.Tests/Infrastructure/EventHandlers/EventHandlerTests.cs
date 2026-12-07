@@ -470,9 +470,9 @@ public class EventHandlerTests(DatabaseFixture fixture) : DatabaseTestBase(fixtu
         Assert.Equal(created, HandledEntities(typeof(EntityDeleted<>)));
     }
 
-    /// <summary>Thirty two of the fifty six entities raise events no handler receives.</summary>
+    /// <summary>Thirty three of the fifty seven entities raise events no handler receives.</summary>
     [Fact]
-    public void ThirtyTwoOfTheFiftySixEntities_RaiseEventsNoHandlerReceives()
+    public void ThirtyThreeOfTheFiftySevenEntities_RaiseEventsNoHandlerReceives()
     {
         var tracked = typeof(BlueprintContext).GetProperties()
             .Where(x => x.PropertyType.IsGenericType
@@ -484,7 +484,7 @@ public class EventHandlerTests(DatabaseFixture fixture) : DatabaseTestBase(fixtu
             .OrderBy(x => x, StringComparer.Ordinal)
             .ToList();
 
-        Assert.Equal(56, tracked.Count);
+        Assert.Equal(57, tracked.Count);
         Assert.Equal(
             new[]
             {
@@ -501,6 +501,7 @@ public class EventHandlerTests(DatabaseFixture fixture) : DatabaseTestBase(fixtu
                 "MselCompetencyEntity",
                 "MselImageEntity",
                 "MselPageEntity",
+                "MselRunEntity",
                 "MselScoringCategoryEntity",
                 "MselScoringModelEntity",
                 "MselScoringOptionEntity",
@@ -582,9 +583,13 @@ public class EventHandlerTests(DatabaseFixture fixture) : DatabaseTestBase(fixtu
         await handling;
     }
 
+    /// <remarks>
+    /// The SignalR handler for the notification. The claims cache handlers (<c>AuthCacheHandler.cs</c>)
+    /// answer some of the same notifications and are tested in <c>ClaimsCacheInvalidationTests</c>.
+    /// </remarks>
     private static Type HandlerFor(Type handlerInterface) =>
         typeof(Startup).Assembly.GetTypes()
-            .Single(x => !x.IsAbstract && handlerInterface.IsAssignableFrom(x));
+            .Single(x => !x.IsAbstract && handlerInterface.IsAssignableFrom(x) && !x.Name.EndsWith("AuthCacheHandler"));
 
     /// <remarks>
     /// The service argument is <c>null</c> deliberately: every handler in the set injects one and not one

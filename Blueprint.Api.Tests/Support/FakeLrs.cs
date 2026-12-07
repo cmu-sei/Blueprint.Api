@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -68,6 +69,9 @@ public sealed class FakeLrs : IDisposable
     /// <summary>What the LRS answers: a status and a body.</summary>
     /// <summary>What to answer. <paramref name="Drop"/> closes the connection without an answer, as a host that went away does.</summary>
     public sealed record Response(string Body, int Status = 200, bool Drop = false);
+
+    /// <summary>The <c>registration</c> of every statement query received, in order.</summary>
+    public IReadOnlyList<string> Registrations => Requests.Select(x => x.Query("registration")).ToList();
 
     private async Task Serve()
     {

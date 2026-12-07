@@ -199,6 +199,12 @@ namespace Blueprint.Api.Services
                 using (var finalScope = _scopeFactory.CreateScope())
                 using (var finalContext = finalScope.ServiceProvider.GetRequiredService<BlueprintContext>())
                 {
+                    // the run keeps its ids: what the cancelled push sent to the LRS can still be found
+                    if (!await IntegrationRunExtensions.CancelRunAsync(finalContext, ids, freshCt))
+                    {
+                        _logger.LogInformation($"Cancel cleanup: another cleanup already finished MSEL {mselId}; leaving it as it is.");
+                        return;
+                    }
                     var finalMsel = await finalContext.Msels.FindAsync(new object[] { mselId }, freshCt);
                     finalMsel.PlayerViewId = null;
                     finalMsel.GalleryExhibitId = null;
@@ -209,8 +215,6 @@ namespace Blueprint.Api.Services
                     finalMsel.CasterRunId = null;
                     finalMsel.IntegrationStatus = null;
                     finalMsel.Status = Data.Enumerations.MselItemStatus.Approved;
-                    // the run keeps its ids: what the cancelled push sent to the LRS can still be found
-                    await IntegrationRunExtensions.CancelRunAsync(finalContext, ids, freshCt);
                     await finalContext.SaveChangesAsync(freshCt);
                 }
 
@@ -640,6 +644,12 @@ namespace Blueprint.Api.Services
             using (var finalScope = _scopeFactory.CreateScope())
             using (var finalContext = finalScope.ServiceProvider.GetRequiredService<BlueprintContext>())
             {
+                // the run keeps its ids, so its xAPI statements can still be found
+                if (!await IntegrationRunExtensions.RemoveRunAsync(finalContext, ids, ct))
+                {
+                    _logger.LogInformation($"Pull: another cleanup already finished MSEL {mselId}; leaving it as it is.");
+                    return;
+                }
                 var finalMsel = await finalContext.Msels.FindAsync(new object[] { mselId }, ct);
                 finalMsel.PlayerViewId = null;
                 finalMsel.GalleryExhibitId = null;
@@ -650,8 +660,6 @@ namespace Blueprint.Api.Services
                 finalMsel.CasterRunId = null;
                 finalMsel.IntegrationStatus = null;
                 finalMsel.Status = integrationInformation.FinalStatus;
-                // the run keeps its ids, so its xAPI statements can still be found
-                await IntegrationRunExtensions.RemoveRunAsync(finalContext, ids, ct);
                 await finalContext.SaveChangesAsync(ct);
             }
         }

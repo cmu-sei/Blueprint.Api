@@ -173,25 +173,29 @@ namespace Blueprint.Api.Infrastructure.Extensions
         /// Marks the MSEL's open run Removed once its integrations are deleted, and ended now unless End Event
         /// already ended it. Its ids stay, and any id in <paramref name="pulled"/> (what GetIdsToPullAsync
         /// gave the pull) that only the MSEL held is written to it, since the MSEL's are cleared in the same
-        /// save. The caller saves.
+        /// save. False when another cleanup already closed that run: it cleared the MSEL too, and a push since
+        /// may have deployed it again, so the caller must leave the MSEL as it is. The caller saves.
         /// </summary>
-        public static STT.Task RemoveRunAsync(BlueprintContext context, MselRunEntity pulled, CancellationToken ct) =>
+        public static STT.Task<bool> RemoveRunAsync(BlueprintContext context, MselRunEntity pulled, CancellationToken ct) =>
             CloseRunAsync(context, pulled, MselRunStatus.Removed, ct);
 
         /// <summary>
         /// Marks the MSEL's open run Cancelled once a cancel has deleted what its push made, and ended now
         /// unless it already had an end. Its ids stay, completed from <paramref name="pulled"/> as a removal's
-        /// are. The caller saves.
+        /// are, and false as a removal's is. The caller saves.
         /// </summary>
-        public static STT.Task CancelRunAsync(BlueprintContext context, MselRunEntity pulled, CancellationToken ct) =>
+        public static STT.Task<bool> CancelRunAsync(BlueprintContext context, MselRunEntity pulled, CancellationToken ct) =>
             CloseRunAsync(context, pulled, MselRunStatus.Cancelled, ct);
 
-        private static async STT.Task CloseRunAsync(BlueprintContext context, MselRunEntity pulled, MselRunStatus status, CancellationToken ct)
+        private static async STT.Task<bool> CloseRunAsync(BlueprintContext context, MselRunEntity pulled, MselRunStatus status, CancellationToken ct)
         {
+            // a MSEL pushed before runs were recorded has none to close
+            if (pulled.Id == Guid.Empty)
+                return true;
             // the run whose ids were pulled, not whichever is open now: a push since may have started another
             var run = await context.MselRuns.Where(r => r.Id == pulled.Id).Where(IsOpen).FirstOrDefaultAsync(ct);
             if (run == null)
-                return;
+                return false;
             run.PlayerViewId ??= pulled.PlayerViewId;
             run.CiteEvaluationId ??= pulled.CiteEvaluationId;
             run.CiteScoringModelId ??= pulled.CiteScoringModelId;
@@ -202,6 +206,7 @@ namespace Blueprint.Api.Infrastructure.Extensions
             run.CasterRunId ??= pulled.CasterRunId;
             run.Status = status;
             run.ActualEndTime ??= DateTime.UtcNow;
+            return true;
         }
 
         /// <summary>

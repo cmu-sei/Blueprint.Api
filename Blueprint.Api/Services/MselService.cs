@@ -3083,12 +3083,13 @@ namespace Blueprint.Api.Services
             var failedStatus = msel.IntegrationStatus;
             await using (var transaction = await _context.Database.BeginTransactionAsync(ct))
             {
+                // the run first, then the MSEL: the order a push request writes them in, so the two cannot deadlock
+                await IntegrationRunExtensions.RetryRunAsync(_context, mselId, ct);
                 var claimed = await _context.Msels
                     .Where(m => m.Id == mselId && m.Status == MselItemStatus.Pushing && m.IntegrationStatus == failedStatus)
                     .ExecuteUpdateAsync(s => s.SetProperty(m => m.IntegrationStatus, "Retrying Caster"), ct);
                 if (claimed == 0)
                     throw new ConflictException("This push is no longer waiting for a Caster retry; one may already be running.");
-                await IntegrationRunExtensions.RetryRunAsync(_context, mselId, ct);
                 await transaction.CommitAsync(ct);
             }
             msel.IntegrationStatus = "Retrying Caster";

@@ -179,7 +179,8 @@ public class IntegrationServiceCancelTests(DatabaseFixture fixture) : DatabaseTe
 
         await using (var db = NewContext())
         {
-            await IntegrationRunExtensions.CancelRunAsync(db, earlier, Ct);
+            // false tells the cleanup to leave the MSEL alone too
+            Assert.False(await IntegrationRunExtensions.CancelRunAsync(db, earlier, Ct));
             await db.SaveChangesAsync(Ct);
         }
 

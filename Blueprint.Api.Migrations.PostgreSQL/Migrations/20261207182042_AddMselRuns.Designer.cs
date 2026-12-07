@@ -16,7 +16,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
 {
     [DbContext(typeof(BlueprintContext))]
-    [Migration("20261207180457_AddMselRuns")]
+    [Migration("20261207182042_AddMselRuns")]
     partial class AddMselRuns
     {
         /// <inheritdoc />
@@ -1616,6 +1616,10 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("MselId");
+
+                    b.HasIndex(new[] { "MselId" }, "IX_msel_runs_msel_id_open")
+                        .IsUnique()
+                        .HasFilter("status NOT IN (40, 60)");
 
                     b.ToTable("msel_runs");
                 });

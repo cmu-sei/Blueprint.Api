@@ -51,6 +51,15 @@ namespace Blueprint.Api.Data.Models
                 .WithMany()
                 .HasForeignKey(x => x.MselId)
                 .OnDelete(DeleteBehavior.Cascade);
+            builder.HasIndex(x => x.MselId);
+            // at most one open run per MSEL (Removed = 40 and Cancelled = 60 are closed), so two push
+            // requests that race cannot both start one
+            builder
+                .HasIndex(x => x.MselId, OpenRunIndex)
+                .IsUnique()
+                .HasFilter("status NOT IN (40, 60)");
         }
+
+        public const string OpenRunIndex = "IX_msel_runs_msel_id_open";
     }
 }

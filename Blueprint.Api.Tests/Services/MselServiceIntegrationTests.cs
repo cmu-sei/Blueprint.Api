@@ -638,6 +638,40 @@ public class MselServiceIntegrationTests(DatabaseFixture fixture, BlueprintAppFa
         Assert.Null(run.PlayerViewId);
     }
 
+    /// <summary>
+    /// Two push requests at once leave one open run: the second either finds the first's run or, when both
+    /// read before either saved, is refused by the open-run index with a 409 rather than a 500.
+    /// </summary>
+    [Fact]
+    public async Task Push_TwiceAtOnce_LeavesOneOpenRunAndNoServerError()
+    {
+        var msel = TestData.Msel(status: MselItemStatus.Approved);
+        await Seed(msel);
+        var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
+
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            var responses = await Task.WhenAll(
+                Client(actor).PostAsync($"/api/msels/{msel.Id}/integrations", null, Ct),
+                Client(actor).PostAsync($"/api/msels/{msel.Id}/integrations", null, Ct));
+
+            Assert.All(responses, r => Assert.Contains(r.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Conflict }));
+            Assert.Contains(responses, r => r.StatusCode == HttpStatusCode.OK);
+            var open = await ReadBack(rb => rb.MselRuns.AsNoTracking()
+                .Where(x => x.MselId == msel.Id && x.Status != MselRunStatus.Removed && x.Status != MselRunStatus.Cancelled)
+                .ToListAsync(Ct));
+            Assert.Single(open);
+
+            // close it so the next attempt races to start a new one
+            await using var db = NewContext();
+            await db.MselRuns.Where(x => x.MselId == msel.Id)
+                .ExecuteUpdateAsync(x => x.SetProperty(r => r.Status, MselRunStatus.Removed), Ct);
+            while (TryTake(TimeSpan.FromMilliseconds(25), out _))
+            {
+            }
+        }
+    }
+
     /// <summary>A push refused before it is queued records no run.</summary>
     [Fact]
     public async Task Push_ForAnAlreadyDeployedMsel_RecordsNoRun()

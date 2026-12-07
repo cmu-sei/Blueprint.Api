@@ -3019,7 +3019,15 @@ namespace Blueprint.Api.Services
             // the run is the push from the moment it is asked for, so a push cancelled or failed before it
             // makes anything still has its row
             await IntegrationRunExtensions.StartRunAsync(_context, msel, _user.GetId(), ct);
-            await _context.SaveChangesAsync(ct);
+            try
+            {
+                await _context.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex) when (ex.GetBaseException().Message.Contains(MselRunConfiguration.OpenRunIndex))
+            {
+                // another push request started this MSEL's run between our read and our save
+                throw new ConflictException($"MSEL {mselId} is already being pushed.");
+            }
             _integrationQueue.Add(new IntegrationInformation { MselId = mselId, PlayerViewId = null, IsPush = true, FinalStatus = MselItemStatus.Deployed, UserId = _user.GetId() });
 
             // Track xAPI - Exercise Started

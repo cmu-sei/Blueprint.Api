@@ -57,6 +57,13 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
                 table: "msel_runs",
                 column: "msel_id");
 
+            migrationBuilder.CreateIndex(
+                name: "IX_msel_runs_msel_id_open",
+                table: "msel_runs",
+                column: "msel_id",
+                unique: true,
+                filter: "status NOT IN (40, 60)");
+
             // One run for every MSEL that holds integration ids, so a MSEL deployed before runs existed reads
             // and pulls through its run like any other. A MSEL still Pushing (35) gets a Deploying (10) run, or a
             // Failed (50) one when its push stopped on an error (an integration status starting "ERROR:"); any

@@ -42,23 +42,24 @@ namespace Blueprint.Api.Services
                 throw new EntityNotFoundException<MselEntity>($"MSEL {mselId} was not found.");
             await AuthorizeAsync(mselId, hasSystemPermission);
 
-            var runs = await _context.MselRuns
-                .AsNoTracking()
+            return await _context.MselRuns
                 .Where(r => r.MselId == mselId)
                 .OrderByDescending(r => r.DateCreated)
+                .ProjectToMselRun()
                 .ToListAsync(ct);
-
-            return runs.Select(x => x.ToMselRun()).ToList();
         }
 
         public async Task<ViewModels.MselRun> GetAsync(Guid id, bool hasSystemPermission, CancellationToken ct)
         {
-            var run = await _context.MselRuns.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, ct);
+            var run = await _context.MselRuns
+                .Where(r => r.Id == id)
+                .ProjectToMselRun()
+                .SingleOrDefaultAsync(ct);
             if (run == null)
                 throw new EntityNotFoundException<MselRun>($"Run {id} was not found.");
             await AuthorizeAsync(run.MselId, hasSystemPermission);
 
-            return run.ToMselRun();
+            return run;
         }
 
         // the MSEL roles that can open the Assessor View, which reads a run's statements

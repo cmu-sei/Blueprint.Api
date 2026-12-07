@@ -1614,6 +1614,10 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
 
                     b.HasIndex("MselId");
 
+                    b.HasIndex(new[] { "MselId" }, "IX_msel_runs_msel_id_open")
+                        .IsUnique()
+                        .HasFilter("status NOT IN (40, 60)");
+
                     b.ToTable("msel_runs");
                 });
 

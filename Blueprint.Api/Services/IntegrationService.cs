@@ -204,6 +204,8 @@ namespace Blueprint.Api.Services
                     if (!await IntegrationRunExtensions.CancelRunAsync(finalContext, ids, freshCt))
                     {
                         _logger.LogInformation($"Cancel cleanup: another cleanup already finished MSEL {mselId}; leaving it as it is.");
+                        // nothing to keep from the transaction, and the clear below has to be committed
+                        await transaction.RollbackAsync(freshCt);
                         await ClearStaleCleanupStatusAsync(finalContext, mselId, freshCt);
                         return;
                     }
@@ -671,6 +673,8 @@ namespace Blueprint.Api.Services
                 if (!await IntegrationRunExtensions.RemoveRunAsync(finalContext, ids, ct))
                 {
                     _logger.LogInformation($"Pull: another cleanup already finished MSEL {mselId}; leaving it as it is.");
+                    // nothing to keep from the transaction, and the clear below has to be committed
+                    await transaction.RollbackAsync(ct);
                     await ClearStaleCleanupStatusAsync(finalContext, mselId, ct);
                     return;
                 }

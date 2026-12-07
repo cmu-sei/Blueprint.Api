@@ -189,6 +189,44 @@ public class IntegrationServiceCancelTests(DatabaseFixture fixture) : DatabaseTe
         Assert.Null(stored.ActualEndTime);
     }
 
+    /// <summary>
+    /// A cancel that finishes after another cleanup closed its run, and a push deployed the MSEL again,
+    /// leaves the MSEL and the run as they are and takes its own progress text off the MSEL.
+    /// </summary>
+    [Fact]
+    public async Task CancelPush_ThatLosesToAnotherCleanup_LeavesTheMselAndClearsItsOwnProgressText()
+    {
+        var msel = await SeedDeployedMsel(withCite: false);
+        var run = TestData.MselRun(msel.Id, MselRunStatus.Deploying);
+        run.PlayerViewId = PlayerViewId;
+        await Seed(run);
+        var overtaken = false;
+        // while this cancel is deleting the Player view, another cleanup closes the run and a push deploys again
+        var handler = Idp()
+            .Answers("api/scenarios/*", HttpStatusCode.NoContent)
+            .Answers("api/evaluations/*", HttpStatusCode.NoContent)
+            .Answers("api/collections/*", HttpStatusCode.NoContent)
+            .AnswersJson("api/views/*", () =>
+            {
+                using var db = NewContext();
+                db.MselRuns.Where(x => x.Id == run.Id)
+                    .ExecuteUpdate(x => x.SetProperty(r => r.Status, MselRunStatus.Removed));
+                db.Msels.Where(x => x.Id == msel.Id)
+                    .ExecuteUpdate(x => x.SetProperty(m => m.Status, MselItemStatus.Deployed));
+                overtaken = true;
+                return "{}";
+            });
+
+        Service(handler).CancelPush(msel.Id);
+
+        var left = await WaitFor(msel.Id, x => overtaken && x.IntegrationStatus == null);
+
+        Assert.Equal(MselItemStatus.Deployed, left.Status);
+        Assert.Equal(PlayerViewId, left.PlayerViewId);
+        Assert.Equal(MselRunStatus.Removed,
+            (await ReadBack(db => db.MselRuns.AsNoTracking().SingleAsync(x => x.Id == run.Id, Ct))).Status);
+    }
+
     /// <summary>Of two cleanups that pulled the same run, only the first closes it.</summary>
     [Fact]
     public async Task CancelRun_Twice_ClosesTheRunOnce()

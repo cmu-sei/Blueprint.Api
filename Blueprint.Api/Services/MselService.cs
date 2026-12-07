@@ -323,6 +323,12 @@ namespace Blueprint.Api.Services
                 .ThenInclude(t => t.TeamCompetencies)
                 .Include(m => m.Moves)
                 .Include(m => m.Organizations)
+                .Include(m => m.Networks)
+                .ThenInclude(n => n.Links)
+                .Include(m => m.Hosts)
+                .ThenInclude(h => h.Interfaces)
+                .Include(m => m.Hosts)
+                .ThenInclude(h => h.Links)
                 .Include(m => m.Cards)
                 .ThenInclude(c => c.CardTeams)
                 .Include(m => m.CiteActions)
@@ -351,6 +357,60 @@ namespace Blueprint.Api.Services
                     task.SecretParameters = null;
 
             return await privateMselCopyAsync(mselEntity, currentUserTeamId, ct);
+        }
+
+        /// <summary>
+        /// The copy's networks and hosts, under new ids, linked to the copy's teams and organizations and on the
+        /// copy's networks. They are first held to what a save is (RangeRules.ValidateImported), so a file that a save
+        /// would refuse is refused with a message. A link to a team or organization the file does not have is
+        /// dropped, as the file's other links to a copy are.
+        /// </summary>
+        private static void CopyRange(MselEntity mselEntity, Dictionary<Guid, Guid> newGuidValues)
+        {
+            mselEntity.Networks ??= [];
+            mselEntity.Hosts ??= [];
+            RangeRules.ValidateImported(mselEntity.Networks, mselEntity.Hosts);
+            var networkIds = new Dictionary<Guid, Guid>();
+            foreach (var network in mselEntity.Networks)
+            {
+                networkIds[network.Id] = Guid.NewGuid();
+                network.Id = networkIds[network.Id];
+                network.MselId = mselEntity.Id;
+                network.Msel = null;
+                network.CreatedBy = mselEntity.CreatedBy;
+                network.Interfaces = new HashSet<HostInterfaceEntity>();
+                network.Links = network.Links
+                    .Where(l => (l.TeamId.HasValue && newGuidValues.ContainsKey(l.TeamId.Value)) || (l.OrganizationId.HasValue && newGuidValues.ContainsKey(l.OrganizationId.Value)))
+                    .Select(l => new NetworkLinkEntity
+                    {
+                        Id = Guid.NewGuid(),
+                        NetworkId = network.Id,
+                        TeamId = l.TeamId.HasValue ? newGuidValues[l.TeamId.Value] : null,
+                        OrganizationId = l.OrganizationId.HasValue ? newGuidValues[l.OrganizationId.Value] : null
+                    })
+                    .ToList();
+            }
+            foreach (var host in mselEntity.Hosts)
+            {
+                host.Id = Guid.NewGuid();
+                host.MselId = mselEntity.Id;
+                host.Msel = null;
+                host.CreatedBy = mselEntity.CreatedBy;
+                host.Interfaces = host.Interfaces
+                    .Where(i => networkIds.ContainsKey(i.NetworkId))
+                    .Select(i => new HostInterfaceEntity { Id = Guid.NewGuid(), HostId = host.Id, NetworkId = networkIds[i.NetworkId], Address = i.Address })
+                    .ToList();
+                host.Links = host.Links
+                    .Where(l => (l.TeamId.HasValue && newGuidValues.ContainsKey(l.TeamId.Value)) || (l.OrganizationId.HasValue && newGuidValues.ContainsKey(l.OrganizationId.Value)))
+                    .Select(l => new HostLinkEntity
+                    {
+                        Id = Guid.NewGuid(),
+                        HostId = host.Id,
+                        TeamId = l.TeamId.HasValue ? newGuidValues[l.TeamId.Value] : null,
+                        OrganizationId = l.OrganizationId.HasValue ? newGuidValues[l.OrganizationId.Value] : null
+                    })
+                    .ToList();
+            }
         }
 
         private async Task<MselEntity> privateMselCopyAsync(MselEntity mselEntity, Guid? currentUserTeamId, CancellationToken ct, bool keepName = false)
@@ -481,6 +541,7 @@ namespace Blueprint.Api.Services
                 organization.Msel = null;
                 organization.CreatedBy = mselEntity.CreatedBy;
             }
+            CopyRange(mselEntity, newGuidValues);
             // copy MSEL competency assignments
             foreach (var mselCompetency in mselEntity.MselCompetencies)
             {
@@ -2203,6 +2264,12 @@ namespace Blueprint.Api.Services
                 .ThenInclude(t => t.TeamCompetencies)
                 .Include(m => m.Moves)
                 .Include(m => m.Organizations)
+                .Include(m => m.Networks)
+                .ThenInclude(n => n.Links)
+                .Include(m => m.Hosts)
+                .ThenInclude(h => h.Interfaces)
+                .Include(m => m.Hosts)
+                .ThenInclude(h => h.Links)
                 .Include(m => m.Cards)
                 .ThenInclude(c => c.CardTeams)
                 .Include(m => m.CiteActions)
@@ -2982,6 +3049,66 @@ namespace Blueprint.Api.Services
                 throw new ConflictException($"Fix the CITE setup before pushing. {string.Join(" ", problems)}");
         }
 
+        // Player refuses an application url with a scheme other than http(s). A MSEL's applications are checked
+        // when they are saved, but a copied or imported MSEL brings its own, so the push checks them all first
+        // rather than leave Player's refusal to the background push, which only logs it.
+        private async Task ValidatePlayerApplicationUrlsAsync(MselEntity msel, CancellationToken ct)
+        {
+            var applications = await _context.PlayerApplications.AsNoTracking()
+                .Where(a => a.MselId == msel.Id)
+                .ToListAsync(ct);
+            // the template, and then the url as the push fills it in from this installation's UI addresses
+            var problems = applications
+                .Select(a => (a.Name, Problem: PlayerApplicationUrls.Problem(a.Url) ??
+                    PlayerApplicationUrls.PushProblem(a.Url, msel, _clientOptions)))
+                .Where(x => x.Problem != null)
+                .Select(x => $"\"{x.Name}\": {x.Problem}")
+                .ToList();
+            if (problems.Count > 0)
+                throw new ConflictException($"Fix the Player applications before pushing. {string.Join(" ", problems)}");
+        }
+
+        // Gallery refuses an article url that is not empty or an absolute http(s) url. The push sends each
+        // Gallery scenario event's Url value as it was typed, so it checks them all first rather than leave
+        // Gallery's refusal to the background push, which only logs it.
+        private async Task ValidateGalleryArticleUrlsAsync(Guid mselId, CancellationToken ct)
+        {
+            var dataFields = await _context.DataFields.AsNoTracking()
+                .Where(df => df.MselId == mselId)
+                .ToListAsync(ct);
+            // the article push reads each parameter from the one field mapped to it, and fails on two
+            var duplicated = dataFields
+                .Where(df => !string.IsNullOrEmpty(df.GalleryArticleParameter))
+                .GroupBy(df => df.GalleryArticleParameter)
+                .Where(g => g.Count() > 1)
+                .Select(g => $"{g.Key} ({string.Join(", ", g.Select(df => $"\"{df.Name}\""))})")
+                .ToList();
+            if (duplicated.Count > 0)
+                throw new ConflictException(
+                    $"Fix the Gallery articles before pushing. Each Gallery article parameter can be mapped to one data field, but these are mapped to more than one: {string.Join("; ", duplicated)}.");
+            var urlKey = GalleryArticleParameter.Url.ToString();
+            if (!dataFields.Any(df => df.GalleryArticleParameter == urlKey))
+                return;
+
+            var scenarioEvents = await _context.ScenarioEvents.AsNoTracking()
+                .Where(se => se.MselId == mselId && se.IntegrationTarget != null && se.IntegrationTarget.Contains("Gallery"))
+                .Include(se => se.DataValues)
+                .ToListAsync(ct);
+            var refused = scenarioEvents
+                .Where(se => !GalleryArticleUrls.IsAllowed(
+                    IntegrationGalleryExtensions.GetArticleValue(urlKey, se.DataValues, dataFields)))
+                .Select(se =>
+                {
+                    var name = IntegrationGalleryExtensions.GetArticleValue(
+                        GalleryArticleParameter.Name.ToString(), se.DataValues, dataFields);
+                    return string.IsNullOrWhiteSpace(name) ? "one with no name" : $"\"{name}\"";
+                })
+                .ToList();
+            if (refused.Count > 0)
+                throw new ConflictException(
+                    $"Fix the Gallery articles before pushing. {(refused.Count == 1 ? "The article" : "The articles")} {string.Join(", ", refused)}: {GalleryArticleUrls.InvalidMessage}");
+        }
+
         public async Task<ViewModels.Msel> PushIntegrationsAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct)
         {
             // user must be a Content Developer or a MSEL owner
@@ -3002,6 +3129,10 @@ namespace Blueprint.Api.Services
             await ValidateMovesAsync(mselId, ct);
             if (msel.UseCite)
                 await ValidateCiteSetupAsync(msel, ct);
+            if (msel.UsePlayer)
+                await ValidatePlayerApplicationUrlsAsync(msel, ct);
+            if (msel.UseGallery)
+                await ValidateGalleryArticleUrlsAsync(mselId, ct);
             // verify that no users are on more than one team
             var userVerificationErrorMessage = await FindDuplicateMselUsersAsync(mselId, ct);
             if (!String.IsNullOrWhiteSpace(userVerificationErrorMessage))
@@ -3018,7 +3149,37 @@ namespace Blueprint.Api.Services
             }
             msel.Status = MselItemStatus.Pushing;
             msel.IntegrationStatus = "Pushing Integrations";
-            await _context.SaveChangesAsync(ct);
+            // The run is the push from the moment it is asked for, so a push cancelled or failed before it
+            // makes anything still has its row. Only one request may start it: a MSEL whose run is under way
+            // or live is refused, and a failed push is pushed again on its own run, as it reuses its ids.
+            var openRun = await _context.MselRuns.AsNoTracking()
+                .Where(r => r.MselId == mselId)
+                .Where(IntegrationRunExtensions.IsOpen)
+                .Select(r => new { r.Id, r.Status })
+                .FirstOrDefaultAsync(ct);
+            if (openRun != null && openRun.Status != MselRunStatus.Failed)
+                throw new ConflictException(openRun.Status == MselRunStatus.Deploying
+                    ? $"MSEL {mselId} is already being pushed."
+                    : $"MSEL {mselId} is already deployed.");
+            // The run and the MSEL's Pushing status commit together, and only for the request that wins the
+            // run: a failed run is claimed in one conditional update, and a new one is always inserted, so
+            // the open-run index refuses it if another request started one since the read above.
+            await using (var transaction = await _context.Database.BeginTransactionAsync(ct))
+            {
+                if (openRun != null && await IntegrationRunExtensions.RetryRunAsync(_context, mselId, ct) == 0)
+                    throw new ConflictException($"MSEL {mselId} is already being pushed.");
+                if (openRun == null)
+                    IntegrationRunExtensions.AddRun(_context, msel, _user.GetId());
+                try
+                {
+                    await _context.SaveChangesAsync(ct);
+                }
+                catch (DbUpdateException ex) when (ex.GetBaseException().Message.Contains(MselRunConfiguration.OpenRunIndex))
+                {
+                    throw new ConflictException($"MSEL {mselId} is already being pushed.");
+                }
+                await transaction.CommitAsync(ct);
+            }
             _integrationQueue.Add(new IntegrationInformation { MselId = mselId, PlayerViewId = null, IsPush = true, FinalStatus = MselItemStatus.Deployed, UserId = _user.GetId() });
 
             // Track xAPI - Exercise Started
@@ -3050,12 +3211,20 @@ namespace Blueprint.Api.Services
             // Claim the retry in one conditional update, and only queue it if this request won. Two retries
             // (a double-click, or two planners) would run two Caster threads on the same workspace, and a
             // cancel would reach only one of them.
+            // The claim and the run's return to Deploying commit together: a claim left behind by a request
+            // that stopped between the two would refuse every later retry with nothing queued.
             var failedStatus = msel.IntegrationStatus;
-            var claimed = await _context.Msels
-                .Where(m => m.Id == mselId && m.Status == MselItemStatus.Pushing && m.IntegrationStatus == failedStatus)
-                .ExecuteUpdateAsync(s => s.SetProperty(m => m.IntegrationStatus, "Retrying Caster"), ct);
-            if (claimed == 0)
-                throw new ConflictException("This push is no longer waiting for a Caster retry; one may already be running.");
+            await using (var transaction = await _context.Database.BeginTransactionAsync(ct))
+            {
+                // the run first, then the MSEL: the order a push request writes them in, so the two cannot deadlock
+                await IntegrationRunExtensions.RetryRunAsync(_context, mselId, ct);
+                var claimed = await _context.Msels
+                    .Where(m => m.Id == mselId && m.Status == MselItemStatus.Pushing && m.IntegrationStatus == failedStatus)
+                    .ExecuteUpdateAsync(s => s.SetProperty(m => m.IntegrationStatus, "Retrying Caster"), ct);
+                if (claimed == 0)
+                    throw new ConflictException("This push is no longer waiting for a Caster retry; one may already be running.");
+                await transaction.CommitAsync(ct);
+            }
             msel.IntegrationStatus = "Retrying Caster";
             _integrationQueue.Add(new IntegrationInformation { MselId = mselId, PlayerViewId = null, IsPush = true, CasterOnly = true, FinalStatus = MselItemStatus.Deployed, UserId = _user.GetId() });
 
@@ -3434,6 +3603,11 @@ namespace Blueprint.Api.Services
             await ValidateMovesAsync(mselId, ct);
             if (template.UseCite)
                 await ValidateCiteSetupAsync(template, ct);
+            // the copy keeps the template's application and article urls, and its push sends them
+            if (template.UsePlayer)
+                await ValidatePlayerApplicationUrlsAsync(template, ct);
+            if (template.UseGallery)
+                await ValidateGalleryArticleUrlsAsync(mselId, ct);
 
             // clone the template MSEL
             // A launch needs the template's directory, so it has no use for the copy, and the invitee, who owns the
@@ -3449,6 +3623,8 @@ namespace Blueprint.Api.Services
             mselEntity.StartTime = DateTime.UtcNow;
             // increment the invitation use count
             invitation.UserCount++;
+            // the launch is a push request, so its run exists before the queue takes it
+            IntegrationRunExtensions.AddRun(_context, mselEntity, _user.GetId());
             await _context.SaveChangesAsync(ct);
             // add the launch data to the launch queue
             _integrationQueue.Add(new IntegrationInformation { MselId = mselEntity.Id, PlayerViewId = playerViewId, IsPush = true, UserId = _user.GetId() });

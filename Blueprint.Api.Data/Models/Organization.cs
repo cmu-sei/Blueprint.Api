@@ -23,6 +23,9 @@ namespace Blueprint.Api.Data.Models
 
         public string Summary { get; set; }
         public string Email { get; set; }
+        // its domain on the range, e.g. example-bank.com; a team and an organization carry the same range
+        // fields, so one can become the other
+        public string Domain { get; set; }
         public bool IsTemplate { get; set; }
         public Guid? MselId { get; set; }
         public virtual MselEntity Msel { get; set; }

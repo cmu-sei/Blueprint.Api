@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Blueprint.Api.Data;
 using Blueprint.Api.Data.Enumerations;
+using Blueprint.Api.Infrastructure.Extensions;
 using Blueprint.Api.Data.Models;
 using Blueprint.Api.Hubs;
 using Blueprint.Api.Infrastructure.Options;
@@ -111,6 +112,151 @@ public class IntegrationServiceCancelTests(DatabaseFixture fixture) : DatabaseTe
         Assert.Null(cleared.CiteEvaluationId);
         Assert.Null(cleared.IntegrationStatus);
         Assert.Equal(MselItemStatus.Approved, cleared.Status);
+    }
+
+    /// <summary>The cancel deletes what the push's run names; the run keeps the ids and is marked Cancelled,
+    /// so whatever the cancelled push sent to the LRS can still be found.</summary>
+    [Fact]
+    public async Task CancelPush_PullsWhatTheRunNamesAndMarksItCancelledWithItsIds()
+    {
+        var msel = await SeedDeployedMsel(withCite: false);
+        var run = TestData.MselRun(msel.Id, MselRunStatus.Deploying);
+        run.PlayerViewId = PlayerViewId;
+        run.GalleryCollectionId = GalleryCollectionId;
+        run.GalleryExhibitId = GalleryExhibitId;
+        run.CiteEvaluationId = CiteEvaluationId;
+        await Seed(run);
+        var handler = Idp().AllPullsSucceed();
+
+        Service(handler).CancelPush(msel.Id);
+
+        await WaitForApproval(msel.Id);
+
+        var stored = await ReadBack(db => db.MselRuns.AsNoTracking().SingleAsync(x => x.Id == run.Id, Ct));
+        Assert.Contains($"api/evaluations/{CiteEvaluationId}", handler.Paths);
+        Assert.Equal(MselRunStatus.Cancelled, stored.Status);
+        Assert.NotNull(stored.ActualEndTime);
+        Assert.Null(stored.ActualStartTime);
+        Assert.Equal(PlayerViewId, stored.PlayerViewId);
+        Assert.Equal(CiteEvaluationId, stored.CiteEvaluationId);
+    }
+
+    /// <summary>An id only the MSEL held (its write to the run was lost) is put on the run as it closes, since
+    /// the MSEL's own is cleared.</summary>
+    [Fact]
+    public async Task CancelPush_WritesAnIdOnlyTheMselHeldToTheRun()
+    {
+        var msel = await SeedDeployedMsel(withCite: false);
+        var run = TestData.MselRun(msel.Id, MselRunStatus.Deploying);
+        run.PlayerViewId = PlayerViewId;
+        run.GalleryCollectionId = null;
+        await Seed(run);
+        var handler = Idp().AllPullsSucceed();
+
+        Service(handler).CancelPush(msel.Id);
+
+        await WaitForApproval(msel.Id);
+
+        var stored = await ReadBack(db => db.MselRuns.AsNoTracking().SingleAsync(x => x.Id == run.Id, Ct));
+        Assert.Equal(MselRunStatus.Cancelled, stored.Status);
+        Assert.Equal(GalleryCollectionId, stored.GalleryCollectionId);
+    }
+
+    /// <summary>Closing a run closes the one whose ids were pulled: a run a later push started is left alone.</summary>
+    [Fact]
+    public async Task CancelRun_ForARunAlreadyClosed_LeavesANewerRunOpen()
+    {
+        var msel = TestData.Msel(status: MselItemStatus.Pushing);
+        var earlier = TestData.MselRun(msel.Id, MselRunStatus.Cancelled);
+        var newer = TestData.MselRun(msel.Id, MselRunStatus.Deploying);
+        newer.GalleryCollectionId = null;
+        await Seed(msel, earlier, newer);
+
+        await using (var db = NewContext())
+        {
+            // false tells the cleanup to leave the MSEL alone too
+            Assert.False(await IntegrationRunExtensions.CancelRunAsync(db, earlier, Ct));
+        }
+
+        var stored = await ReadBack(db => db.MselRuns.AsNoTracking().SingleAsync(x => x.Id == newer.Id, Ct));
+        Assert.Equal(MselRunStatus.Deploying, stored.Status);
+        Assert.Null(stored.GalleryCollectionId);
+        Assert.Null(stored.ActualEndTime);
+    }
+
+    /// <summary>
+    /// A cancel that finishes after another cleanup closed its run, and a push deployed the MSEL again,
+    /// leaves the MSEL and the run as they are and takes its own progress text off the MSEL.
+    /// </summary>
+    [Fact]
+    public async Task CancelPush_ThatLosesToAnotherCleanup_LeavesTheMselAndClearsItsOwnProgressText()
+    {
+        var msel = await SeedDeployedMsel(withCite: false);
+        var run = TestData.MselRun(msel.Id, MselRunStatus.Deploying);
+        run.PlayerViewId = PlayerViewId;
+        await Seed(run);
+        var overtaken = false;
+        // while this cancel is deleting the Player view, another cleanup closes the run and a push deploys again
+        var handler = Idp()
+            .Answers("api/scenarios/*", HttpStatusCode.NoContent)
+            .Answers("api/evaluations/*", HttpStatusCode.NoContent)
+            .Answers("api/collections/*", HttpStatusCode.NoContent)
+            .AnswersJson("api/views/*", () =>
+            {
+                using var db = NewContext();
+                db.MselRuns.Where(x => x.Id == run.Id)
+                    .ExecuteUpdate(x => x.SetProperty(r => r.Status, MselRunStatus.Removed));
+                db.Msels.Where(x => x.Id == msel.Id)
+                    .ExecuteUpdate(x => x.SetProperty(m => m.Status, MselItemStatus.Deployed));
+                overtaken = true;
+                return "{}";
+            });
+
+        Service(handler).CancelPush(msel.Id);
+
+        var left = await WaitFor(msel.Id, x => overtaken && x.IntegrationStatus == null);
+
+        Assert.Equal(MselItemStatus.Deployed, left.Status);
+        Assert.Equal(PlayerViewId, left.PlayerViewId);
+        Assert.Equal(MselRunStatus.Removed,
+            (await ReadBack(db => db.MselRuns.AsNoTracking().SingleAsync(x => x.Id == run.Id, Ct))).Status);
+    }
+
+    /// <summary>Of two cleanups that pulled the same run, only the first closes it.</summary>
+    [Fact]
+    public async Task CancelRun_Twice_ClosesTheRunOnce()
+    {
+        var msel = TestData.Msel(status: MselItemStatus.Pushing);
+        var run = TestData.MselRun(msel.Id, MselRunStatus.Deploying);
+        await Seed(msel, run);
+
+        await using var db = NewContext();
+        Assert.True(await IntegrationRunExtensions.CancelRunAsync(db, run, Ct));
+        Assert.False(await IntegrationRunExtensions.RemoveRunAsync(db, run, Ct));
+
+        var stored = await ReadBack(x => x.MselRuns.AsNoTracking().SingleAsync(r => r.Id == run.Id, Ct));
+        Assert.Equal(MselRunStatus.Cancelled, stored.Status);
+        Assert.NotNull(stored.ActualEndTime);
+    }
+
+    /// <summary>Cancelling a push that failed closes its Failed run as Cancelled, keeping its ids.</summary>
+    [Fact]
+    public async Task CancelPush_OfAFailedPush_MarksItsRunCancelled()
+    {
+        var msel = await SeedDeployedMsel(withCite: false);
+        var run = TestData.MselRun(msel.Id, MselRunStatus.Failed);
+        run.PlayerViewId = PlayerViewId;
+        await Seed(run);
+        var handler = Idp().AllPullsSucceed();
+
+        Service(handler).CancelPush(msel.Id);
+
+        await WaitForApproval(msel.Id);
+
+        var stored = await ReadBack(db => db.MselRuns.AsNoTracking().SingleAsync(x => x.Id == run.Id, Ct));
+        Assert.Equal(MselRunStatus.Cancelled, stored.Status);
+        Assert.NotNull(stored.ActualEndTime);
+        Assert.Equal(PlayerViewId, stored.PlayerViewId);
     }
 
     /// <remarks>

@@ -363,11 +363,22 @@ WHERE integration_target ILIKE '%Steamfitter%';");
             migrationBuilder.DropColumn(
                 name: "use_steamfitter",
                 table: "msels");
+
+            // main's runs kept the Steamfitter scenario a push made; there is none to keep now
+            migrationBuilder.DropColumn(
+                name: "steamfitter_scenario_id",
+                table: "msel_runs");
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.AddColumn<Guid>(
+                name: "steamfitter_scenario_id",
+                table: "msel_runs",
+                type: "uuid",
+                nullable: true);
+
             migrationBuilder.AddColumn<string>(
                 name: "steamfitter_scenario_role",
                 table: "user_msel_roles",

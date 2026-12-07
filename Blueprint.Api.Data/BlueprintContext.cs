@@ -54,6 +54,7 @@ namespace Blueprint.Api.Data
         public DbSet<PlayerApplicationTeamEntity> PlayerApplicationTeams { get; set; }
         public DbSet<MselPageEntity> MselPages { get; set; }
         public DbSet<MselImageEntity> MselImages { get; set; }
+        public DbSet<MselRunEntity> MselRuns { get; set; }
         public DbSet<MselScoringModelEntity> MselScoringModels { get; set; }
         public DbSet<MselScoringCategoryEntity> MselScoringCategories { get; set; }
         public DbSet<MselScoringOptionEntity> MselScoringOptions { get; set; }
@@ -84,6 +85,11 @@ namespace Blueprint.Api.Data
         public DbSet<TechniqueEntity> Techniques { get; set; }
         public DbSet<MselTechniqueEntity> MselTechniques { get; set; }
         public DbSet<TechniqueCountermeasureEntity> TechniqueCountermeasures { get; set; }
+        public DbSet<NetworkEntity> Networks { get; set; }
+        public DbSet<NetworkLinkEntity> NetworkLinks { get; set; }
+        public DbSet<HostEntity> Hosts { get; set; }
+        public DbSet<HostInterfaceEntity> HostInterfaces { get; set; }
+        public DbSet<HostLinkEntity> HostLinks { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

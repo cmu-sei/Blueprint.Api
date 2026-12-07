@@ -471,9 +471,12 @@ public class EventHandlerTests(DatabaseFixture fixture) : DatabaseTestBase(fixtu
         Assert.Equal(created, HandledEntities(typeof(EntityDeleted<>)));
     }
 
-    /// <summary>Thirty one of the fifty eight entities raise events no handler receives.</summary>
+    /// <summary>
+    /// Thirty seven of the sixty four entities raise events no handler receives. The range's five (networks, hosts,
+    /// their interfaces and links) are among them: the Networks tab reads them when it opens.
+    /// </summary>
     [Fact]
-    public void ThirtyOneOfTheFiftyEightEntities_RaiseEventsNoHandlerReceives()
+    public void ThirtySevenOfTheSixtyFourEntities_RaiseEventsNoHandlerReceives()
     {
         var tracked = typeof(BlueprintContext).GetProperties()
             .Where(x => x.PropertyType.IsGenericType
@@ -485,7 +488,7 @@ public class EventHandlerTests(DatabaseFixture fixture) : DatabaseTestBase(fixtu
             .OrderBy(x => x, StringComparer.Ordinal)
             .ToList();
 
-        Assert.Equal(58, tracked.Count);
+        Assert.Equal(64, tracked.Count);
         Assert.Equal(
             new[]
             {
@@ -495,6 +498,9 @@ public class EventHandlerTests(DatabaseFixture fixture) : DatabaseTestBase(fixtu
                 "CompetencyFrameworkEntity",
                 "CompetencyRelationshipEntity",
                 "DataOptionEntity",
+                "HostEntity",
+                "HostInterfaceEntity",
+                "HostLinkEntity",
                 "InvitationEntity",
                 "MselCasterExportDirectoryEntity",
                 "MselCasterExportEntity",
@@ -502,12 +508,15 @@ public class EventHandlerTests(DatabaseFixture fixture) : DatabaseTestBase(fixtu
                 "MselCompetencyEntity",
                 "MselImageEntity",
                 "MselPageEntity",
+                "MselRunEntity",
                 "MselScoringCategoryEntity",
                 "MselScoringModelEntity",
                 "MselScoringOptionEntity",
                 "MselTeamEntity",
                 "MselTechniqueEntity",
                 "MselUnitEntity",
+                "NetworkEntity",
+                "NetworkLinkEntity",
                 "PermissionEntity",
                 "ProficiencyLevelEntity",
                 "ProficiencyScaleEntity",
@@ -676,9 +685,14 @@ public class EventHandlerTests(DatabaseFixture fixture) : DatabaseTestBase(fixtu
         }
     }
 
+    /// <remarks>
+    /// Every handler of the notification, as MediatR publishes it, but the claims cache handlers
+    /// (<c>AuthCacheHandler.cs</c>), which answer some of the same notifications and are tested in
+    /// <c>ClaimsCacheInvalidationTests</c>.
+    /// </remarks>
     private static List<Type> HandlersFor(Type handlerInterface) =>
         typeof(Startup).Assembly.GetTypes()
-            .Where(x => !x.IsAbstract && handlerInterface.IsAssignableFrom(x))
+            .Where(x => !x.IsAbstract && handlerInterface.IsAssignableFrom(x) && !x.Name.EndsWith("AuthCacheHandler"))
             .OrderBy(x => x.FullName, StringComparer.Ordinal)
             .ToList();
 

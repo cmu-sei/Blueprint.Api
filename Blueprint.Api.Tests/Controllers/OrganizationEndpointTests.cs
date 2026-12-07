@@ -53,19 +53,20 @@ public class OrganizationEndpointTests(DatabaseFixture fixture, BlueprintAppFact
         Assert.Empty(await GetOrganizations(Client(actor), "/api/organizations/templates"));
     }
 
-    /// <summary>Templates with no system role is answered with a 200.</summary>
+    /// <summary>A viewer of some MSEL with no system role reads the templates.</summary>
     [Fact]
-    public async Task Templates_WithNoSystemRole_Is200()
+    public async Task Templates_ForAMselViewerWithNoSystemRole_Is200()
     {
         await Seed(TestData.Organization());
 
-        var actor = await Actor().SeedAsync();
+        var actor = await Actor().OnNewMsel(MselRole.Viewer).SeedAsync();
 
         Assert.Single(await GetOrganizations(Client(actor), "/api/organizations/templates"));
     }
 
     /// <summary>A user with no row is provisioned by <c>UserClaimsService.ValidateUser</c> on the first
-    /// request.</summary>
+    /// request, which runs before the route's own check - so the provisioning happens though a caller who
+    /// works on no MSEL is then refused the templates.</summary>
     [Fact]
     public async Task Templates_AsAUserWithNoRow_ProvisionsTheUser()
     {
@@ -74,7 +75,7 @@ public class OrganizationEndpointTests(DatabaseFixture fixture, BlueprintAppFact
         var response = await ClientFor(userId, "Provisioned Once").GetAsync(
             "/api/organizations/templates", Ct);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
 
         await using var context = NewContext();
         var user = await context.Users.AsNoTracking().SingleAsync(x => x.Id == userId, Ct);
@@ -407,6 +408,29 @@ public class OrganizationEndpointTests(DatabaseFixture fixture, BlueprintAppFact
         var stored = await context.Organizations.AsNoTracking().SingleAsync(x => x.Id == created.Id, Ct);
 
         Assert.Equal(actor.Id, stored.CreatedBy);
+    }
+
+    /// <summary>An organization's domain on the range is saved by a create and an update, and an empty one clears it.</summary>
+    [Fact]
+    public async Task CreateAndUpdate_StoreTheDomain()
+    {
+        var actor = await Actor()
+            .WithSystemPermissions(SystemPermission.ManageOrganizations)
+            .SeedAsync();
+
+        var created = await Read<Organization>(await Client(actor).PostAsJsonAsync("/api/organizations",
+            new { Name = "Meridian Bank", ShortName = "mb", Domain = "meridian-bank.com" }, Ct));
+        Assert.Equal("meridian-bank.com", created.Domain);
+
+        var organization = TestData.Organization();
+        organization.Domain = "meridian-bank.com";
+        await Seed(organization);
+        var response = await Client(actor).PutAsJsonAsync(
+            $"/api/organizations/{organization.Id}", Body(organization) with { Domain = null }, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await using var context = NewContext();
+        Assert.Null((await context.Organizations.AsNoTracking().SingleAsync(x => x.Id == organization.Id, Ct)).Domain);
     }
 
     [Fact]
@@ -1462,6 +1486,7 @@ public class OrganizationEndpointTests(DatabaseFixture fixture, BlueprintAppFact
         Description = entity.Description,
         Summary = entity.Summary,
         Email = entity.Email,
+        Domain = entity.Domain,
         IsTemplate = entity.IsTemplate,
         MselId = entity.MselId,
         DateCreated = entity.DateCreated
@@ -1479,6 +1504,7 @@ public class OrganizationEndpointTests(DatabaseFixture fixture, BlueprintAppFact
         public string Description { get; init; }
         public string Summary { get; init; }
         public string Email { get; init; }
+        public string Domain { get; init; }
         public bool IsTemplate { get; init; }
         public Guid? MselId { get; init; }
         public DateTime DateCreated { get; init; }

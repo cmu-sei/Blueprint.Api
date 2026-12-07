@@ -700,9 +700,8 @@ public static class TestData
     /// when - which is the audit trail for granting somebody every permission in the installation.
     /// <c>Name</c> is uniquely indexed, hence the generated default.
     /// <para />
-    /// <paramref name="immutable"/> is stored and read by nothing: <c>Immutable</c> has no reader anywhere in
-    /// production, so a <c>ManageRoles</c> holder may rename, re-permission or delete the seeded Administrator
-    /// role (<c>SystemRoleEndpointTests.Update_MayRewriteTheSeededAdministratorRole</c>).
+    /// <paramref name="immutable"/> makes <c>SystemRoleService</c> refuse the role's update and delete with a
+    /// 409, as it refuses the seeded Administrator role's; a request body can neither set nor clear it.
     /// <c>AllPermissions</c> has exactly one reader, <c>UserClaimsService.cs:209</c>, where it expands to every
     /// value of the enum.
     /// </remarks>
@@ -866,6 +865,34 @@ public static class TestData
             Content = content ?? "<p>Seeded by TestData.MselPage</p>",
             AllCanView = allCanView,
             IncludeInPlaybook = includeInPlaybook
+        };
+    }
+
+    /// <summary>
+    /// A run of a MSEL holding an id for each of the four applications. Active and started an hour ago
+    /// unless told otherwise; a Removed run is also ended.
+    /// </summary>
+    /// <remarks>
+    /// The ids are fresh guids, not the MSEL's: a test that wants the two to agree copies them. The row
+    /// cascades from the MSEL. A save stamps <c>DateCreated</c>, which is what orders a MSEL's runs, so a
+    /// test that needs an order seeds the runs one save at a time.
+    /// </remarks>
+    public static MselRunEntity MselRun(Guid mselId, MselRunStatus status = MselRunStatus.Active, Guid? createdBy = null)
+    {
+        var started = DateTime.UtcNow.AddHours(-1);
+
+        return new MselRunEntity
+        {
+            Id = Guid.NewGuid(),
+            MselId = mselId,
+            Status = status,
+            PlayerViewId = Guid.NewGuid(),
+            CiteEvaluationId = Guid.NewGuid(),
+            GalleryCollectionId = Guid.NewGuid(),
+            GalleryExhibitId = Guid.NewGuid(),
+            ActualStartTime = status == MselRunStatus.Deploying ? null : started,
+            ActualEndTime = status == MselRunStatus.Removed || status == MselRunStatus.Ended ? started.AddMinutes(30) : null,
+            CreatedBy = createdBy ?? Guid.NewGuid()
         };
     }
 

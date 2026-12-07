@@ -1037,6 +1037,29 @@ public class MselServiceInvitationTests(DatabaseFixture fixture, BlueprintAppFac
     }
 
     /// <summary>
+    /// A launch is a push request, so the clone's run is recorded, Deploying and in the participant's name,
+    /// with the Player view id the push is queued with.
+    /// </summary>
+    [Fact]
+    public async Task Launch_RecordsADeployingRunForTheClone()
+    {
+        var template = await SeedTemplate(m => m.UsePlayer = true);
+        var team = await SeedTeam(template);
+        await SeedInvitation(template, team);
+        var actor = await Actor().SeedAsync();
+
+        var launched = await Read<Msel>(await Launch(ClientWithEmail(actor, "a@example.test"), template.Id));
+
+        var queued = Assert.Single(DrainIntegrationQueue());
+        await using var db = NewContext();
+        var run = await db.MselRuns.AsNoTracking().SingleAsync(r => r.MselId == launched.Id, Ct);
+        Assert.Equal(MselRunStatus.Deploying, run.Status);
+        Assert.Equal(actor.Id, run.CreatedBy);
+        Assert.Equal(queued.PlayerViewId, run.PlayerViewId);
+        Assert.False(await db.MselRuns.AnyAsync(r => r.MselId == template.Id, Ct));
+    }
+
+    /// <summary>
     /// The clone is saved with the <c>PlayerViewId</c> the push is queued with.
     /// </summary>
     /// <remarks>
@@ -1163,6 +1186,52 @@ public class MselServiceInvitationTests(DatabaseFixture fixture, BlueprintAppFac
 
         var title = (await AssertJsonError<Blueprint.Api.ViewModels.ApiError>(HttpStatusCode.Conflict, response)).Title;
         Assert.StartsWith("Fix the CITE setup before pushing.", title);
+        await using var db = NewContext();
+        Assert.Equal(invitation.UserCount, (await db.Invitations.SingleAsync(i => i.Id == invitation.Id, Ct)).UserCount);
+        Assert.Empty(DrainIntegrationQueue());
+    }
+
+    /// <summary>The launch's push sends the template's application urls, so one Player would refuse is a 409
+    /// for the planner, before the template is cloned or the invitation used up.</summary>
+    [Fact]
+    public async Task Launch_OfAPlayerTemplateWithAnApplicationUrlPlayerRefuses_Is409AndKeepsTheInvitation()
+    {
+        var template = await SeedTemplate(m => m.UsePlayer = true);
+        await Seed(TestData.PlayerApplication(template.Id, "Bad", url: "javascript:alert(1)"));
+        var team = await SeedTeam(template);
+        var invitation = await SeedInvitation(template, team);
+        var actor = await Actor().SeedAsync();
+        var mselCount = await ReadBack(db => db.Msels.CountAsync(Ct));
+
+        var response = await Launch(ClientWithEmail(actor, "a@example.test"), template.Id);
+
+        var title = (await AssertJsonError<Blueprint.Api.ViewModels.ApiError>(HttpStatusCode.Conflict, response)).Title;
+        Assert.StartsWith("Fix the Player applications before pushing. \"Bad\": ", title);
+        await using var db = NewContext();
+        Assert.Equal(invitation.UserCount, (await db.Invitations.SingleAsync(i => i.Id == invitation.Id, Ct)).UserCount);
+        Assert.Equal(mselCount, await db.Msels.CountAsync(Ct));
+        Assert.Empty(DrainIntegrationQueue());
+    }
+
+    /// <summary>The same for an article url Gallery would refuse.</summary>
+    [Fact]
+    public async Task Launch_OfAGalleryTemplateWithAnArticleUrlGalleryRefuses_Is409AndKeepsTheInvitation()
+    {
+        var template = await SeedTemplate(m => m.UseGallery = true);
+        var urlField = TestData.DataField(template.Id, name: "Link");
+        urlField.GalleryArticleParameter = GalleryArticleParameter.Url.ToString();
+        var scenarioEvent = TestData.ScenarioEvent(template.Id);
+        scenarioEvent.IntegrationTarget = "Gallery";
+        await Seed(urlField, scenarioEvent);
+        await Seed(TestData.DataValue(urlField.Id, scenarioEvent.Id, "/relative"));
+        var team = await SeedTeam(template);
+        var invitation = await SeedInvitation(template, team);
+        var actor = await Actor().SeedAsync();
+
+        var response = await Launch(ClientWithEmail(actor, "a@example.test"), template.Id);
+
+        var title = (await AssertJsonError<Blueprint.Api.ViewModels.ApiError>(HttpStatusCode.Conflict, response)).Title;
+        Assert.StartsWith("Fix the Gallery articles before pushing.", title);
         await using var db = NewContext();
         Assert.Equal(invitation.UserCount, (await db.Invitations.SingleAsync(i => i.Id == invitation.Id, Ct)).UserCount);
         Assert.Empty(DrainIntegrationQueue());

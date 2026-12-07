@@ -123,43 +123,26 @@ namespace Blueprint.Api.Infrastructure.Extensions
                 .Where(apt => applicationIds.Contains(apt.PlayerApplicationId))
                 .Include(apt => apt.Team)
                 .ToListAsync(ct);
+            // a team shows each view once: of two applications for the same view, the team keeps the one it shows first
+            // (the lower display order, then the lower application id, so the same one wins on every push)
+            var urls = msel.PlayerApplications.ToDictionary(a => a.Id, a => a.Url);
+            var keptTeams = allApplicationTeams
+                .Where(apt => urls.ContainsKey(apt.PlayerApplicationId))
+                .GroupBy(apt => apt.TeamId)
+                .SelectMany(g => g.OrderBy(apt => apt.DisplayOrder).ThenBy(apt => apt.PlayerApplicationId)
+                    .DistinctBy(apt => Services.PlayerApplicationViews.View(urls[apt.PlayerApplicationId]), StringComparer.OrdinalIgnoreCase))
+                .ToList();
+            // an application whose every team link was a repeat is left out, not created for nobody
+            var droppedOnly = allApplicationTeams.Select(apt => apt.PlayerApplicationId).Except(keptTeams.Select(apt => apt.PlayerApplicationId)).ToHashSet();
+            allApplicationTeams = keptTeams;
 
             // Create applications in parallel batches
-            var applicationTasks = msel.PlayerApplications.Select(async application => {
-                var urlString = application.Url
-                    .Replace("{blueprintMselId}", msel.Id.ToString())
-                    .Replace("{citeEvaluationId}", msel.CiteEvaluationId.ToString())
-                    .Replace("{galleryExhibitId}", msel.GalleryExhibitId.ToString())
-                    .Replace("{steamfitterScenarioId}", "")
-                    .Replace("{casterWorkspaceId}", msel.CasterWorkspaceId.ToString())
-                    .Replace("{playerViewId}", msel.PlayerViewId.ToString())
-                    .Replace("{playerUrl}", clientOptions.PlayerUiUrl ?? "")
-                    .Replace("{citeUrl}", clientOptions.CiteUiUrl ?? "")
-                    .Replace("{galleryUrl}", clientOptions.GalleryUiUrl ?? "")
-                    .Replace("{steamfitterUrl}", "")
-                    .Replace("{casterUrl}", clientOptions.CasterUiUrl ?? "")
-                    .Replace("{vmUrl}", (clientOptions.VmUiUrl ?? "").TrimEnd('/'))
-                    .Replace("{blueprintUrl}", clientOptions.BlueprintUiUrl ?? "");
-                Uri applicationUrl;
-                if (!Uri.TryCreate(urlString, UriKind.Absolute, out applicationUrl) || !(applicationUrl.Scheme == Uri.UriSchemeHttp || applicationUrl.Scheme == Uri.UriSchemeHttps))
-                {
-                    applicationUrl = null;
-                }
-
-                var iconString = application.Icon
-                    ?.Replace("{blueprintMselId}", msel.Id.ToString())
-                    .Replace("{citeEvaluationId}", msel.CiteEvaluationId.ToString())
-                    .Replace("{galleryExhibitId}", msel.GalleryExhibitId.ToString())
-                    .Replace("{steamfitterScenarioId}", "")
-                    .Replace("{casterWorkspaceId}", msel.CasterWorkspaceId.ToString())
-                    .Replace("{playerViewId}", msel.PlayerViewId.ToString())
-                    .Replace("{playerUrl}", clientOptions.PlayerUiUrl ?? "")
-                    .Replace("{citeUrl}", clientOptions.CiteUiUrl ?? "")
-                    .Replace("{galleryUrl}", clientOptions.GalleryUiUrl ?? "")
-                    .Replace("{steamfitterUrl}", "")
-                    .Replace("{casterUrl}", clientOptions.CasterUiUrl ?? "")
-                    .Replace("{vmUrl}", (clientOptions.VmUiUrl ?? "").TrimEnd('/'))
-                    .Replace("{blueprintUrl}", clientOptions.BlueprintUiUrl ?? "");
+            var applicationTasks = msel.PlayerApplications.Where(a => !droppedOnly.Contains(a.Id)).Select(async application => {
+                // a url Player would refuse goes as none; the push checks every url first, so only a url
+                // that a configured UI address turned bad gets here
+                var applicationUrl = PlayerApplicationUrls.ToPlayerUri(
+                    PlayerApplicationUrls.Resolve(application.Url, msel, clientOptions));
+                var iconString = PlayerApplicationUrls.Resolve(application.Icon, msel, clientOptions);
 
                 var playerApplication = new Application() {
                     Name = application.Name,

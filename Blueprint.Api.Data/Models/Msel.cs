@@ -101,5 +101,8 @@ namespace Blueprint.Api.Data.Models
         public virtual ICollection<InvitationEntity> Invitations { get; set; } = new HashSet<InvitationEntity>();
         public virtual ICollection<MselCompetencyEntity> MselCompetencies { get; set; } = new HashSet<MselCompetencyEntity>();
         public virtual ICollection<MselTechniqueEntity> MselTechniques { get; set; } = new HashSet<MselTechniqueEntity>();
+        // the range: its networks and the hosts on them
+        public virtual ICollection<NetworkEntity> Networks { get; set; } = new HashSet<NetworkEntity>();
+        public virtual ICollection<HostEntity> Hosts { get; set; } = new HashSet<HostEntity>();
     }
 }

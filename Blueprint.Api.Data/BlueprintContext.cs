@@ -83,6 +83,11 @@ namespace Blueprint.Api.Data
         public DbSet<TechniqueEntity> Techniques { get; set; }
         public DbSet<MselTechniqueEntity> MselTechniques { get; set; }
         public DbSet<TechniqueCountermeasureEntity> TechniqueCountermeasures { get; set; }
+        public DbSet<NetworkEntity> Networks { get; set; }
+        public DbSet<NetworkLinkEntity> NetworkLinks { get; set; }
+        public DbSet<HostEntity> Hosts { get; set; }
+        public DbSet<HostInterfaceEntity> HostInterfaces { get; set; }
+        public DbSet<HostLinkEntity> HostLinks { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

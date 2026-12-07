@@ -773,6 +773,23 @@ public class TeamEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fact
         Assert.Equal("Renamed", (await Stored(team.Id)).Name);
     }
 
+    /// <summary>A team's domain on the range is saved by a create and an update.</summary>
+    [Fact]
+    public async Task CreateAndUpdate_StoreTheDomain()
+    {
+        var msel = await SeedMsel();
+        var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
+
+        var created = await Read<ViewModels.Team>(await Post(Client(actor), Body(msel.Id) with { Domain = "meridian-bank.com" }));
+        Assert.Equal("meridian-bank.com", (await Stored(created.Id)).Domain);
+
+        var team = await Stored(created.Id);
+        var response = await Put(Client(actor), team.Id, BodyFor(team) with { Domain = "bank.example" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("bank.example", (await Stored(team.Id)).Domain);
+    }
+
     [Fact]
     public async Task Update_ForAnIdThatIsNotThere_Is404()
     {
@@ -1149,6 +1166,7 @@ public class TeamEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fact
         public bool canTeamLeaderInvite { get; init; }
         public bool canTeamMemberInvite { get; init; }
         public string CasterTeamVariable { get; init; }
+        public string Domain { get; init; }
 
         public Guid CreatedBy { get; init; }
         public DateTime DateCreated { get; init; }
@@ -1173,7 +1191,9 @@ public class TeamEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fact
         Description = team.Description,
         Email = team.Email,
         canTeamLeaderInvite = team.canTeamLeaderInvite,
-        canTeamMemberInvite = team.canTeamMemberInvite
+        canTeamMemberInvite = team.canTeamMemberInvite,
+        CasterTeamVariable = team.CasterTeamVariable,
+        Domain = team.Domain
     };
 
     private async Task<MselEntity> SeedMsel(bool isTemplate = false)

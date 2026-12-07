@@ -2,6 +2,7 @@
 // Released under a MIT (SEI)-style license, please see LICENSE.md in the project root for license information or contact permission@sei.cmu.edu for full terms.
 
 using System;
+using System.Collections.Generic;
 
 namespace Blueprint.Api.ViewModels
 {
@@ -13,6 +14,7 @@ namespace Blueprint.Api.ViewModels
         public string Description { get; set; }
         public string Summary { get; set; }
         public string Email { get; set;}
+        public string Domain { get; set; }
         public bool IsTemplate { get; set; }
         public Guid? MselId { get; set; }
    }

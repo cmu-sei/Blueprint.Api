@@ -828,6 +828,130 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
                     b.ToTable("group_memberships");
                 });
 
+            modelBuilder.Entity("Blueprint.Api.Data.Models.HostEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuid_generate_v4()");
+
+                    b.Property<string>("CasterId")
+                        .HasColumnType("text")
+                        .HasColumnName("caster_id");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime>("DateCreated")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("date_created");
+
+                    b.Property<DateTime?>("DateModified")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("date_modified");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text")
+                        .HasColumnName("description");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("modified_by");
+
+                    b.Property<Guid>("MselId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("msel_id");
+
+                    b.Property<string>("Name")
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<string>("OperatingSystem")
+                        .HasColumnType("text")
+                        .HasColumnName("operating_system");
+
+                    b.Property<string>("Role")
+                        .HasColumnType("text")
+                        .HasColumnName("role");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MselId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("hosts");
+                });
+
+            modelBuilder.Entity("Blueprint.Api.Data.Models.HostInterfaceEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuid_generate_v4()");
+
+                    b.Property<string>("Address")
+                        .HasColumnType("text")
+                        .HasColumnName("address");
+
+                    b.Property<Guid>("HostId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("host_id");
+
+                    b.Property<Guid>("NetworkId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("network_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NetworkId");
+
+                    b.HasIndex("HostId", "NetworkId")
+                        .IsUnique();
+
+                    b.ToTable("host_interfaces");
+                });
+
+            modelBuilder.Entity("Blueprint.Api.Data.Models.HostLinkEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuid_generate_v4()");
+
+                    b.Property<Guid>("HostId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("host_id");
+
+                    b.Property<Guid?>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<Guid?>("TeamId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("team_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId");
+
+                    b.HasIndex("TeamId");
+
+                    b.HasIndex("HostId", "OrganizationId")
+                        .IsUnique();
+
+                    b.HasIndex("HostId", "TeamId")
+                        .IsUnique();
+
+                    b.ToTable("host_links", t =>
+                        {
+                            t.HasCheckConstraint("CK_host_links_one_owner", "(team_id IS NULL) <> (organization_id IS NULL)");
+                        });
+                });
+
             modelBuilder.Entity("Blueprint.Api.Data.Models.InjectEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1912,6 +2036,96 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
                     b.ToTable("msel_units");
                 });
 
+            modelBuilder.Entity("Blueprint.Api.Data.Models.NetworkEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuid_generate_v4()");
+
+                    b.Property<string>("CasterId")
+                        .HasColumnType("text")
+                        .HasColumnName("caster_id");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime>("DateCreated")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("date_created");
+
+                    b.Property<DateTime?>("DateModified")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("date_modified");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("modified_by");
+
+                    b.Property<Guid>("MselId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("msel_id");
+
+                    b.Property<string>("Name")
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Purpose")
+                        .HasColumnType("text")
+                        .HasColumnName("purpose");
+
+                    b.Property<string>("Range")
+                        .HasColumnType("text")
+                        .HasColumnName("range");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MselId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("networks");
+                });
+
+            modelBuilder.Entity("Blueprint.Api.Data.Models.NetworkLinkEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuid_generate_v4()");
+
+                    b.Property<Guid>("NetworkId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("network_id");
+
+                    b.Property<Guid?>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<Guid?>("TeamId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("team_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId");
+
+                    b.HasIndex("TeamId");
+
+                    b.HasIndex("NetworkId", "OrganizationId")
+                        .IsUnique();
+
+                    b.HasIndex("NetworkId", "TeamId")
+                        .IsUnique();
+
+                    b.ToTable("network_links", t =>
+                        {
+                            t.HasCheckConstraint("CK_network_links_one_owner", "(team_id IS NULL) <> (organization_id IS NULL)");
+                        });
+                });
+
             modelBuilder.Entity("Blueprint.Api.Data.Models.OrganizationEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1935,6 +2149,10 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
                     b.Property<string>("Description")
                         .HasColumnType("text")
                         .HasColumnName("description");
+
+                    b.Property<string>("Domain")
+                        .HasColumnType("text")
+                        .HasColumnName("domain");
 
                     b.Property<string>("Email")
                         .HasColumnType("text")
@@ -2497,6 +2715,10 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
                     b.Property<string>("Description")
                         .HasColumnType("text")
                         .HasColumnName("description");
+
+                    b.Property<string>("Domain")
+                        .HasColumnType("text")
+                        .HasColumnName("domain");
 
                     b.Property<string>("Email")
                         .HasColumnType("text")
@@ -3395,6 +3617,61 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("Blueprint.Api.Data.Models.HostEntity", b =>
+                {
+                    b.HasOne("Blueprint.Api.Data.Models.MselEntity", "Msel")
+                        .WithMany("Hosts")
+                        .HasForeignKey("MselId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Msel");
+                });
+
+            modelBuilder.Entity("Blueprint.Api.Data.Models.HostInterfaceEntity", b =>
+                {
+                    b.HasOne("Blueprint.Api.Data.Models.HostEntity", "Host")
+                        .WithMany("Interfaces")
+                        .HasForeignKey("HostId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Blueprint.Api.Data.Models.NetworkEntity", "Network")
+                        .WithMany("Interfaces")
+                        .HasForeignKey("NetworkId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Host");
+
+                    b.Navigation("Network");
+                });
+
+            modelBuilder.Entity("Blueprint.Api.Data.Models.HostLinkEntity", b =>
+                {
+                    b.HasOne("Blueprint.Api.Data.Models.HostEntity", "Host")
+                        .WithMany("Links")
+                        .HasForeignKey("HostId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Blueprint.Api.Data.Models.OrganizationEntity", "Organization")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("Blueprint.Api.Data.Models.TeamEntity", "Team")
+                        .WithMany()
+                        .HasForeignKey("TeamId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.Navigation("Host");
+
+                    b.Navigation("Organization");
+
+                    b.Navigation("Team");
+                });
+
             modelBuilder.Entity("Blueprint.Api.Data.Models.InjectEntity", b =>
                 {
                     b.HasOne("Blueprint.Api.Data.Models.InjectTypeEntity", "InjectType")
@@ -3599,6 +3876,42 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
                     b.Navigation("Msel");
 
                     b.Navigation("Unit");
+                });
+
+            modelBuilder.Entity("Blueprint.Api.Data.Models.NetworkEntity", b =>
+                {
+                    b.HasOne("Blueprint.Api.Data.Models.MselEntity", "Msel")
+                        .WithMany("Networks")
+                        .HasForeignKey("MselId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Msel");
+                });
+
+            modelBuilder.Entity("Blueprint.Api.Data.Models.NetworkLinkEntity", b =>
+                {
+                    b.HasOne("Blueprint.Api.Data.Models.NetworkEntity", "Network")
+                        .WithMany("Links")
+                        .HasForeignKey("NetworkId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Blueprint.Api.Data.Models.OrganizationEntity", "Organization")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("Blueprint.Api.Data.Models.TeamEntity", "Team")
+                        .WithMany()
+                        .HasForeignKey("TeamId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.Navigation("Network");
+
+                    b.Navigation("Organization");
+
+                    b.Navigation("Team");
                 });
 
             modelBuilder.Entity("Blueprint.Api.Data.Models.OrganizationEntity", b =>
@@ -3907,6 +4220,13 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
                     b.Navigation("Memberships");
                 });
 
+            modelBuilder.Entity("Blueprint.Api.Data.Models.HostEntity", b =>
+                {
+                    b.Navigation("Interfaces");
+
+                    b.Navigation("Links");
+                });
+
             modelBuilder.Entity("Blueprint.Api.Data.Models.InjectEntity", b =>
                 {
                     b.Navigation("CatalogInjects");
@@ -3941,6 +4261,8 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
 
                     b.Navigation("DataFields");
 
+                    b.Navigation("Hosts");
+
                     b.Navigation("Invitations");
 
                     b.Navigation("Moves");
@@ -3950,6 +4272,8 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
                     b.Navigation("MselTechniques");
 
                     b.Navigation("MselUnits");
+
+                    b.Navigation("Networks");
 
                     b.Navigation("Organizations");
 
@@ -3974,6 +4298,13 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
             modelBuilder.Entity("Blueprint.Api.Data.Models.MselScoringModelEntity", b =>
                 {
                     b.Navigation("Categories");
+                });
+
+            modelBuilder.Entity("Blueprint.Api.Data.Models.NetworkEntity", b =>
+                {
+                    b.Navigation("Interfaces");
+
+                    b.Navigation("Links");
                 });
 
             modelBuilder.Entity("Blueprint.Api.Data.Models.PermissionEntity", b =>

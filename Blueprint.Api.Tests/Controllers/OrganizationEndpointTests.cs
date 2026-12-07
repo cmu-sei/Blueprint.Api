@@ -410,6 +410,29 @@ public class OrganizationEndpointTests(DatabaseFixture fixture, BlueprintAppFact
         Assert.Equal(actor.Id, stored.CreatedBy);
     }
 
+    /// <summary>An organization's domain on the range is saved by a create and an update, and an empty one clears it.</summary>
+    [Fact]
+    public async Task CreateAndUpdate_StoreTheDomain()
+    {
+        var actor = await Actor()
+            .WithSystemPermissions(SystemPermission.ManageOrganizations)
+            .SeedAsync();
+
+        var created = await Read<Organization>(await Client(actor).PostAsJsonAsync("/api/organizations",
+            new { Name = "Meridian Bank", ShortName = "mb", Domain = "meridian-bank.com" }, Ct));
+        Assert.Equal("meridian-bank.com", created.Domain);
+
+        var organization = TestData.Organization();
+        organization.Domain = "meridian-bank.com";
+        await Seed(organization);
+        var response = await Client(actor).PutAsJsonAsync(
+            $"/api/organizations/{organization.Id}", Body(organization) with { Domain = null }, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await using var context = NewContext();
+        Assert.Null((await context.Organizations.AsNoTracking().SingleAsync(x => x.Id == organization.Id, Ct)).Domain);
+    }
+
     [Fact]
     public async Task Create_IgnoresACreatedByInTheBody()
     {
@@ -1463,6 +1486,7 @@ public class OrganizationEndpointTests(DatabaseFixture fixture, BlueprintAppFact
         Description = entity.Description,
         Summary = entity.Summary,
         Email = entity.Email,
+        Domain = entity.Domain,
         IsTemplate = entity.IsTemplate,
         MselId = entity.MselId,
         DateCreated = entity.DateCreated
@@ -1480,6 +1504,7 @@ public class OrganizationEndpointTests(DatabaseFixture fixture, BlueprintAppFact
         public string Description { get; init; }
         public string Summary { get; init; }
         public string Email { get; init; }
+        public string Domain { get; init; }
         public bool IsTemplate { get; init; }
         public Guid? MselId { get; init; }
         public DateTime DateCreated { get; init; }

@@ -317,6 +317,12 @@ namespace Blueprint.Api.Services
                 .ThenInclude(t => t.TeamCompetencies)
                 .Include(m => m.Moves)
                 .Include(m => m.Organizations)
+                .Include(m => m.Networks)
+                .ThenInclude(n => n.Links)
+                .Include(m => m.Hosts)
+                .ThenInclude(h => h.Interfaces)
+                .Include(m => m.Hosts)
+                .ThenInclude(h => h.Links)
                 .Include(m => m.Cards)
                 .ThenInclude(c => c.CardTeams)
                 .Include(m => m.CiteActions)
@@ -340,6 +346,60 @@ namespace Blueprint.Api.Services
                 mselEntity.CasterExport = null;
 
             return await privateMselCopyAsync(mselEntity, currentUserTeamId, ct);
+        }
+
+        /// <summary>
+        /// The copy's networks and hosts, under new ids, linked to the copy's teams and organizations and on the
+        /// copy's networks. They are first held to what a save is (RangeRules.ValidateImported), so a file that a save
+        /// would refuse is refused with a message. A link to a team or organization the file does not have is
+        /// dropped, as the file's other links to a copy are.
+        /// </summary>
+        private static void CopyRange(MselEntity mselEntity, Dictionary<Guid, Guid> newGuidValues)
+        {
+            mselEntity.Networks ??= [];
+            mselEntity.Hosts ??= [];
+            RangeRules.ValidateImported(mselEntity.Networks, mselEntity.Hosts);
+            var networkIds = new Dictionary<Guid, Guid>();
+            foreach (var network in mselEntity.Networks)
+            {
+                networkIds[network.Id] = Guid.NewGuid();
+                network.Id = networkIds[network.Id];
+                network.MselId = mselEntity.Id;
+                network.Msel = null;
+                network.CreatedBy = mselEntity.CreatedBy;
+                network.Interfaces = new HashSet<HostInterfaceEntity>();
+                network.Links = network.Links
+                    .Where(l => (l.TeamId.HasValue && newGuidValues.ContainsKey(l.TeamId.Value)) || (l.OrganizationId.HasValue && newGuidValues.ContainsKey(l.OrganizationId.Value)))
+                    .Select(l => new NetworkLinkEntity
+                    {
+                        Id = Guid.NewGuid(),
+                        NetworkId = network.Id,
+                        TeamId = l.TeamId.HasValue ? newGuidValues[l.TeamId.Value] : null,
+                        OrganizationId = l.OrganizationId.HasValue ? newGuidValues[l.OrganizationId.Value] : null
+                    })
+                    .ToList();
+            }
+            foreach (var host in mselEntity.Hosts)
+            {
+                host.Id = Guid.NewGuid();
+                host.MselId = mselEntity.Id;
+                host.Msel = null;
+                host.CreatedBy = mselEntity.CreatedBy;
+                host.Interfaces = host.Interfaces
+                    .Where(i => networkIds.ContainsKey(i.NetworkId))
+                    .Select(i => new HostInterfaceEntity { Id = Guid.NewGuid(), HostId = host.Id, NetworkId = networkIds[i.NetworkId], Address = i.Address })
+                    .ToList();
+                host.Links = host.Links
+                    .Where(l => (l.TeamId.HasValue && newGuidValues.ContainsKey(l.TeamId.Value)) || (l.OrganizationId.HasValue && newGuidValues.ContainsKey(l.OrganizationId.Value)))
+                    .Select(l => new HostLinkEntity
+                    {
+                        Id = Guid.NewGuid(),
+                        HostId = host.Id,
+                        TeamId = l.TeamId.HasValue ? newGuidValues[l.TeamId.Value] : null,
+                        OrganizationId = l.OrganizationId.HasValue ? newGuidValues[l.OrganizationId.Value] : null
+                    })
+                    .ToList();
+            }
         }
 
         private async Task<MselEntity> privateMselCopyAsync(MselEntity mselEntity, Guid? currentUserTeamId, CancellationToken ct, bool keepName = false)
@@ -465,6 +525,7 @@ namespace Blueprint.Api.Services
                 organization.Msel = null;
                 organization.CreatedBy = mselEntity.CreatedBy;
             }
+            CopyRange(mselEntity, newGuidValues);
             // copy MSEL competency assignments
             foreach (var mselCompetency in mselEntity.MselCompetencies)
             {
@@ -2191,6 +2252,12 @@ namespace Blueprint.Api.Services
                 .ThenInclude(t => t.TeamCompetencies)
                 .Include(m => m.Moves)
                 .Include(m => m.Organizations)
+                .Include(m => m.Networks)
+                .ThenInclude(n => n.Links)
+                .Include(m => m.Hosts)
+                .ThenInclude(h => h.Interfaces)
+                .Include(m => m.Hosts)
+                .ThenInclude(h => h.Links)
                 .Include(m => m.Cards)
                 .ThenInclude(c => c.CardTeams)
                 .Include(m => m.CiteActions)

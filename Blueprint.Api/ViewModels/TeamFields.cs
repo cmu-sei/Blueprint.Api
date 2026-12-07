@@ -2,6 +2,7 @@
 // Released under a MIT (SEI)-style license. See LICENSE.md in the project root for license information.
 
 using System;
+using System.Collections.Generic;
 
 namespace Blueprint.Api.ViewModels
 {
@@ -22,6 +23,8 @@ namespace Blueprint.Api.ViewModels
         public bool canTeamMemberInvite { get; set; }
         // the template variable this team's Player team ID is written to; null writes it under the team's own name
         public string CasterTeamVariable { get; set; }
+        // its domain on the range, the same field as an organization's
+        public string Domain { get; set; }
     }
 
     public class TeamCreate : TeamFields

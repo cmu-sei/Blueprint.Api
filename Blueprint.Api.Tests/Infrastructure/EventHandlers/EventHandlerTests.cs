@@ -470,9 +470,12 @@ public class EventHandlerTests(DatabaseFixture fixture) : DatabaseTestBase(fixtu
         Assert.Equal(created, HandledEntities(typeof(EntityDeleted<>)));
     }
 
-    /// <summary>Thirty three of the fifty seven entities raise events no handler receives.</summary>
+    /// <summary>
+    /// Thirty eight of the sixty two entities raise events no handler receives. The range's five (networks, hosts,
+    /// their interfaces and links) are among them: the Networks tab reads them when it opens.
+    /// </summary>
     [Fact]
-    public void ThirtyThreeOfTheFiftySevenEntities_RaiseEventsNoHandlerReceives()
+    public void ThirtyEightOfTheSixtyTwoEntities_RaiseEventsNoHandlerReceives()
     {
         var tracked = typeof(BlueprintContext).GetProperties()
             .Where(x => x.PropertyType.IsGenericType
@@ -484,7 +487,7 @@ public class EventHandlerTests(DatabaseFixture fixture) : DatabaseTestBase(fixtu
             .OrderBy(x => x, StringComparer.Ordinal)
             .ToList();
 
-        Assert.Equal(57, tracked.Count);
+        Assert.Equal(62, tracked.Count);
         Assert.Equal(
             new[]
             {
@@ -494,6 +497,9 @@ public class EventHandlerTests(DatabaseFixture fixture) : DatabaseTestBase(fixtu
                 "CompetencyFrameworkEntity",
                 "CompetencyRelationshipEntity",
                 "DataOptionEntity",
+                "HostEntity",
+                "HostInterfaceEntity",
+                "HostLinkEntity",
                 "InvitationEntity",
                 "MselCasterExportDirectoryEntity",
                 "MselCasterExportEntity",
@@ -508,6 +514,8 @@ public class EventHandlerTests(DatabaseFixture fixture) : DatabaseTestBase(fixtu
                 "MselTeamEntity",
                 "MselTechniqueEntity",
                 "MselUnitEntity",
+                "NetworkEntity",
+                "NetworkLinkEntity",
                 "PermissionEntity",
                 "ProficiencyLevelEntity",
                 "ProficiencyScaleEntity",

@@ -221,6 +221,8 @@ public class Startup
         services.AddScoped<IProficiencyScaleService, ProficiencyScaleService>();
         services.AddScoped<IProficiencyLevelService, ProficiencyLevelService>();
         services.AddScoped<ITechniqueFrameworkService, TechniqueFrameworkService>();
+        services.AddScoped<INetworkService, NetworkService>();
+        services.AddScoped<IHostService, HostService>();
         services.AddScoped<ITechniqueReleaseService, TechniqueReleaseService>();
         services.AddScoped<ITechniqueCountermeasureService, TechniqueCountermeasureService>();
         services.AddScoped<ICardService, CardService>();

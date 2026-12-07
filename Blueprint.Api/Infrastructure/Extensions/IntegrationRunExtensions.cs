@@ -71,17 +71,14 @@ namespace Blueprint.Api.Infrastructure.Extensions
         /// progress writes. An id the MSEL does not hold is left as the run has it. Not cancelled, for the
         /// same reason the MSEL's own Caster ids are not: an id Blueprint never recorded is an orphan.
         /// </summary>
-        public static STT.Task<int> RecordIdsAsync(BlueprintContext context, MselEntity msel) =>
-            RecordIdsAsync(context, msel.Id, msel.PlayerViewId, msel.CiteEvaluationId, msel.CiteScoringModelId,
-                msel.GalleryCollectionId, msel.GalleryExhibitId, msel.SteamfitterScenarioId,
-                msel.CasterWorkspaceId, msel.CasterRunId);
-
-        private static STT.Task<int> RecordIdsAsync(BlueprintContext context, Guid mselId,
-            Guid? playerViewId, Guid? citeEvaluationId, Guid? citeScoringModelId,
-            Guid? galleryCollectionId, Guid? galleryExhibitId, Guid? steamfitterScenarioId,
-            Guid? casterWorkspaceId, Guid? casterRunId) =>
-            context.MselRuns
-                .Where(r => r.MselId == mselId)
+        public static STT.Task<int> RecordIdsAsync(BlueprintContext context, MselEntity msel)
+        {
+            Guid? playerViewId = msel.PlayerViewId, citeEvaluationId = msel.CiteEvaluationId,
+                citeScoringModelId = msel.CiteScoringModelId, galleryCollectionId = msel.GalleryCollectionId,
+                galleryExhibitId = msel.GalleryExhibitId, steamfitterScenarioId = msel.SteamfitterScenarioId,
+                casterWorkspaceId = msel.CasterWorkspaceId, casterRunId = msel.CasterRunId;
+            return context.MselRuns
+                .Where(r => r.MselId == msel.Id)
                 .Where(IsOpen)
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(r => r.PlayerViewId, r => playerViewId ?? r.PlayerViewId)
@@ -93,6 +90,7 @@ namespace Blueprint.Api.Infrastructure.Extensions
                     .SetProperty(r => r.CasterWorkspaceId, r => casterWorkspaceId ?? r.CasterWorkspaceId)
                     .SetProperty(r => r.CasterRunId, r => casterRunId ?? r.CasterRunId),
                     CancellationToken.None);
+        }
 
         /// <summary>
         /// Marks the push complete on the MSEL's open run: Active, and started now unless it already had a

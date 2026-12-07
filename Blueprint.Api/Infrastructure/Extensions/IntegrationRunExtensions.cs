@@ -174,7 +174,8 @@ namespace Blueprint.Api.Infrastructure.Extensions
         /// already ended it. Its ids stay, and any id in <paramref name="pulled"/> (what GetIdsToPullAsync
         /// gave the pull) that only the MSEL held is written to it, since the MSEL's are cleared in the same
         /// save. False when another cleanup already closed that run: it cleared the MSEL too, and a push since
-        /// may have deployed it again, so the caller must leave the MSEL as it is. The caller saves.
+        /// may have deployed it again, so the caller must leave the MSEL as it is. Written at once; the caller
+        /// wraps it and its own save of the MSEL in one transaction, so a push cannot start between the two.
         /// </summary>
         public static STT.Task<bool> RemoveRunAsync(BlueprintContext context, MselRunEntity pulled, CancellationToken ct) =>
             CloseRunAsync(context, pulled, MselRunStatus.Removed, ct);
@@ -182,7 +183,7 @@ namespace Blueprint.Api.Infrastructure.Extensions
         /// <summary>
         /// Marks the MSEL's open run Cancelled once a cancel has deleted what its push made, and ended now
         /// unless it already had an end. Its ids stay, completed from <paramref name="pulled"/> as a removal's
-        /// are, and false as a removal's is. The caller saves.
+        /// are, and false as a removal's is. Written at once, inside the caller's transaction.
         /// </summary>
         public static STT.Task<bool> CancelRunAsync(BlueprintContext context, MselRunEntity pulled, CancellationToken ct) =>
             CloseRunAsync(context, pulled, MselRunStatus.Cancelled, ct);
@@ -192,21 +193,25 @@ namespace Blueprint.Api.Infrastructure.Extensions
             // a MSEL pushed before runs were recorded has none to close
             if (pulled.Id == Guid.Empty)
                 return true;
-            // the run whose ids were pulled, not whichever is open now: a push since may have started another
-            var run = await context.MselRuns.Where(r => r.Id == pulled.Id).Where(IsOpen).FirstOrDefaultAsync(ct);
-            if (run == null)
-                return false;
-            run.PlayerViewId ??= pulled.PlayerViewId;
-            run.CiteEvaluationId ??= pulled.CiteEvaluationId;
-            run.CiteScoringModelId ??= pulled.CiteScoringModelId;
-            run.GalleryCollectionId ??= pulled.GalleryCollectionId;
-            run.GalleryExhibitId ??= pulled.GalleryExhibitId;
-            run.SteamfitterScenarioId ??= pulled.SteamfitterScenarioId;
-            run.CasterWorkspaceId ??= pulled.CasterWorkspaceId;
-            run.CasterRunId ??= pulled.CasterRunId;
-            run.Status = status;
-            run.ActualEndTime ??= DateTime.UtcNow;
-            return true;
+            // The run whose ids were pulled, not whichever is open now: a push since may have started another.
+            // One conditional update, so of two cleanups that pulled the same run only one closes it.
+            var now = DateTime.UtcNow;
+            return await context.MselRuns
+                .Where(r => r.Id == pulled.Id)
+                .Where(IsOpen)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(r => r.Status, status)
+                    .SetProperty(r => r.ActualEndTime, r => r.ActualEndTime ?? now)
+                    .SetProperty(r => r.DateModified, now)
+                    .SetProperty(r => r.PlayerViewId, r => r.PlayerViewId ?? pulled.PlayerViewId)
+                    .SetProperty(r => r.CiteEvaluationId, r => r.CiteEvaluationId ?? pulled.CiteEvaluationId)
+                    .SetProperty(r => r.CiteScoringModelId, r => r.CiteScoringModelId ?? pulled.CiteScoringModelId)
+                    .SetProperty(r => r.GalleryCollectionId, r => r.GalleryCollectionId ?? pulled.GalleryCollectionId)
+                    .SetProperty(r => r.GalleryExhibitId, r => r.GalleryExhibitId ?? pulled.GalleryExhibitId)
+                    .SetProperty(r => r.SteamfitterScenarioId, r => r.SteamfitterScenarioId ?? pulled.SteamfitterScenarioId)
+                    .SetProperty(r => r.CasterWorkspaceId, r => r.CasterWorkspaceId ?? pulled.CasterWorkspaceId)
+                    .SetProperty(r => r.CasterRunId, r => r.CasterRunId ?? pulled.CasterRunId),
+                    ct) > 0;
         }
 
         /// <summary>

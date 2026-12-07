@@ -200,9 +200,11 @@ namespace Blueprint.Api.Services
                 using (var finalContext = finalScope.ServiceProvider.GetRequiredService<BlueprintContext>())
                 {
                     // the run keeps its ids: what the cancelled push sent to the LRS can still be found
+                    await using var transaction = await finalContext.Database.BeginTransactionAsync(freshCt);
                     if (!await IntegrationRunExtensions.CancelRunAsync(finalContext, ids, freshCt))
                     {
                         _logger.LogInformation($"Cancel cleanup: another cleanup already finished MSEL {mselId}; leaving it as it is.");
+                        await ClearStaleCleanupStatusAsync(finalContext, mselId, freshCt);
                         return;
                     }
                     var finalMsel = await finalContext.Msels.FindAsync(new object[] { mselId }, freshCt);
@@ -216,6 +218,7 @@ namespace Blueprint.Api.Services
                     finalMsel.IntegrationStatus = null;
                     finalMsel.Status = Data.Enumerations.MselItemStatus.Approved;
                     await finalContext.SaveChangesAsync(freshCt);
+                    await transaction.CommitAsync(freshCt);
                 }
 
                 _logger.LogInformation($"Cancel cleanup: complete for MSEL {mselId}.");
@@ -264,6 +267,25 @@ namespace Blueprint.Api.Services
                     }
                 }
             });
+        }
+
+        /// <summary>
+        /// A cleanup that lost to another leaves no progress text behind: its own "Pulling ..." or
+        /// "Cancelling ..." status, written after the winner cleared it, is cleared again unless a new pull
+        /// is under way.
+        /// </summary>
+        private async STT.Task ClearStaleCleanupStatusAsync(BlueprintContext blueprintContext, Guid mselId, CancellationToken ct)
+        {
+            var cleared = await blueprintContext.Msels
+                .Where(m => m.Id == mselId && m.Status != Data.Enumerations.MselItemStatus.Pulling &&
+                    (m.IntegrationStatus.StartsWith("Pulling") || m.IntegrationStatus.StartsWith("Cancelling")))
+                .ExecuteUpdateAsync(s => s.SetProperty(m => m.IntegrationStatus, (string)null), ct);
+            if (cleared == 0)
+                return;
+            await _mainHub.Clients.Group(mselId.ToString())
+                .SendAsync(MainHubMethods.IntegrationStatusUpdated, mselId, null, ct);
+            await _mainHub.Clients.Group(MainHub.ADMIN_DATA_GROUP)
+                .SendAsync(MainHubMethods.IntegrationStatusUpdated, mselId, null, ct);
         }
 
         // a run that cannot be marked Failed must not keep the push's own error from being recorded
@@ -645,9 +667,11 @@ namespace Blueprint.Api.Services
             using (var finalContext = finalScope.ServiceProvider.GetRequiredService<BlueprintContext>())
             {
                 // the run keeps its ids, so its xAPI statements can still be found
+                await using var transaction = await finalContext.Database.BeginTransactionAsync(ct);
                 if (!await IntegrationRunExtensions.RemoveRunAsync(finalContext, ids, ct))
                 {
                     _logger.LogInformation($"Pull: another cleanup already finished MSEL {mselId}; leaving it as it is.");
+                    await ClearStaleCleanupStatusAsync(finalContext, mselId, ct);
                     return;
                 }
                 var finalMsel = await finalContext.Msels.FindAsync(new object[] { mselId }, ct);
@@ -661,6 +685,7 @@ namespace Blueprint.Api.Services
                 finalMsel.IntegrationStatus = null;
                 finalMsel.Status = integrationInformation.FinalStatus;
                 await finalContext.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
             }
         }
 

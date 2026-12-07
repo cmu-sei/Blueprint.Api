@@ -181,13 +181,29 @@ public class IntegrationServiceCancelTests(DatabaseFixture fixture) : DatabaseTe
         {
             // false tells the cleanup to leave the MSEL alone too
             Assert.False(await IntegrationRunExtensions.CancelRunAsync(db, earlier, Ct));
-            await db.SaveChangesAsync(Ct);
         }
 
         var stored = await ReadBack(db => db.MselRuns.AsNoTracking().SingleAsync(x => x.Id == newer.Id, Ct));
         Assert.Equal(MselRunStatus.Deploying, stored.Status);
         Assert.Null(stored.GalleryCollectionId);
         Assert.Null(stored.ActualEndTime);
+    }
+
+    /// <summary>Of two cleanups that pulled the same run, only the first closes it.</summary>
+    [Fact]
+    public async Task CancelRun_Twice_ClosesTheRunOnce()
+    {
+        var msel = TestData.Msel(status: MselItemStatus.Pushing);
+        var run = TestData.MselRun(msel.Id, MselRunStatus.Deploying);
+        await Seed(msel, run);
+
+        await using var db = NewContext();
+        Assert.True(await IntegrationRunExtensions.CancelRunAsync(db, run, Ct));
+        Assert.False(await IntegrationRunExtensions.RemoveRunAsync(db, run, Ct));
+
+        var stored = await ReadBack(x => x.MselRuns.AsNoTracking().SingleAsync(r => r.Id == run.Id, Ct));
+        Assert.Equal(MselRunStatus.Cancelled, stored.Status);
+        Assert.NotNull(stored.ActualEndTime);
     }
 
     /// <summary>Cancelling a push that failed closes its Failed run as Cancelled, keeping its ids.</summary>

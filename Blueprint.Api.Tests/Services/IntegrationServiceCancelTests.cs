@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Blueprint.Api.Data;
 using Blueprint.Api.Data.Enumerations;
+using Blueprint.Api.Infrastructure.Extensions;
 using Blueprint.Api.Data.Models;
 using Blueprint.Api.Hubs;
 using Blueprint.Api.Infrastructure.Options;
@@ -164,6 +165,28 @@ public class IntegrationServiceCancelTests(DatabaseFixture fixture) : DatabaseTe
         var stored = await ReadBack(db => db.MselRuns.AsNoTracking().SingleAsync(x => x.Id == run.Id, Ct));
         Assert.Equal(MselRunStatus.Cancelled, stored.Status);
         Assert.Equal(GalleryCollectionId, stored.GalleryCollectionId);
+    }
+
+    /// <summary>Closing a run closes the one whose ids were pulled: a run a later push started is left alone.</summary>
+    [Fact]
+    public async Task CancelRun_ForARunAlreadyClosed_LeavesANewerRunOpen()
+    {
+        var msel = TestData.Msel(status: MselItemStatus.Pushing);
+        var earlier = TestData.MselRun(msel.Id, MselRunStatus.Cancelled);
+        var newer = TestData.MselRun(msel.Id, MselRunStatus.Deploying);
+        newer.GalleryCollectionId = null;
+        await Seed(msel, earlier, newer);
+
+        await using (var db = NewContext())
+        {
+            await IntegrationRunExtensions.CancelRunAsync(db, earlier, Ct);
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var stored = await ReadBack(db => db.MselRuns.AsNoTracking().SingleAsync(x => x.Id == newer.Id, Ct));
+        Assert.Equal(MselRunStatus.Deploying, stored.Status);
+        Assert.Null(stored.GalleryCollectionId);
+        Assert.Null(stored.ActualEndTime);
     }
 
     /// <summary>Cancelling a push that failed closes its Failed run as Cancelled, keeping its ids.</summary>

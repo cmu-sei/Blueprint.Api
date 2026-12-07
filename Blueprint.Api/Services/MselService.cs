@@ -3028,20 +3028,25 @@ namespace Blueprint.Api.Services
                 throw new ConflictException(openRun.Status == MselRunStatus.Deploying
                     ? $"MSEL {mselId} is already being pushed."
                     : $"MSEL {mselId} is already deployed.");
-            if (openRun == null)
-                await IntegrationRunExtensions.StartRunAsync(_context, msel, _user.GetId(), ct);
-            try
+            // The run and the MSEL's Pushing status commit together, and only for the request that wins the
+            // run: a failed run is claimed in one conditional update, and a new one is always inserted, so
+            // the open-run index refuses it if another request started one since the read above.
+            await using (var transaction = await _context.Database.BeginTransactionAsync(ct))
             {
-                await _context.SaveChangesAsync(ct);
+                if (openRun != null && await IntegrationRunExtensions.RetryRunAsync(_context, mselId, ct) == 0)
+                    throw new ConflictException($"MSEL {mselId} is already being pushed.");
+                if (openRun == null)
+                    IntegrationRunExtensions.AddRun(_context, msel, _user.GetId());
+                try
+                {
+                    await _context.SaveChangesAsync(ct);
+                }
+                catch (DbUpdateException ex) when (ex.GetBaseException().Message.Contains(MselRunConfiguration.OpenRunIndex))
+                {
+                    throw new ConflictException($"MSEL {mselId} is already being pushed.");
+                }
+                await transaction.CommitAsync(ct);
             }
-            catch (DbUpdateException ex) when (ex.GetBaseException().Message.Contains(MselRunConfiguration.OpenRunIndex))
-            {
-                // another push request started this MSEL's run between our read and our save
-                throw new ConflictException($"MSEL {mselId} is already being pushed.");
-            }
-            // claim the failed run in one conditional update, so two requests cannot both push it again
-            if (openRun != null && await IntegrationRunExtensions.RetryRunAsync(_context, mselId, ct) == 0)
-                throw new ConflictException($"MSEL {mselId} is already being pushed.");
             _integrationQueue.Add(new IntegrationInformation { MselId = mselId, PlayerViewId = null, IsPush = true, FinalStatus = MselItemStatus.Deployed, UserId = _user.GetId() });
 
             // Track xAPI - Exercise Started
@@ -3484,7 +3489,7 @@ namespace Blueprint.Api.Services
             // increment the invitation use count
             invitation.UserCount++;
             // the launch is a push request, so its run exists before the queue takes it
-            await IntegrationRunExtensions.StartRunAsync(_context, mselEntity, _user.GetId(), ct);
+            IntegrationRunExtensions.AddRun(_context, mselEntity, _user.GetId());
             await _context.SaveChangesAsync(ct);
             // add the launch data to the launch queue
             _integrationQueue.Add(new IntegrationInformation { MselId = mselEntity.Id, PlayerViewId = playerViewId, IsPush = true, UserId = _user.GetId() });

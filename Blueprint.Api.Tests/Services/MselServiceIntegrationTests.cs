@@ -639,8 +639,8 @@ public class MselServiceIntegrationTests(DatabaseFixture fixture, BlueprintAppFa
     }
 
     /// <summary>
-    /// Two push requests at once leave one open run: the second either finds the first's run or, when both
-    /// read before either saved, is refused by the open-run index with a 409 rather than a 500.
+    /// Two push requests at once leave one open run and one queued push: the second either reads the
+    /// first's run or, when both read before either saved, is refused by the open-run index, a 409 either way.
     /// </summary>
     [Fact]
     public async Task Push_TwiceAtOnce_LeavesOneOpenRunAndNoServerError()
@@ -655,8 +655,8 @@ public class MselServiceIntegrationTests(DatabaseFixture fixture, BlueprintAppFa
                 Client(actor).PostAsync($"/api/msels/{msel.Id}/integrations", null, Ct),
                 Client(actor).PostAsync($"/api/msels/{msel.Id}/integrations", null, Ct));
 
-            Assert.All(responses, r => Assert.Contains(r.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Conflict }));
-            Assert.Contains(responses, r => r.StatusCode == HttpStatusCode.OK);
+            Assert.Single(responses, r => r.StatusCode == HttpStatusCode.OK);
+            Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Conflict);
             var open = await ReadBack(rb => rb.MselRuns.AsNoTracking()
                 .Where(x => x.MselId == msel.Id && x.Status != MselRunStatus.Removed && x.Status != MselRunStatus.Cancelled)
                 .ToListAsync(Ct));
@@ -710,6 +710,29 @@ public class MselServiceIntegrationTests(DatabaseFixture fixture, BlueprintAppFa
         Assert.Equal(failed.Id, run.Id);
         Assert.Equal(MselRunStatus.Deploying, run.Status);
         Assert.NotNull(run.DateModified);
+    }
+
+    /// <summary>Two requests to push a failed push again at once: one claims the run and is queued, the
+    /// other is a 409 and queues nothing.</summary>
+    [Fact]
+    public async Task Push_OfAFailedPushTwiceAtOnce_QueuesOnePush()
+    {
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            var msel = TestData.Msel(status: MselItemStatus.Pushing);
+            var failed = TestData.MselRun(msel.Id, MselRunStatus.Failed);
+            await Seed(msel, failed);
+            var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
+
+            var responses = await Task.WhenAll(
+                Client(actor).PostAsync($"/api/msels/{msel.Id}/integrations", null, Ct),
+                Client(actor).PostAsync($"/api/msels/{msel.Id}/integrations", null, Ct));
+
+            Assert.Single(responses, r => r.StatusCode == HttpStatusCode.OK);
+            Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Conflict);
+            Assert.Equal(msel.Id, Enqueued(msel.Id).MselId);
+            AssertNothingEnqueued();
+        }
     }
 
     /// <summary>A push refused before it is queued records no run.</summary>

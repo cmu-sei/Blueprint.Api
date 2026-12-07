@@ -61,25 +61,33 @@ namespace Blueprint.Api.Infrastructure.Extensions
                 .FirstOrDefaultAsync(ct);
 
         /// <summary>
-        /// The run a push is starting: the MSEL's open run if it has one (the request made it, or a push that
-        /// failed is redone with its ids, so it is the same deployment), otherwise a new one added to the
-        /// context. Either way it is Deploying and holds the ids the MSEL holds now. The push request calls it
-        /// in the save that marks the MSEL Pushing, so the run exists before the queue takes the push; the
-        /// push calls it again once it has made the ids. The caller saves.
+        /// The run a push request starts: a new Deploying run with the ids the MSEL holds now, added to the
+        /// context without looking for an open one, so the open-run index refuses it when the MSEL has one.
+        /// The request saves it with the MSEL's Pushing status, so the run exists before the queue takes the
+        /// push.
+        /// </summary>
+        public static MselRunEntity AddRun(BlueprintContext context, MselEntity msel, Guid createdBy)
+        {
+            var run = new MselRunEntity
+            {
+                Id = Guid.NewGuid(),
+                MselId = msel.Id,
+                CreatedBy = createdBy,
+                Status = MselRunStatus.Deploying
+            };
+            CopyIds(msel, run);
+            context.MselRuns.Add(run);
+            return run;
+        }
+
+        /// <summary>
+        /// The run a push is working on: the MSEL's open run (the request made it, or a push that failed is
+        /// redone with its ids, so it is the same deployment), or a new one for a push queued before runs were
+        /// recorded. Either way it is Deploying and holds the ids the MSEL holds now. The caller saves.
         /// </summary>
         public static async STT.Task<MselRunEntity> StartRunAsync(BlueprintContext context, MselEntity msel, Guid createdBy, CancellationToken ct)
         {
-            var run = await FindOpenRunAsync(context, msel.Id, ct);
-            if (run == null)
-            {
-                run = new MselRunEntity
-                {
-                    Id = Guid.NewGuid(),
-                    MselId = msel.Id,
-                    CreatedBy = createdBy
-                };
-                context.MselRuns.Add(run);
-            }
+            var run = await FindOpenRunAsync(context, msel.Id, ct) ?? AddRun(context, msel, createdBy);
             run.Status = MselRunStatus.Deploying;
             CopyIds(msel, run);
             return run;
@@ -180,7 +188,8 @@ namespace Blueprint.Api.Infrastructure.Extensions
 
         private static async STT.Task CloseRunAsync(BlueprintContext context, MselRunEntity pulled, MselRunStatus status, CancellationToken ct)
         {
-            var run = await FindOpenRunAsync(context, pulled.MselId, ct);
+            // the run whose ids were pulled, not whichever is open now: a push since may have started another
+            var run = await context.MselRuns.Where(r => r.Id == pulled.Id).Where(IsOpen).FirstOrDefaultAsync(ct);
             if (run == null)
                 return;
             run.PlayerViewId ??= pulled.PlayerViewId;

@@ -56,7 +56,7 @@ namespace Blueprint.Api.Services
                 .ProjectToMselRun()
                 .SingleOrDefaultAsync(ct);
             if (run == null)
-                throw new EntityNotFoundException<MselRun>($"Run {id} was not found.");
+                throw new EntityNotFoundException<MselRunEntity>($"Run {id} was not found.");
             await AuthorizeAsync(run.MselId, hasSystemPermission);
 
             return run;

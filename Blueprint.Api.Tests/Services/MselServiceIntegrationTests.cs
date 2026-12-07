@@ -672,6 +672,46 @@ public class MselServiceIntegrationTests(DatabaseFixture fixture, BlueprintAppFa
         }
     }
 
+    /// <summary>A second request while the first push is under way, or once it is live, is refused: it would
+    /// queue a second worker on the same run.</summary>
+    [Theory]
+    [InlineData(MselRunStatus.Deploying, "is already being pushed.")]
+    [InlineData(MselRunStatus.Active, "is already deployed.")]
+    [InlineData(MselRunStatus.Ended, "is already deployed.")]
+    public async Task Push_OfAMselWhoseRunIsUnderWayOrLive_Is409AndEnqueuesNothing(MselRunStatus status, string reason)
+    {
+        var msel = TestData.Msel(status: MselItemStatus.Approved);
+        var run = TestData.MselRun(msel.Id, status);
+        await Seed(msel, run);
+        var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
+
+        var response = await Client(actor).PostAsync($"/api/msels/{msel.Id}/integrations", null, Ct);
+
+        Assert.EndsWith(reason, (await AssertJsonError<ApiError>(HttpStatusCode.Conflict, response)).Title);
+        AssertNothingEnqueued();
+        Assert.Equal(status,
+            (await ReadBack(rb => rb.MselRuns.AsNoTracking().SingleAsync(x => x.Id == run.Id, Ct))).Status);
+    }
+
+    /// <summary>A failed push is pushed again on its own run, which goes back to Deploying.</summary>
+    [Fact]
+    public async Task Push_OfAMselWhosePushFailed_ReusesItsRunAndEnqueuesIt()
+    {
+        var msel = TestData.Msel(status: MselItemStatus.Pushing);
+        var failed = TestData.MselRun(msel.Id, MselRunStatus.Failed);
+        await Seed(msel, failed);
+        var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
+
+        var response = await Client(actor).PostAsync($"/api/msels/{msel.Id}/integrations", null, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(msel.Id, Enqueued(msel.Id).MselId);
+        var run = Assert.Single(await ReadBack(rb => rb.MselRuns.AsNoTracking().Where(x => x.MselId == msel.Id).ToListAsync(Ct)));
+        Assert.Equal(failed.Id, run.Id);
+        Assert.Equal(MselRunStatus.Deploying, run.Status);
+        Assert.NotNull(run.DateModified);
+    }
+
     /// <summary>A push refused before it is queued records no run.</summary>
     [Fact]
     public async Task Push_ForAnAlreadyDeployedMsel_RecordsNoRun()

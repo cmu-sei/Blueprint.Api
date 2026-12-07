@@ -33,12 +33,31 @@ namespace Blueprint.Api.Infrastructure.Extensions
                 .OrderByDescending(r => r.DateCreated)
                 .FirstOrDefaultAsync(ct);
 
-        /// <summary>The MSEL's latest run of any status, untracked, or null.</summary>
+        // a run's ids, status and times, read without its stored snapshot, statement record and CITE submissions
+        private static readonly Expression<Func<MselRunEntity, MselRunEntity>> WithoutDocuments = r => new MselRunEntity
+        {
+            Id = r.Id,
+            MselId = r.MselId,
+            Status = r.Status,
+            PlayerViewId = r.PlayerViewId,
+            CiteEvaluationId = r.CiteEvaluationId,
+            CiteScoringModelId = r.CiteScoringModelId,
+            GalleryCollectionId = r.GalleryCollectionId,
+            GalleryExhibitId = r.GalleryExhibitId,
+            SteamfitterScenarioId = r.SteamfitterScenarioId,
+            CasterWorkspaceId = r.CasterWorkspaceId,
+            CasterRunId = r.CasterRunId,
+            ActualStartTime = r.ActualStartTime,
+            ActualEndTime = r.ActualEndTime
+        };
+
+        /// <summary>The MSEL's latest run of any status, or null. A copy without its stored documents, untracked.</summary>
         public static STT.Task<MselRunEntity> FindLatestRunAsync(BlueprintContext context, Guid mselId, CancellationToken ct) =>
             context.MselRuns
                 .AsNoTracking()
                 .Where(r => r.MselId == mselId)
                 .OrderByDescending(r => r.DateCreated)
+                .Select(WithoutDocuments)
                 .FirstOrDefaultAsync(ct);
 
         /// <summary>
@@ -81,6 +100,7 @@ namespace Blueprint.Api.Infrastructure.Extensions
                 .Where(r => r.MselId == msel.Id)
                 .Where(IsOpen)
                 .ExecuteUpdateAsync(s => s
+                    .SetProperty(r => r.DateModified, DateTime.UtcNow)
                     .SetProperty(r => r.PlayerViewId, r => playerViewId ?? r.PlayerViewId)
                     .SetProperty(r => r.CiteEvaluationId, r => citeEvaluationId ?? r.CiteEvaluationId)
                     .SetProperty(r => r.CiteScoringModelId, r => citeScoringModelId ?? r.CiteScoringModelId)
@@ -115,6 +135,7 @@ namespace Blueprint.Api.Infrastructure.Extensions
                 .Where(r => r.MselId == msel.Id)
                 .Where(IsOpen)
                 .OrderByDescending(r => r.DateCreated)
+                .Select(WithoutDocuments)
                 .FirstOrDefaultAsync(ct);
             return WithMselIds(run, msel);
         }
@@ -142,23 +163,34 @@ namespace Blueprint.Api.Infrastructure.Extensions
 
         /// <summary>
         /// Marks the MSEL's open run Removed once its integrations are deleted, and ended now unless End Event
-        /// already ended it. Its ids stay. The caller saves.
+        /// already ended it. Its ids stay, and any id in <paramref name="pulled"/> (what GetIdsToPullAsync
+        /// gave the pull) that only the MSEL held is written to it, since the MSEL's are cleared in the same
+        /// save. The caller saves.
         /// </summary>
-        public static STT.Task RemoveRunAsync(BlueprintContext context, Guid mselId, CancellationToken ct) =>
-            CloseRunAsync(context, mselId, MselRunStatus.Removed, ct);
+        public static STT.Task RemoveRunAsync(BlueprintContext context, MselRunEntity pulled, CancellationToken ct) =>
+            CloseRunAsync(context, pulled, MselRunStatus.Removed, ct);
 
         /// <summary>
         /// Marks the MSEL's open run Cancelled once a cancel has deleted what its push made, and ended now
-        /// unless it already had an end. Its ids stay. The caller saves.
+        /// unless it already had an end. Its ids stay, completed from <paramref name="pulled"/> as a removal's
+        /// are. The caller saves.
         /// </summary>
-        public static STT.Task CancelRunAsync(BlueprintContext context, Guid mselId, CancellationToken ct) =>
-            CloseRunAsync(context, mselId, MselRunStatus.Cancelled, ct);
+        public static STT.Task CancelRunAsync(BlueprintContext context, MselRunEntity pulled, CancellationToken ct) =>
+            CloseRunAsync(context, pulled, MselRunStatus.Cancelled, ct);
 
-        private static async STT.Task CloseRunAsync(BlueprintContext context, Guid mselId, MselRunStatus status, CancellationToken ct)
+        private static async STT.Task CloseRunAsync(BlueprintContext context, MselRunEntity pulled, MselRunStatus status, CancellationToken ct)
         {
-            var run = await FindOpenRunAsync(context, mselId, ct);
+            var run = await FindOpenRunAsync(context, pulled.MselId, ct);
             if (run == null)
                 return;
+            run.PlayerViewId ??= pulled.PlayerViewId;
+            run.CiteEvaluationId ??= pulled.CiteEvaluationId;
+            run.CiteScoringModelId ??= pulled.CiteScoringModelId;
+            run.GalleryCollectionId ??= pulled.GalleryCollectionId;
+            run.GalleryExhibitId ??= pulled.GalleryExhibitId;
+            run.SteamfitterScenarioId ??= pulled.SteamfitterScenarioId;
+            run.CasterWorkspaceId ??= pulled.CasterWorkspaceId;
+            run.CasterRunId ??= pulled.CasterRunId;
             run.Status = status;
             run.ActualEndTime ??= DateTime.UtcNow;
         }
@@ -172,8 +204,8 @@ namespace Blueprint.Api.Infrastructure.Extensions
             MoveRunStatusAsync(context, mselId, MselRunStatus.Deploying, MselRunStatus.Failed);
 
         /// <summary>
-        /// Marks the MSEL's Failed run Deploying again when a Caster retry is requested. The caller has
-        /// already claimed the retry.
+        /// Marks the MSEL's Failed run Deploying again when a Caster retry or another push of it is requested,
+        /// and returns how many rows it changed: none means another request took the run first.
         /// </summary>
         public static STT.Task<int> RetryRunAsync(BlueprintContext context, Guid mselId, CancellationToken ct) =>
             MoveRunStatusAsync(context, mselId, MselRunStatus.Failed, MselRunStatus.Deploying, ct);
@@ -182,7 +214,9 @@ namespace Blueprint.Api.Infrastructure.Extensions
             MselRunStatus from, MselRunStatus to, CancellationToken ct = default) =>
             context.MselRuns
                 .Where(r => r.MselId == mselId && r.Status == from)
-                .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, to), ct);
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(r => r.Status, to)
+                    .SetProperty(r => r.DateModified, DateTime.UtcNow), ct);
 
         private static void CopyIds(MselEntity msel, MselRunEntity run)
         {

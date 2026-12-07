@@ -145,6 +145,27 @@ public class IntegrationServiceCancelTests(DatabaseFixture fixture) : DatabaseTe
         Assert.Equal(SteamfitterScenarioId, stored.SteamfitterScenarioId);
     }
 
+    /// <summary>An id only the MSEL held (its write to the run was lost) is put on the run as it closes, since
+    /// the MSEL's own is cleared.</summary>
+    [Fact]
+    public async Task CancelPush_WritesAnIdOnlyTheMselHeldToTheRun()
+    {
+        var msel = await SeedDeployedMsel(withCite: false);
+        var run = TestData.MselRun(msel.Id, MselRunStatus.Deploying);
+        run.PlayerViewId = PlayerViewId;
+        run.GalleryCollectionId = null;
+        await Seed(run);
+        var handler = Idp().AllFourPullsSucceed();
+
+        Service(handler).CancelPush(msel.Id);
+
+        await WaitForApproval(msel.Id);
+
+        var stored = await ReadBack(db => db.MselRuns.AsNoTracking().SingleAsync(x => x.Id == run.Id, Ct));
+        Assert.Equal(MselRunStatus.Cancelled, stored.Status);
+        Assert.Equal(GalleryCollectionId, stored.GalleryCollectionId);
+    }
+
     /// <summary>Cancelling a push that failed closes its Failed run as Cancelled, keeping its ids.</summary>
     [Fact]
     public async Task CancelPush_OfAFailedPush_MarksItsRunCancelled()

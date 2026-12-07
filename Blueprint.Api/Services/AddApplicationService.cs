@@ -99,9 +99,19 @@ namespace Blueprint.Api.Services
                     // Get Player API client
                     currentProcessStep = "Player - get API client";
                     var playerApiClient = IntegrationPlayerExtensions.GetPlayerApiClient(_httpClientFactory, _clientOptions.CurrentValue.PlayerApiUrl, tokenResponse);
-                    var playerApplication = await playerApiClient.CreateApplicationAsync(addApplicationInformation.Application.ViewId, addApplicationInformation.Application, ct);
+                    var playerApplication = await playerApiClient.CreateApplicationAsync(
+                        addApplicationInformation.Application.ViewId,
+                        new CreateApplicationCommand()
+                        {
+                            Name = addApplicationInformation.Application.Name,
+                            Url = addApplicationInformation.Application.Url,
+                            Icon = addApplicationInformation.Application.Icon,
+                            Embeddable = addApplicationInformation.Application.Embeddable,
+                            LoadInBackground = addApplicationInformation.Application.LoadInBackground
+                        },
+                        ct);
                     // create the Player Team Application
-                    var applicationInstanceForm = new ApplicationInstanceForm() {
+                    var applicationInstanceForm = new CreateApplicationInstanceCommand() {
                         TeamId = addApplicationInformation.TeamId,
                         ApplicationId = playerApplication.Id,
                         DisplayOrder = addApplicationInformation.DisplayOrder

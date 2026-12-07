@@ -335,11 +335,9 @@ namespace Blueprint.Api.Services
                                 GalleryApiClient galleryApiClient = null;
                                 CiteApiClient citeApiClient = null;
                                 SteamfitterApiClient steamfitterApiClient = null;
-                                HttpClient playerHttpClient = null;
                                 if (msel.UsePlayer)
                                 {
-                                    playerHttpClient = ApiClientsExtensions.GetHttpClient(_httpClientFactory, _clientOptions.CurrentValue.PlayerApiUrl, tokenResponse);
-                                    playerApiClient = new PlayerApiClient(playerHttpClient);
+                                    playerApiClient = IntegrationPlayerExtensions.GetPlayerApiClient(_httpClientFactory, _clientOptions.CurrentValue.PlayerApiUrl, tokenResponse);
                                 }
                                 if (msel.UseGallery)
                                     galleryApiClient = IntegrationGalleryExtensions.GetGalleryApiClient(_httpClientFactory, _clientOptions.CurrentValue.GalleryApiUrl, tokenResponse);
@@ -373,7 +371,7 @@ namespace Blueprint.Api.Services
                                 {
                                     ct.ThrowIfCancellationRequested();
                                     currentProcessStep = "Player - begin processing part 1";
-                                    await PlayerProcessPart1(msel, integrationInformation.PlayerViewId, playerApiClient, playerHttpClient, blueprintContext, playerUserIds, ct);
+                                    await PlayerProcessPart1(msel, integrationInformation.PlayerViewId, playerApiClient, blueprintContext, playerUserIds, ct);
                                 }
 
                                 // Gallery processing part 1
@@ -763,7 +761,7 @@ namespace Blueprint.Api.Services
             return true;
         }
 
-        private async STT.Task PlayerProcessPart1(MselEntity msel, Guid? playerViewId, PlayerApiClient playerApiClient, HttpClient playerHttpClient, BlueprintContext blueprintContext, HashSet<Guid> playerUserIds, CancellationToken ct)
+        private async STT.Task PlayerProcessPart1(MselEntity msel, Guid? playerViewId, PlayerApiClient playerApiClient, BlueprintContext blueprintContext, HashSet<Guid> playerUserIds, CancellationToken ct)
         {
             var currentProcessStep = "Player get view admin role";
             try
@@ -771,15 +769,20 @@ namespace Blueprint.Api.Services
                 // a MSEL Admin team takes the place of Player's own; find its role before there is a view to clean up
                 Guid? viewAdminRoleId = null;
                 if (msel.Teams.Any(t => IntegrationPlayerExtensions.IsAdminTeam(t.Name)))
-                    viewAdminRoleId = await IntegrationPlayerExtensions.GetViewAdminRoleIdAsync(playerHttpClient, ct);
+                    viewAdminRoleId = await IntegrationPlayerExtensions.GetViewAdminRoleIdAsync(playerApiClient, ct);
                 // create the Player View
                 currentProcessStep = "Player create view";
                 await SendIntegrationStatusAsync(blueprintContext, msel.Id, "Pushing View to Player", ct);
-                await IntegrationPlayerExtensions.CreateViewAsync(msel, playerViewId, playerApiClient, blueprintContext, ct);
+                // a MSEL that uses Caster has its Terraform provider's account on the view's admin team
+                IReadOnlyCollection<Guid> adminUserIds = msel.UseCaster ? [.. _clientOptions.CurrentValue.CasterServiceUserIds.Distinct()] : [];
+                currentProcessStep = "Player create service users";
+                await IntegrationPlayerExtensions.EnsureUsersAsync(adminUserIds, playerApiClient, playerUserIds, ct);
+                currentProcessStep = "Player create view";
+                await IntegrationPlayerExtensions.CreateViewAsync(msel, playerViewId, playerApiClient, blueprintContext, ct, adminUserIds);
                 // create the Player Teams
                 currentProcessStep = "Player create teams";
                 await SendIntegrationStatusAsync(blueprintContext, msel.Id, "Pushing Teams to Player", ct);
-                await IntegrationPlayerExtensions.CreateTeamsAsync(msel, playerApiClient, blueprintContext, playerUserIds, viewAdminRoleId, ct);
+                await IntegrationPlayerExtensions.CreateTeamsAsync(msel, playerApiClient, blueprintContext, playerUserIds, viewAdminRoleId, ct, adminUserIds);
             }
             catch (System.Exception ex)
             {

@@ -157,6 +157,129 @@ public class IntegrationPlayerExtensionsTests(DatabaseFixture fixture) : Databas
         Assert.False(Body(Assert.Single(handler.Sent).Body)["createAdminTeam"].GetBoolean());
     }
 
+    /// <summary>Player puts the admin users on the admin team it creates, so Blueprint only names them.</summary>
+    [Fact]
+    public async Task CreateView_HandsTheAdminUsersToPlayerWhenPlayerMakesTheAdminTeam()
+    {
+        var msel = TestData.Msel();
+        msel.PlayerViewId = ViewId;
+        var service = Guid.NewGuid();
+
+        var handler = Handler().AnswersJson("api/views", ViewJson, HttpStatusCode.Created);
+
+        await IntegrationPlayerExtensions.CreateViewAsync(msel, null, Client(handler), null, Ct, [service]);
+
+        var ids = Body(Assert.Single(handler.Sent).Body)["adminUserIds"].EnumerateArray().Select(x => x.GetGuid());
+        Assert.Equal([service], ids);
+    }
+
+    /// <remarks>A MSEL Admin team is made later, so Player is not asked to make one for them.</remarks>
+    [Fact]
+    public async Task CreateView_LeavesTheAdminUsersToTheMselAdminTeam()
+    {
+        var msel = TestData.Msel();
+        msel.PlayerViewId = ViewId;
+        var team = TestData.Team(msel.Id);
+        team.Name = "Admin";
+        msel.Teams.Add(team);
+
+        var handler = Handler().AnswersJson("api/views", ViewJson, HttpStatusCode.Created);
+
+        await IntegrationPlayerExtensions.CreateViewAsync(msel, null, Client(handler), null, Ct, [Guid.NewGuid()]);
+
+        var form = Body(Assert.Single(handler.Sent).Body);
+        Assert.False(form.ContainsKey("adminUserIds") && form["adminUserIds"].ValueKind != JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task CreateTeams_AddsTheAdminUsersToTheMselAdminTeamOnly()
+    {
+        var msel = await SeedMsel();
+        var admin = TestData.Team(msel.Id);
+        admin.Name = "Admin";
+        var blue = TestData.Team(msel.Id);
+        await Seed(admin, blue);
+        var service = Guid.NewGuid();
+
+        var handler = Handler()
+            .AnswersJson($"api/views/{ViewId}/teams", TeamJson, HttpStatusCode.Created)
+            .AnswersJson($"api/teams/{admin.Id}/users/{service}", UserJson);
+
+        await IntegrationPlayerExtensions.CreateTeamsAsync(
+            await Reload(msel.Id), Client(handler), null, [], null, Ct, [service]);
+
+        var joins = handler.Sent.Where(x => x.Path.Contains("/users/")).Select(x => x.Path).ToList();
+        Assert.Equal([$"api/teams/{admin.Id}/users/{service}"], joins);
+    }
+
+    [Fact]
+    public async Task CreateTeams_DoesNotAddAnAdminUserWhoIsAlreadyOnTheMselAdminTeam()
+    {
+        var msel = await SeedMsel();
+        var admin = TestData.Team(msel.Id);
+        admin.Name = "Admin";
+        await Seed(admin);
+        var actor = await Actor().WithName("Ada").OnTeam(admin).SeedAsync();
+
+        var handler = Handler()
+            .AnswersJson($"api/views/{ViewId}/teams", TeamJson, HttpStatusCode.Created)
+            .AnswersJson($"api/teams/{admin.Id}/users/{actor.Id}", UserJson);
+
+        await IntegrationPlayerExtensions.CreateTeamsAsync(
+            await Reload(msel.Id), Client(handler), null, [actor.Id], null, Ct, [actor.Id]);
+
+        Assert.Single(handler.Sent, x => x.Path == $"api/teams/{admin.Id}/users/{actor.Id}");
+    }
+
+    /// <remarks>Player answers a duplicate user create with a server error, so the user is looked up afterward.</remarks>
+    [Fact]
+    public async Task EnsureUsers_ToleratesAUserAnotherPushJustCreated()
+    {
+        var unknown = Guid.NewGuid();
+        var playerUserIds = new HashSet<Guid>();
+
+        var handler = Handler()
+            .Answers("api/users", HttpStatusCode.InternalServerError)
+            .AnswersJson($"api/users/{unknown}", UserJson);
+
+        await IntegrationPlayerExtensions.EnsureUsersAsync([unknown], Client(handler), playerUserIds, Ct);
+
+        Assert.Contains(unknown, playerUserIds);
+    }
+
+    [Fact]
+    public async Task EnsureUsers_FailsWhenTheUserCannotBeCreatedAndIsNotThere()
+    {
+        var unknown = Guid.NewGuid();
+        var playerUserIds = new HashSet<Guid>();
+
+        var handler = Handler()
+            .Answers("api/users", HttpStatusCode.InternalServerError)
+            .Answers($"api/users/{unknown}", HttpStatusCode.NotFound);
+
+        // the create error is reported, not the lookup's 404
+        var ex = await Assert.ThrowsAsync<ApiException>(() =>
+            IntegrationPlayerExtensions.EnsureUsersAsync([unknown], Client(handler), playerUserIds, Ct));
+        Assert.Equal((int)HttpStatusCode.InternalServerError, ex.StatusCode);
+        Assert.Empty(playerUserIds);
+    }
+
+    [Fact]
+    public async Task EnsureUsers_CreatesOnlyTheUsersPlayerDoesNotHave()
+    {
+        var known = Guid.NewGuid();
+        var unknown = Guid.NewGuid();
+        var playerUserIds = new HashSet<Guid> { known };
+
+        var handler = Handler().AnswersJson("api/users", UserJson, HttpStatusCode.Created);
+
+        await IntegrationPlayerExtensions.EnsureUsersAsync([known, unknown, unknown], Client(handler), playerUserIds, Ct);
+
+        var sent = Assert.Single(handler.Sent);
+        Assert.Equal(unknown.ToString(), Body(sent.Body)["id"].GetString());
+        Assert.Contains(unknown, playerUserIds);
+    }
+
     [Theory]
     [InlineData("Admin", true)]
     [InlineData("ADMIN ", true)]
@@ -176,7 +299,7 @@ public class IntegrationPlayerExtensionsTests(DatabaseFixture fixture) : Databas
             $$"""[{"id":"{{Guid.NewGuid()}}","name":"View Member"},{"id":"{{viewAdmin}}","name":"View Admin"}]""");
 
         var id = await IntegrationPlayerExtensions.GetViewAdminRoleIdAsync(
-            ApiClientsExtensions.GetHttpClient(handler.AsFactory(), "http://player.example/", null), Ct);
+            Client(handler), Ct);
 
         Assert.Equal(viewAdmin, id);
     }
@@ -187,7 +310,7 @@ public class IntegrationPlayerExtensionsTests(DatabaseFixture fixture) : Databas
         var handler = Handler().AnswersJson("api/team-roles", $$"""[{"id":"{{Guid.NewGuid()}}","name":"View Member"}]""");
 
         var ex = await Assert.ThrowsAsync<Exception>(() => IntegrationPlayerExtensions.GetViewAdminRoleIdAsync(
-            ApiClientsExtensions.GetHttpClient(handler.AsFactory(), "http://player.example/", null), Ct));
+            Client(handler), Ct));
 
         Assert.Contains("View Admin", ex.Message);
     }
@@ -414,7 +537,6 @@ public class IntegrationPlayerExtensionsTests(DatabaseFixture fixture) : Databas
         Assert.Equal("Console", body["name"].GetString());
         Assert.Equal("http://application.example/", body["url"].GetString());
         Assert.Equal("star.png", body["icon"].GetString());
-        Assert.Equal(ViewId.ToString(), body["viewId"].GetString());
     }
 
     /// <remarks>

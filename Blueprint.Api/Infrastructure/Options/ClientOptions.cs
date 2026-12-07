@@ -38,6 +38,10 @@ namespace Blueprint.Api.Infrastructure.Options
         public int CasterApplyMaxWaitMinutes { get; set; } = 120;
         public int CasterDestroyMaxWaitMinutes { get; set; } = 60;
 
+        // Player users, such as the account Caster's Terraform provider signs in as, put on the admin team of
+        // every Player view pushed for a MSEL that uses Caster, so a run can manage that view's VMs.
+        public List<Guid> CasterServiceUserIds { get; set; } = [];
+
         // How often to look for Steamfitter scenarios that are to start at their MSEL start time
         public int SteamfitterStartCheckSeconds { get; set; } = 30;
     }

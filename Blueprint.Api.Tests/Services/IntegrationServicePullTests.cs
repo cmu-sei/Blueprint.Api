@@ -38,6 +38,29 @@ public class IntegrationServicePullTests(DatabaseFixture fixture) : DatabaseTest
             harness.Handler.Paths.Where(x => !x.StartsWith("realms/")).ToList());
     }
 
+    /// <summary>
+    /// A pull that finds no open MSEL run (another cleanup closed it first) cancels no automation: every automation run
+    /// belongs to a MSEL run, and those of another, such as a push made since, are not this pull's.
+    /// </summary>
+    [Fact]
+    public async Task Pull_WithNoOpenMselRun_LeavesTheAutomationOfAnother()
+    {
+        var msel = await SeedDeployedMsel();
+        var scenarioEvent = TestData.ScenarioEvent(msel.Id);
+        var task = TestData.AutomationTask(msel.Id, scenarioEvent.Id);
+        var other = TestData.MselRun(msel.Id, MselRunStatus.Removed);
+        await Seed(scenarioEvent, task, other);
+        var waiting = Blueprint.Api.Automation.AutomationRuns.New(task, msel.Id, AutomationRunKind.Exercise, AutomationRunSource.Manual,
+            DateTime.UtcNow.AddMinutes(10), other.Id, msel.PlayerViewId, null);
+        await Seed(waiting);
+        var harness = Harness();
+
+        await harness.PullAsync(msel.Id);
+        await harness.WaitForFinalStatus(msel.Id, MselItemStatus.Approved, Ct);
+
+        Assert.Equal(AutomationStatus.Pending, (await ReadBack(db => db.AutomationRuns.SingleAsync(r => r.Id == waiting.Id, Ct))).Status);
+    }
+
     /// <remarks>
     /// The reverse of the order a push creates them in, which is what you want when the later ones name the
     /// earlier: a CITE evaluation names a Gallery exhibit.

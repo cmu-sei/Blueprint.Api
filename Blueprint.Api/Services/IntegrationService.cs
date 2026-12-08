@@ -198,8 +198,10 @@ namespace Blueprint.Api.Services
                         await ClearStaleCleanupStatusAsync(finalContext, mselId, freshCt);
                         return;
                     }
-                    await AutomationRunControl.CancelAllAsync(finalContext, finalScope.ServiceProvider.GetService<AutomationRunRegistry>(), mselId,
-                        "The MSEL's push was cancelled.", DateTime.UtcNow, freshCt, RunOf(ids));
+                    // only the cleaned-up MSEL run's automation, as at the start: with none, a newer push's runs are not this cleanup's
+                    if (RunOf(ids) is Guid cleanedRunId)
+                        await AutomationRunControl.CancelAllAsync(finalContext, finalScope.ServiceProvider.GetService<AutomationRunRegistry>(), mselId,
+                            "The MSEL's push was cancelled.", DateTime.UtcNow, freshCt, cleanedRunId);
                     var finalMsel = await finalContext.Msels.FindAsync(new object[] { mselId }, freshCt);
                     AutomationDeployment.End(finalMsel);
                     finalMsel.PlayerViewId = null;
@@ -540,6 +542,10 @@ namespace Blueprint.Api.Services
         /// <summary>Cancels the MSEL's automation runs that have not ended, over a context of its own.</summary>
         private async STT.Task CancelAutomationAsync(Guid mselId, Guid? mselRunId, string reason, CancellationToken ct)
         {
+            // every exercise run belongs to a MSEL run: a cleanup that found none has no automation of its own to stop,
+            // and the MSEL's automation runs, if any, are a newer push's
+            if (mselRunId == null)
+                return;
             using var automationScope = _scopeFactory.CreateScope();
             var context = automationScope.ServiceProvider.GetRequiredService<BlueprintContext>();
             await AutomationRunControl.CancelAllAsync(context, automationScope.ServiceProvider.GetService<AutomationRunRegistry>(), mselId,
@@ -548,7 +554,7 @@ namespace Blueprint.Api.Services
 
         /// <summary>
         /// The MSEL run a cleanup removes, whose automation runs it cancels; null when the MSEL has no open run, when the
-        /// MSEL's own ids are pulled and its automation, which no run holds, is cancelled whole.
+        /// MSEL's own ids are pulled and no automation run is cancelled.
         /// </summary>
         private static Guid? RunOf(MselRunEntity ids) => ids.Id == Guid.Empty ? null : ids.Id;
 
@@ -641,8 +647,10 @@ namespace Blueprint.Api.Services
                     await ClearStaleCleanupStatusAsync(finalContext, mselId, ct);
                     return;
                 }
-                await AutomationRunControl.CancelAllAsync(finalContext, finalScope.ServiceProvider.GetService<AutomationRunRegistry>(), mselId,
-                    "The MSEL's integrations were removed.", DateTime.UtcNow, ct, RunOf(ids));
+                // only the cleaned-up MSEL run's automation, as at the start: with none, a newer push's runs are not this cleanup's
+                if (RunOf(ids) is Guid cleanedRunId)
+                    await AutomationRunControl.CancelAllAsync(finalContext, finalScope.ServiceProvider.GetService<AutomationRunRegistry>(), mselId,
+                        "The MSEL's integrations were removed.", DateTime.UtcNow, ct, cleanedRunId);
                 var finalMsel = await finalContext.Msels.FindAsync(new object[] { mselId }, ct);
                 AutomationDeployment.End(finalMsel);
                 finalMsel.PlayerViewId = null;

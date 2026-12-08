@@ -2,6 +2,7 @@
 // Released under a MIT (SEI)-style license. See LICENSE.md in the project root for license information.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -118,8 +119,8 @@ public class ParticipantTaskEndpointTests(DatabaseFixture fixture, BlueprintAppF
         Assert.False(answered.CanRun);
         var run = await ReadBack(db => db.AutomationRuns.SingleAsync(r => r.AutomationTaskId == task.Id, Ct));
         Assert.Equal(
-            (AutomationRunKind.Exercise, AutomationRunSource.Participant, participant.Id, msel.DeploymentId, true),
-            (run.Kind, run.Source, run.RequestedBy, run.DeploymentId, run.TriggerChain));
+            (AutomationRunKind.Exercise, AutomationRunSource.Participant, participant.Id, RunOf(msel), true),
+            (run.Kind, run.Source, run.RequestedBy, run.MselRunId, run.TriggerChain));
         Assert.DoesNotContain("playerViewId", await response.Content.ReadAsStringAsync(Ct), StringComparison.OrdinalIgnoreCase);
     }
 
@@ -231,16 +232,27 @@ public class ParticipantTaskEndpointTests(DatabaseFixture fixture, BlueprintAppF
 
     // ---------------------------------------------------------------------------------------------
 
+    // each deployed MSEL's Active run, the MSEL run its automation belongs to
+    private readonly Dictionary<Guid, Guid> _runOf = new();
+
+    private Guid? RunOf(MselEntity msel) => _runOf.TryGetValue(msel.Id, out var id) ? id : null;
+
+    /// <summary>A MSEL with a team and an event; a deployed one is in an Active run.</summary>
     private async Task<(MselEntity, ScenarioEventEntity, TeamEntity)> SeedDeployed(
         MselItemStatus status = MselItemStatus.Deployed, bool paused = false)
     {
         var msel = TestData.Msel(status: status);
-        msel.DeploymentId = status == MselItemStatus.Deployed ? Guid.NewGuid() : null;
         msel.PlayerViewId = Guid.NewGuid();
         msel.AutomationPaused = paused;
         var team = TestData.Team(msel.Id);
         var scenarioEvent = TestData.ScenarioEvent(msel.Id);
         await Seed(msel, team, scenarioEvent);
+        if (status == MselItemStatus.Deployed)
+        {
+            var mselRun = TestData.MselRun(msel.Id);
+            await Seed(mselRun);
+            _runOf[msel.Id] = mselRun.Id;
+        }
         return (msel, scenarioEvent, team);
     }
 
@@ -260,7 +272,7 @@ public class ParticipantTaskEndpointTests(DatabaseFixture fixture, BlueprintAppF
     private async Task SeedRun(AutomationTaskEntity task, MselEntity msel, AutomationStatus status)
     {
         var run = AutomationRuns.New(task, msel.Id, AutomationRunKind.Exercise, AutomationRunSource.Manual, DateTime.UtcNow,
-            msel.DeploymentId, msel.PlayerViewId, null);
+            RunOf(msel), msel.PlayerViewId, null);
         run.Status = status;
         await Seed(run);
     }

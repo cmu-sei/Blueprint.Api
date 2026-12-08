@@ -274,8 +274,6 @@ public class MselIntegrationOwnershipTests(DatabaseFixture fixture, BlueprintApp
     public async Task Update_ChangingTheFacilitatorViewColumns_OfADeployedMsel_Is200_AndLeavesTheLivePositionAlone()
     {
         var msel = TestData.Msel(status: MselItemStatus.Deployed);
-        var deploymentId = Guid.NewGuid();
-        msel.DeploymentId = deploymentId;
         msel.CurrentMoveNumber = 2;
         msel.CurrentGroupNumber = 1;
         await Seed(msel);
@@ -289,7 +287,6 @@ public class MselIntegrationOwnershipTests(DatabaseFixture fixture, BlueprintApp
                 status = msel.Status,
                 showTimeOnFacilitatorView = false,
                 showIntegrationTargetOnFacilitatorView = true,
-                deploymentId = Guid.NewGuid(),
                 currentMoveNumber = 5,
                 currentGroupNumber = 3,
                 automationPaused = true
@@ -300,7 +297,6 @@ public class MselIntegrationOwnershipTests(DatabaseFixture fixture, BlueprintApp
         var row = await Stored(msel.Id);
         Assert.False(row.ShowTimeOnFacilitatorView);
         Assert.True(row.ShowIntegrationTargetOnFacilitatorView);
-        Assert.Equal(deploymentId, row.DeploymentId);
         Assert.Equal(2, row.CurrentMoveNumber);
         Assert.Equal(1, row.CurrentGroupNumber);
         Assert.False(row.AutomationPaused);

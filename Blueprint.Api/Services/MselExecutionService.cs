@@ -76,7 +76,7 @@ namespace Blueprint.Api.Services
 
         public async Task<MselExecution> SetPausedAsync(Guid mselId, bool paused, bool hasEditMsels, CancellationToken ct)
         {
-            var msel = await RequireFacilitatorOfDeployedAsync(mselId, hasEditMsels, ct);
+            var (msel, _) = await RequireFacilitatorOfDeployedAsync(mselId, hasEditMsels, ct);
             msel.AutomationPaused = paused;
             msel.ModifiedBy = UserId;
             await _context.SaveChangesAsync(ct);
@@ -86,7 +86,7 @@ namespace Blueprint.Api.Services
         private async Task<MselAdvanceResult> AdvanceAsync(Guid mselId, int moveNumber, int groupNumber, bool isMove,
             MselAdvanceForm form, bool hasEditMsels, CancellationToken ct)
         {
-            var msel = await RequireFacilitatorOfDeployedAsync(mselId, hasEditMsels, ct);
+            var (msel, mselRunId) = await RequireFacilitatorOfDeployedAsync(mselId, hasEditMsels, ct);
             var events = await _context.ScenarioEvents.AsNoTracking().Where(e => e.MselId == mselId).ToListAsync(ct);
             var moves = await _context.Moves.AsNoTracking().Where(m => m.MselId == mselId).ToListAsync(ct);
             if (moves.Count > 0 ? !moves.Any(m => m.MoveNumber == moveNumber) : moveNumber != 0)
@@ -156,7 +156,7 @@ namespace Blueprint.Api.Services
                 Action = isMove ? AutomationAction.cite_move_set : AutomationAction.gallery_move_inject_set,
                 Kind = AutomationRunKind.Exercise,
                 Source = AutomationRunSource.GroupStart,
-                DeploymentId = msel.DeploymentId,
+                MselRunId = mselRunId,
                 PlayerViewId = msel.PlayerViewId,
                 RequestedBy = UserId,
                 TriggerChain = false,
@@ -171,19 +171,19 @@ namespace Blueprint.Api.Services
             _context.AutomationRuns.Add(record);
 
             // the chosen manual tasks, one after another, in the order given; a task that is already running, or runs once
-            // per deployment and has succeeded in this one, is left out, as a run by hand would refuse it. The tasks are
+            // per MSEL run and has succeeded in this one, is left out, as a run by hand would refuse it. The tasks are
             // held while this is decided, as every path that runs them holds them.
             AutomationRunEntity first = null;
             await using (var transaction = await _context.Database.BeginTransactionAsync(ct))
             {
                 await AutomationRuns.LockTasksAsync(_context, taskIds, ct);
                 // the MSEL's position changes in this transaction
-                if (!await AutomationRuns.HoldDeploymentAsync(_context, mselId, msel.DeploymentId, ct, forChange: true))
+                if (!await AutomationRuns.HoldMselRunAsync(_context, mselId, mselRunId, ct, forChange: true))
                     throw new ConflictException("The MSEL is not deployed.");
                 var ordered = new List<AutomationTaskEntity>();
                 foreach (var task in taskIds.Select(id => tasks.Single(t => t.Id == id)))
                 {
-                    var why = await AutomationRuns.WhyNotRunAsync(_context, task, msel.DeploymentId, ct);
+                    var why = await AutomationRuns.WhyNotRunAsync(_context, task, mselRunId, ct);
                     if (why != null)
                         messages.Add($"{task.Name} {why}, so it was not run again.");
                     else
@@ -193,7 +193,7 @@ namespace Blueprint.Api.Services
                 if (ordered.Count > 0)
                 {
                     first = AutomationRuns.New(ordered[0], mselId, AutomationRunKind.Exercise, AutomationRunSource.GroupStart,
-                        Now.AddSeconds(Math.Max(0, ordered[0].DelaySeconds)), msel.DeploymentId, msel.PlayerViewId, UserId,
+                        Now.AddSeconds(Math.Max(0, ordered[0].DelaySeconds)), mselRunId, msel.PlayerViewId, UserId,
                         parentRunId: record.Id, triggerChain: true, followOnTaskIds: ordered.Skip(1).Select(t => t.Id));
                     _context.AutomationRuns.Add(first);
                 }
@@ -212,15 +212,17 @@ namespace Blueprint.Api.Services
             };
         }
 
-        private async Task<MselEntity> RequireFacilitatorOfDeployedAsync(Guid mselId, bool hasEditMsels, CancellationToken ct)
+        /// <summary>The deployed MSEL, tracked, and the MSEL run its automation belongs to now.</summary>
+        private async Task<(MselEntity Msel, Guid MselRunId)> RequireFacilitatorOfDeployedAsync(Guid mselId, bool hasEditMsels, CancellationToken ct)
         {
             var msel = await _context.Msels.SingleOrDefaultAsync(m => m.Id == mselId, ct)
                 ?? throw new EntityNotFoundException<MselEntity>($"MSEL not found {mselId}.");
             if (!hasEditMsels && !await MselFacilitatorRequirement.IsMet(UserId, mselId, _context))
                 throw new ForbiddenException();
-            if (msel.Status != MselItemStatus.Deployed || msel.DeploymentId == null)
+            var mselRunId = msel.Status == MselItemStatus.Deployed ? await AutomationRuns.CurrentRunIdAsync(_context, mselId, ct) : null;
+            if (mselRunId == null)
                 throw new ConflictException("The MSEL is not deployed.");
-            return msel;
+            return (msel, mselRunId.Value);
         }
 
         private async Task<MselExecution> ExecutionAsync(MselEntity msel, CancellationToken ct)
@@ -231,7 +233,7 @@ namespace Blueprint.Api.Services
             {
                 MselId = msel.Id,
                 Status = msel.Status,
-                DeploymentId = msel.DeploymentId,
+                MselRunId = await AutomationRuns.CurrentRunIdAsync(_context, msel.Id, ct),
                 StartTime = msel.StartTime,
                 CurrentMoveNumber = msel.CurrentMoveNumber,
                 CurrentGroupNumber = msel.CurrentGroupNumber,

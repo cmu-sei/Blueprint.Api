@@ -160,7 +160,7 @@ namespace Blueprint.Api.Infrastructure.EventHandlers
         INotificationHandler<EntityUpdated<MselEntity>>
     {
         private static readonly string[] MselProperties =
-            [nameof(MselEntity.AutomationPaused), nameof(MselEntity.Status), nameof(MselEntity.DeploymentId)];
+            [nameof(MselEntity.AutomationPaused), nameof(MselEntity.Status)];
 
         private Task Changed(Guid mselId, CancellationToken ct) =>
             hub.Clients.Group(MainHub.ParticipantGroup(mselId)).SendAsync(MainHubMethods.ParticipantTasksChanged, mselId, ct);

@@ -105,8 +105,9 @@ namespace Blueprint.Api.Data.Models
         public AutomationRunSource Source { get; set; }
         public Guid? ParentRunId { get; set; }
         public Guid? RerunOfRunId { get; set; }
-        // the deployment the run belongs to (Msel.DeploymentId when it was made); null for a test
-        public Guid? DeploymentId { get; set; }
+        // the MSEL run, one push of the MSEL, that the run belongs to: the MSEL's Active run when it was made; null for
+        // a test
+        public Guid? MselRunId { get; set; }
         // the Player view whose VMs the run uses
         public Guid? PlayerViewId { get; set; }
         // who asked for the run; null when the scheduler or a chain made it
@@ -142,11 +143,17 @@ namespace Blueprint.Api.Data.Models
                 .WithMany()
                 .HasForeignKey(r => r.AutomationTaskId)
                 .OnDelete(DeleteBehavior.SetNull);
+            // a MSEL run keeps its record after Remove Integrations; its automation history goes only with it
+            builder
+                .HasOne<MselRunEntity>()
+                .WithMany()
+                .HasForeignKey(r => r.MselRunId)
+                .OnDelete(DeleteBehavior.Cascade);
             builder.Property(r => r.ConfigSnapshot).HasColumnType("jsonb");
             builder.HasIndex(r => new { r.MselId, r.Kind, r.DateCreated });
             builder.HasIndex(r => new { r.Status, r.DueAt });
-            // at most one scheduled run per task and deployment, however many API instances schedule it
-            builder.HasIndex(r => new { r.AutomationTaskId, r.DeploymentId })
+            // at most one scheduled run per task and MSEL run, however many API instances schedule it
+            builder.HasIndex(r => new { r.AutomationTaskId, r.MselRunId })
                 .IsUnique()
                 .HasFilter("source = 10");
         }

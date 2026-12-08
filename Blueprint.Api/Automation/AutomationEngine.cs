@@ -99,7 +99,7 @@ namespace Blueprint.Api.Automation
 
         /// <summary>
         /// Makes a run for each enabled At Event Time task of a deployed, unpaused MSEL whose time has come and that has no
-        /// scheduled run in this deployment. One that is later than the grace period is recorded as skipped instead.
+        /// scheduled run in its current MSEL run. One that is later than the grace period is recorded as skipped instead.
         /// </summary>
         public async Task<int> ScheduleAsync(CancellationToken ct)
         {
@@ -107,11 +107,24 @@ namespace Blueprint.Api.Automation
             var due = await _db.AutomationTasks
                 .AsNoTracking()
                 .Where(t => t.Enabled && t.TriggerCondition == AutomationTrigger.AtEventTime)
-                .Where(t => t.Msel.Status == MselItemStatus.Deployed && !t.Msel.AutomationPaused && t.Msel.DeploymentId != null)
+                .Where(t => t.Msel.Status == MselItemStatus.Deployed && !t.Msel.AutomationPaused)
                 // only the tasks whose time has come: the rest are read again on a later tick
                 .Where(t => t.Msel.StartTime.AddSeconds(t.ScenarioEvent.DeltaSeconds) <= now)
-                .Where(t => !_db.AutomationRuns.Any(r => r.AutomationTaskId == t.Id && r.Source == AutomationRunSource.Schedule && r.DeploymentId == t.Msel.DeploymentId))
-                .Select(t => new { Task = t, t.Msel.StartTime, t.Msel.DeploymentId, t.Msel.PlayerViewId, t.ScenarioEvent.DeltaSeconds })
+                // the MSEL run the automation belongs to: the MSEL's Active run
+                .Select(t => new
+                {
+                    Task = t,
+                    t.Msel.StartTime,
+                    MselRunId = _db.MselRuns
+                        .Where(r => r.MselId == t.MselId && r.Status == MselRunStatus.Active)
+                        .OrderByDescending(r => r.DateCreated)
+                        .Select(r => (Guid?)r.Id)
+                        .FirstOrDefault(),
+                    t.Msel.PlayerViewId,
+                    t.ScenarioEvent.DeltaSeconds,
+                })
+                .Where(x => x.MselRunId != null)
+                .Where(x => !_db.AutomationRuns.Any(r => r.AutomationTaskId == x.Task.Id && r.Source == AutomationRunSource.Schedule && r.MselRunId == x.MselRunId))
                 .ToListAsync(ct);
             var grace = TimeSpan.FromSeconds(Math.Max(0, _options.CurrentValue.MissedScheduleGraceSeconds));
             var made = 0;
@@ -121,11 +134,11 @@ namespace Blueprint.Api.Automation
                 if (at > now)
                     continue;
                 var run = AutomationRuns.New(item.Task, item.Task.MselId, AutomationRunKind.Exercise, AutomationRunSource.Schedule,
-                    at.AddSeconds(Math.Max(0, item.Task.DelaySeconds)), item.DeploymentId, item.PlayerViewId, null);
+                    at.AddSeconds(Math.Max(0, item.Task.DelaySeconds)), item.MselRunId, item.PlayerViewId, null);
                 await using var transaction = await _db.Database.BeginTransactionAsync(ct);
                 // as every path that runs a task: not while it is already going, nor again once a run-once task succeeded
                 await AutomationRuns.LockTasksAsync(_db, new[] { item.Task.Id }, ct);
-                var why = await AutomationRuns.WhyNotRunAsync(_db, item.Task, item.DeploymentId, ct);
+                var why = await AutomationRuns.WhyNotRunAsync(_db, item.Task, item.MselRunId, ct);
                 if (now - at > grace)
                 {
                     run.Status = AutomationStatus.Skipped;

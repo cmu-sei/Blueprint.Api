@@ -50,12 +50,6 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
                 type: "integer",
                 nullable: true);
 
-            migrationBuilder.AddColumn<Guid>(
-                name: "deployment_id",
-                table: "msels",
-                type: "uuid",
-                nullable: true);
-
             migrationBuilder.AddColumn<bool>(
                 name: "show_group_on_facilitator_view",
                 table: "msels",
@@ -164,7 +158,7 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
                     source = table.Column<int>(type: "integer", nullable: false),
                     parent_run_id = table.Column<Guid>(type: "uuid", nullable: true),
                     rerun_of_run_id = table.Column<Guid>(type: "uuid", nullable: true),
-                    deployment_id = table.Column<Guid>(type: "uuid", nullable: true),
+                    msel_run_id = table.Column<Guid>(type: "uuid", nullable: true),
                     player_view_id = table.Column<Guid>(type: "uuid", nullable: true),
                     requested_by = table.Column<Guid>(type: "uuid", nullable: true),
                     trigger_chain = table.Column<bool>(type: "boolean", nullable: false),
@@ -192,6 +186,12 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
                         principalTable: "automation_tasks",
                         principalColumn: "id",
                         onDelete: ReferentialAction.SetNull);
+                    table.ForeignKey(
+                        name: "FK_automation_runs_msel_runs_msel_run_id",
+                        column: x => x.msel_run_id,
+                        principalTable: "msel_runs",
+                        principalColumn: "id",
+                        onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
                         name: "FK_automation_runs_msels_msel_id",
                         column: x => x.msel_id,
@@ -239,9 +239,9 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
                 columns: new[] { "run_id", "iteration" });
 
             migrationBuilder.CreateIndex(
-                name: "IX_automation_runs_automation_task_id_deployment_id",
+                name: "IX_automation_runs_automation_task_id_msel_run_id",
                 table: "automation_runs",
-                columns: new[] { "automation_task_id", "deployment_id" },
+                columns: new[] { "automation_task_id", "msel_run_id" },
                 unique: true,
                 filter: "source = 10");
 
@@ -249,6 +249,11 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
                 name: "IX_automation_runs_msel_id_kind_date_created",
                 table: "automation_runs",
                 columns: new[] { "msel_id", "kind", "date_created" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_automation_runs_msel_run_id",
+                table: "automation_runs",
+                column: "msel_run_id");
 
             migrationBuilder.CreateIndex(
                 name: "IX_automation_runs_status_due_at",
@@ -320,11 +325,6 @@ UPDATE automation_tasks t
 SET trigger_condition = 40, trigger_task_id = o.previous
 FROM ordered o
 WHERE t.id = o.id AND o.previous IS NOT NULL;");
-
-            // A MSEL deployed before the upgrade was pushed with no deployment of Blueprint's own, which its automation
-            // runs are kept by: it gets one now, so it can be run from the Facilitator View without a pull and a push.
-            migrationBuilder.Sql(@"
-UPDATE msels SET deployment_id = uuid_generate_v4() WHERE status = 40 AND deployment_id IS NULL;");
 
             // Steamfitter is no longer a place an event is delivered to
             migrationBuilder.Sql(@"
@@ -517,10 +517,6 @@ UPDATE scenario_events se SET steamfitter_task_id = st.id FROM steamfitter_tasks
 
             migrationBuilder.DropColumn(
                 name: "current_move_number",
-                table: "msels");
-
-            migrationBuilder.DropColumn(
-                name: "deployment_id",
                 table: "msels");
 
             migrationBuilder.DropColumn(

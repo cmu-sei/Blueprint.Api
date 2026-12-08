@@ -50,7 +50,8 @@ namespace Blueprint.Api.ViewModels
         public AutomationRunSource Source { get; set; }
         public Guid? ParentRunId { get; set; }
         public Guid? RerunOfRunId { get; set; }
-        public Guid? DeploymentId { get; set; }
+        // the MSEL run, one push of the MSEL, the run belongs to; null for a test
+        public Guid? MselRunId { get; set; }
         public Guid? PlayerViewId { get; set; }
         public Guid? RequestedBy { get; set; }
         public bool TriggerChain { get; set; }
@@ -172,7 +173,8 @@ namespace Blueprint.Api.ViewModels
     {
         public Guid MselId { get; set; }
         public Data.Enumerations.MselItemStatus Status { get; set; }
-        public Guid? DeploymentId { get; set; }
+        // the MSEL run its automation belongs to now: the push that deployed it; null when it is not deployed
+        public Guid? MselRunId { get; set; }
         public DateTime StartTime { get; set; }
         public int? CurrentMoveNumber { get; set; }
         public int? CurrentGroupNumber { get; set; }

@@ -207,7 +207,6 @@ public class MselServiceCopyTests(DatabaseFixture fixture, BlueprintAppFactory f
     public async Task Copy_OfADeployedMsel_LeavesItsDeploymentBehind()
     {
         var msel = TestData.Msel();
-        msel.DeploymentId = Guid.NewGuid();
         msel.CurrentMoveNumber = 2;
         msel.CurrentGroupNumber = 1;
         msel.CurrentGroupStartedAt = DateTime.UtcNow;
@@ -218,7 +217,6 @@ public class MselServiceCopyTests(DatabaseFixture fixture, BlueprintAppFactory f
         var copy = await Copy(Client(actor), msel.Id);
 
         var stored = await ReadBack(db => db.Msels.SingleAsync(x => x.Id == copy.Id, Ct));
-        Assert.Null(stored.DeploymentId);
         Assert.Null(stored.CurrentMoveNumber);
         Assert.Null(stored.CurrentGroupNumber);
         Assert.Null(stored.CurrentGroupStartedAt);

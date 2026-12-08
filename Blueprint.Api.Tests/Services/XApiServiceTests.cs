@@ -1969,10 +1969,11 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
         var scenarioEvent = TestData.ScenarioEvent(msel.Id);
         var task = TestData.AutomationTask(msel.Id, scenarioEvent.Id);
         task.Score = score;
+        var mselRun = TestData.MselRun(msel.Id);
         var run = Blueprint.Api.Automation.AutomationRuns.New(task, msel.Id, kind,
-            Data.Enumerations.AutomationRunSource.Manual, DateTime.UtcNow, Guid.NewGuid(), null, requestedBy);
+            Data.Enumerations.AutomationRunSource.Manual, DateTime.UtcNow, mselRun.Id, null, requestedBy);
         run.Status = status;
-        await Seed(msel, scenarioEvent, task, run);
+        await Seed(msel, mselRun, scenarioEvent, task, run);
         return (msel, task, run);
     }
 

@@ -67,7 +67,7 @@ namespace Blueprint.Api.Automation
             AutomationRunKind kind,
             AutomationRunSource source,
             DateTime dueAt,
-            Guid? deploymentId,
+            Guid? mselRunId,
             Guid? playerViewId,
             Guid? requestedBy,
             Guid? parentRunId = null,
@@ -86,7 +86,7 @@ namespace Blueprint.Api.Automation
                 Source = source,
                 ParentRunId = parentRunId,
                 RerunOfRunId = rerunOfRunId,
-                DeploymentId = kind == AutomationRunKind.Test ? null : deploymentId,
+                MselRunId = kind == AutomationRunKind.Test ? null : mselRunId,
                 PlayerViewId = playerViewId,
                 RequestedBy = requestedBy,
                 TriggerChain = triggerChain,
@@ -130,32 +130,47 @@ namespace Blueprint.Api.Automation
         }
 
         /// <summary>
-        /// Holds the MSEL's row, shared, until the transaction ends, and says whether it is still deployed in the given
-        /// deployment. Ending a deployment changes that row, so it waits for the holder: a run made under this lock is
-        /// seen by the cancel that follows, and one asked for after it is refused. A caller that goes on to change the
-        /// MSEL holds it <paramref name="forChange"/>, as that change would: two holders of a shared lock that both then
-        /// change the row would wait on each other. Take the tasks' locks first: every path locks tasks, then the MSEL.
+        /// The MSEL run its automation belongs to now: the MSEL's Active run, the push that deployed it, while the MSEL
+        /// is deployed; null otherwise. A Caster retry completes the same run, so it stays in it.
         /// </summary>
-        public static async Task<bool> HoldDeploymentAsync(BlueprintContext db, Guid mselId, Guid? deploymentId, CancellationToken ct,
+        public static Task<Guid?> CurrentRunIdAsync(BlueprintContext db, Guid mselId, CancellationToken ct) =>
+            CurrentRunIds(db, mselId).FirstOrDefaultAsync(ct);
+
+        /// <summary>The query behind <see cref="CurrentRunIdAsync"/>, for use inside another.</summary>
+        public static IQueryable<Guid?> CurrentRunIds(BlueprintContext db, Guid mselId) =>
+            db.MselRuns
+                .Where(r => r.MselId == mselId && r.Status == MselRunStatus.Active)
+                .Where(r => db.Msels.Any(m => m.Id == mselId && m.Status == MselItemStatus.Deployed))
+                .OrderByDescending(r => r.DateCreated)
+                .Select(r => (Guid?)r.Id);
+
+        /// <summary>
+        /// Holds the MSEL's row, shared, until the transaction ends, and says whether its automation still belongs to the
+        /// given MSEL run: the MSEL is deployed and that run is its Active one. Ending a run changes the MSEL's row too,
+        /// so it waits for the holder: a run made under this lock is seen by the cancel that follows, and one asked for
+        /// after it is refused. A caller that goes on to change the MSEL holds it <paramref name="forChange"/>, as that
+        /// change would: two holders of a shared lock that both then change the row would wait on each other. Take the
+        /// tasks' locks first: every path locks tasks, then the MSEL.
+        /// </summary>
+        public static async Task<bool> HoldMselRunAsync(BlueprintContext db, Guid mselId, Guid? mselRunId, CancellationToken ct,
             bool forChange = false)
         {
             if (db.Database.CurrentTransaction == null)
-                throw new InvalidOperationException("Holding a deployment needs a transaction.");
+                throw new InvalidOperationException("Holding a MSEL run needs a transaction.");
             if (forChange)
                 await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM msels WHERE id = {mselId} FOR NO KEY UPDATE", ct);
             else
                 await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM msels WHERE id = {mselId} FOR SHARE", ct);
-            return deploymentId != null && await db.Msels.AsNoTracking()
-                .AnyAsync(m => m.Id == mselId && m.Status == MselItemStatus.Deployed && m.DeploymentId == deploymentId, ct);
+            return mselRunId != null && await CurrentRunIds(db, mselId).AnyAsync(id => id == mselRunId, ct);
         }
 
         /// <summary>
         /// Why an exercise run of a task should not be made now, or null: one is already going, or the task runs only once
-        /// and has succeeded in this deployment. Every way a task is run asks this, under <see cref="LockTasksAsync"/>.
+        /// and has succeeded in this MSEL run. Every way a task is run asks this, under <see cref="LockTasksAsync"/>.
         /// </summary>
-        public static async Task<string> WhyNotRunAsync(BlueprintContext db, AutomationTaskEntity task, Guid? deploymentId, CancellationToken ct)
+        public static async Task<string> WhyNotRunAsync(BlueprintContext db, AutomationTaskEntity task, Guid? mselRunId, CancellationToken ct)
         {
-            var runs = db.AutomationRuns.Where(r => r.AutomationTaskId == task.Id && r.Kind == AutomationRunKind.Exercise && r.DeploymentId == deploymentId);
+            var runs = db.AutomationRuns.Where(r => r.AutomationTaskId == task.Id && r.Kind == AutomationRunKind.Exercise && r.MselRunId == mselRunId);
             if (await runs.AnyAsync(r => r.Status == AutomationStatus.Pending || r.Status == AutomationStatus.Queued || r.Status == AutomationStatus.Running, ct))
                 return "is already running";
             if (!task.Repeatable && await runs.AnyAsync(r => r.Status == AutomationStatus.Succeeded, ct))
@@ -166,7 +181,7 @@ namespace Blueprint.Api.Automation
         /// <summary>A run of a task that was not run, recorded so the facilitator sees why.</summary>
         public static AutomationRunEntity Skipped(AutomationTaskEntity task, AutomationRunEntity parent, AutomationRunSource source, string why, DateTime now)
         {
-            var run = New(task, parent.MselId, parent.Kind, source, now, parent.DeploymentId, parent.PlayerViewId, parent.RequestedBy,
+            var run = New(task, parent.MselId, parent.Kind, source, now, parent.MselRunId, parent.PlayerViewId, parent.RequestedBy,
                 parentRunId: parent.Id, triggerChain: false);
             run.Status = AutomationStatus.Skipped;
             run.EndedAt = now;

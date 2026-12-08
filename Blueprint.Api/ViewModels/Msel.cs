@@ -68,7 +68,6 @@ namespace Blueprint.Api.ViewModels
         public bool ShowGroupOnFacilitatorView { get; set; }
         public bool ShowIntegrationTargetOnFacilitatorView { get; set; }
         // the running exercise's state; written by the push and the Facilitator View, never by an edit
-        public Guid? DeploymentId { get; set; }
         public int? CurrentMoveNumber { get; set; }
         public int? CurrentGroupNumber { get; set; }
         public DateTime? CurrentGroupStartedAt { get; set; }

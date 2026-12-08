@@ -188,11 +188,11 @@ namespace Blueprint.Api.Services
         {
             var task = await _context.AutomationTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == taskId, ct)
                 ?? throw new EntityNotFoundException<AutomationTaskEntity>($"Automation task not found {taskId}.");
-            var msel = await RequireFacilitatorOfDeployedAsync(task.MselId, hasEditMsels, ct);
+            var (msel, mselRunId) = await RequireFacilitatorOfDeployedAsync(task.MselId, hasEditMsels, ct);
             if (!task.Enabled)
                 throw new ConflictException("The task is disabled.");
-            var run = await AdmitAsync(task, msel, () => AutomationRuns.New(task, msel.Id, AutomationRunKind.Exercise, AutomationRunSource.Manual,
-                AfterDelay(task), msel.DeploymentId, msel.PlayerViewId, UserId, triggerChain: form?.TriggerChain ?? true), ct);
+            var run = await AdmitAsync(task, msel, mselRunId, () => AutomationRuns.New(task, msel.Id, AutomationRunKind.Exercise, AutomationRunSource.Manual,
+                AfterDelay(task), mselRunId, msel.PlayerViewId, UserId, triggerChain: form?.TriggerChain ?? true), ct);
             return run.ToAutomationRun();
         }
 
@@ -202,15 +202,15 @@ namespace Blueprint.Api.Services
                 ?? throw new EntityNotFoundException<AutomationRunEntity>($"Automation run not found {runId}.");
             if (original.Kind != AutomationRunKind.Exercise || original.AutomationTaskId == null)
                 throw new BadRequestException("Only an exercise run of a task can be run again; test a task from its event.");
-            var msel = await RequireFacilitatorOfDeployedAsync(original.MselId, hasEditMsels, ct);
+            var (msel, mselRunId) = await RequireFacilitatorOfDeployedAsync(original.MselId, hasEditMsels, ct);
             if (!AutomationRuns.IsFinal(original.Status))
                 throw new ConflictException("The run has not ended.");
             var task = await _context.AutomationTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == original.AutomationTaskId, ct)
                 ?? throw new ConflictException("The task this run ran has been deleted.");
             if (!task.Enabled)
                 throw new ConflictException("The task is disabled.");
-            var run = await AdmitAsync(task, msel, () => AutomationRuns.New(task, msel.Id, AutomationRunKind.Exercise, AutomationRunSource.Rerun,
-                AfterDelay(task), msel.DeploymentId, msel.PlayerViewId, UserId, rerunOfRunId: original.Id, triggerChain: form?.TriggerChain ?? true), ct);
+            var run = await AdmitAsync(task, msel, mselRunId, () => AutomationRuns.New(task, msel.Id, AutomationRunKind.Exercise, AutomationRunSource.Rerun,
+                AfterDelay(task), mselRunId, msel.PlayerViewId, UserId, rerunOfRunId: original.Id, triggerChain: form?.TriggerChain ?? true), ct);
             return run.ToAutomationRun();
         }
 
@@ -279,35 +279,37 @@ namespace Blueprint.Api.Services
                 throw new ForbiddenException();
         }
 
-        private async Task<MselEntity> RequireFacilitatorOfDeployedAsync(Guid mselId, bool hasEditMsels, CancellationToken ct)
+        private async Task<(MselEntity Msel, Guid MselRunId)> RequireFacilitatorOfDeployedAsync(Guid mselId, bool hasEditMsels, CancellationToken ct)
         {
             if (!hasEditMsels && !await MselFacilitatorRequirement.IsMet(UserId, mselId, _context))
                 throw new ForbiddenException();
             return await RequireDeployedAsync(mselId, ct);
         }
 
-        private async Task<MselEntity> RequireDeployedAsync(Guid mselId, CancellationToken ct)
+        /// <summary>The deployed MSEL and the MSEL run its automation belongs to now.</summary>
+        private async Task<(MselEntity Msel, Guid MselRunId)> RequireDeployedAsync(Guid mselId, CancellationToken ct)
         {
             var msel = await _context.Msels.AsNoTracking().SingleAsync(m => m.Id == mselId, ct);
-            if (msel.Status != MselItemStatus.Deployed || msel.DeploymentId == null)
+            var mselRunId = msel.Status == MselItemStatus.Deployed ? await AutomationRuns.CurrentRunIdAsync(_context, mselId, ct) : null;
+            if (mselRunId == null)
                 throw new ConflictException("The MSEL is not deployed.");
-            return msel;
+            return (msel, mselRunId.Value);
         }
 
         /// <summary>
         /// Makes an exercise run of a task, holding the task's row while it checks that none is going and that a task that
         /// runs only once has not succeeded: two requests at once cannot both pass the checks and both run it.
         /// </summary>
-        private async Task<AutomationRunEntity> AdmitAsync(AutomationTaskEntity task, MselEntity msel, Func<AutomationRunEntity> make, CancellationToken ct)
+        private async Task<AutomationRunEntity> AdmitAsync(AutomationTaskEntity task, MselEntity msel, Guid mselRunId, Func<AutomationRunEntity> make, CancellationToken ct)
         {
             AutomationRunEntity run;
             await using (var transaction = await _context.Database.BeginTransactionAsync(ct))
             {
                 await AutomationRuns.LockTasksAsync(_context, new[] { task.Id }, ct);
-                if (!await AutomationRuns.HoldDeploymentAsync(_context, msel.Id, msel.DeploymentId, ct))
+                if (!await AutomationRuns.HoldMselRunAsync(_context, msel.Id, mselRunId, ct))
                     throw new ConflictException("The MSEL is not deployed.");
-                await RequireNotRunningAsync(task, msel, ct);
-                await RequireRepeatableAsync(task, msel, ct);
+                await RequireNotRunningAsync(task, mselRunId, ct);
+                await RequireRepeatableAsync(task, mselRunId, ct);
                 run = make();
                 _context.AutomationRuns.Add(run);
                 await _context.SaveChangesAsync(ct);
@@ -318,10 +320,10 @@ namespace Blueprint.Api.Services
         }
 
         /// <summary>A run by hand waits for the task's run that has not ended, so two do not run at once.</summary>
-        private async Task RequireNotRunningAsync(AutomationTaskEntity task, MselEntity msel, CancellationToken ct)
+        private async Task RequireNotRunningAsync(AutomationTaskEntity task, Guid mselRunId, CancellationToken ct)
         {
             var running = await _context.AutomationRuns.AnyAsync(r =>
-                r.AutomationTaskId == task.Id && r.Kind == AutomationRunKind.Exercise && r.DeploymentId == msel.DeploymentId &&
+                r.AutomationTaskId == task.Id && r.Kind == AutomationRunKind.Exercise && r.MselRunId == mselRunId &&
                 (r.Status == AutomationStatus.Pending || r.Status == AutomationStatus.Queued || r.Status == AutomationStatus.Running), ct);
             if (running)
                 throw new ConflictException("The task is already running.");
@@ -339,11 +341,11 @@ namespace Blueprint.Api.Services
             var task = await _context.AutomationTasks.AsNoTracking()
                 .SingleOrDefaultAsync(t => t.Id == taskId && t.MselId == mselId && t.UserExecutable && t.Enabled, ct)
                 ?? throw new EntityNotFoundException<AutomationTaskEntity>($"Participant task not found {taskId}.");
-            var msel = await RequireDeployedAsync(mselId, ct);
+            var (msel, mselRunId) = await RequireDeployedAsync(mselId, ct);
             if (msel.AutomationPaused)
                 throw new ConflictException("The exercise's automation is paused.");
-            await AdmitAsync(task, msel, () => AutomationRuns.New(task, msel.Id, AutomationRunKind.Exercise, AutomationRunSource.Participant,
-                AfterDelay(task), msel.DeploymentId, msel.PlayerViewId, UserId, triggerChain: true), ct);
+            await AdmitAsync(task, msel, mselRunId, () => AutomationRuns.New(task, msel.Id, AutomationRunKind.Exercise, AutomationRunSource.Participant,
+                AfterDelay(task), mselRunId, msel.PlayerViewId, UserId, triggerChain: true), ct);
             return (await GetParticipantTasksAsync(mselId, true, ct)).Tasks.Single(t => t.Id == taskId);
         }
 
@@ -357,18 +359,19 @@ namespace Blueprint.Api.Services
                 .Where(t => t.MselId == mselId)
                 .Include(t => t.ScenarioEvent)
                 .ToListAsync(ct);
-            var runs = msel.DeploymentId == null
+            var mselRunId = await AutomationRuns.CurrentRunIdAsync(_context, mselId, ct);
+            var runs = mselRunId == null
                 ? new List<AutomationRunEntity>()
                 : await _context.AutomationRuns.AsNoTracking()
-                    .Where(r => r.MselId == mselId && r.Kind == AutomationRunKind.Exercise && r.DeploymentId == msel.DeploymentId && r.AutomationTaskId != null)
+                    .Where(r => r.MselId == mselId && r.Kind == AutomationRunKind.Exercise && r.MselRunId == mselRunId && r.AutomationTaskId != null)
                     .ToListAsync(ct);
             var latest = runs
                 .Where(r => r.Status != AutomationStatus.Skipped)
                 .GroupBy(r => r.AutomationTaskId.Value)
                 .ToDictionary(g => g.Key, g => g.OrderByDescending(r => r.DateCreated).ThenByDescending(r => r.DueAt).First());
-            var score = AutomationScoring.Calculate(tasks, AutomationScoring.LatestStatus(runs, msel.DeploymentId));
+            var score = AutomationScoring.Calculate(tasks, AutomationScoring.LatestStatus(runs, mselRunId));
             var succeeded = runs.Where(r => r.Status == AutomationStatus.Succeeded).Select(r => r.AutomationTaskId.Value).ToHashSet();
-            var isDeployed = msel.Status == MselItemStatus.Deployed && msel.DeploymentId != null;
+            var isDeployed = mselRunId != null;
 
             string CannotRun(AutomationTaskEntity task)
             {
@@ -414,14 +417,14 @@ namespace Blueprint.Api.Services
             };
         }
 
-        /// <summary>A task that is not repeatable runs once per deployment.</summary>
-        private async Task RequireRepeatableAsync(AutomationTaskEntity task, MselEntity msel, CancellationToken ct)
+        /// <summary>A task that is not repeatable runs once per MSEL run.</summary>
+        private async Task RequireRepeatableAsync(AutomationTaskEntity task, Guid mselRunId, CancellationToken ct)
         {
             if (task.Repeatable)
                 return;
             var succeeded = await _context.AutomationRuns.AnyAsync(r =>
                 r.AutomationTaskId == task.Id && r.Kind == AutomationRunKind.Exercise &&
-                r.DeploymentId == msel.DeploymentId && r.Status == AutomationStatus.Succeeded, ct);
+                r.MselRunId == mselRunId && r.Status == AutomationStatus.Succeeded, ct);
             if (succeeded)
                 throw new ConflictException("The task is not repeatable, and has already succeeded in this deployment.");
         }

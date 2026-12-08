@@ -551,8 +551,9 @@ public class IntegrationServiceCasterTests(DatabaseFixture fixture) : DatabaseTe
         var scenarioEvent = TestData.ScenarioEvent(msel.Id);
         var task = TestData.AutomationTask(msel.Id, scenarioEvent.Id);
         await Seed(scenarioEvent, task);
+        var mselRun = await SeedRunOf(msel);
         var waiting = Blueprint.Api.Automation.AutomationRuns.New(task, msel.Id, AutomationRunKind.Exercise, AutomationRunSource.Manual,
-            DateTime.UtcNow.AddMinutes(10), msel.DeploymentId, msel.PlayerViewId, null);
+            DateTime.UtcNow.AddMinutes(10), mselRun.Id, msel.PlayerViewId, null);
         await Seed(waiting);
         var harness = PullHarness(x => x.AnswersJson($"GET caster/api/workspaces/{WorkspaceId}", "{}", HttpStatusCode.InternalServerError));
 

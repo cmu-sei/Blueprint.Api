@@ -63,8 +63,6 @@ namespace Blueprint.Api.Data.Models
         public bool ShowMoveOnFacilitatorView { get; set; } = true;
         public bool ShowGroupOnFacilitatorView { get; set; } = true;
         public bool ShowIntegrationTargetOnFacilitatorView { get; set; }
-        // the deployment the MSEL is in: set when a push deploys it, cleared when it is pulled
-        public Guid? DeploymentId { get; set; }
         // where the deployed exercise is, as the Facilitator View last started it
         public int? CurrentMoveNumber { get; set; }
         public int? CurrentGroupNumber { get; set; }

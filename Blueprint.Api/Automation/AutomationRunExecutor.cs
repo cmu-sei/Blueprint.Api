@@ -93,8 +93,10 @@ namespace Blueprint.Api.Automation
             var msel = await _db.Msels.AsNoTracking().SingleOrDefaultAsync(m => m.Id == run.MselId, stopping);
             if (msel == null)
                 return;
-            // an exercise run of a deployment that has ended, or is being taken down, does not act on what it leaves
-            if (run.Kind == AutomationRunKind.Exercise && (msel.Status != MselItemStatus.Deployed || msel.DeploymentId != run.DeploymentId))
+            // an exercise run of a MSEL run that has ended, or is being taken down, does not act on what it leaves
+            if (run.Kind == AutomationRunKind.Exercise &&
+                (msel.Status != MselItemStatus.Deployed || run.MselRunId == null ||
+                 await AutomationRuns.CurrentRunIdAsync(_db, run.MselId, stopping) != run.MselRunId))
             {
                 await FinishAsync(run, task, AutomationStatus.Cancelled, "The exercise's deployment ended before it started.", stopping);
                 return;
@@ -513,11 +515,11 @@ namespace Blueprint.Api.Automation
             if (run.Kind == AutomationRunKind.Exercise)
             {
                 await AutomationRuns.LockTasksAsync(db, children.Select(c => c.Id).Concat(followOn), ct);
-                if (!await AutomationRuns.HoldDeploymentAsync(db, run.MselId, run.DeploymentId, ct))
+                if (!await AutomationRuns.HoldMselRunAsync(db, run.MselId, run.MselRunId, ct))
                     return next;
             }
             async Task<string> WhyNot(AutomationTaskEntity task) =>
-                run.Kind == AutomationRunKind.Exercise ? await AutomationRuns.WhyNotRunAsync(db, task, run.DeploymentId, ct) : null;
+                run.Kind == AutomationRunKind.Exercise ? await AutomationRuns.WhyNotRunAsync(db, task, run.MselRunId, ct) : null;
 
             foreach (var child in children)
             {
@@ -525,7 +527,7 @@ namespace Blueprint.Api.Automation
                 next.Add(why != null
                     ? AutomationRuns.Skipped(child, run, AutomationRunSource.Chain, why, now)
                     : AutomationRuns.New(child, run.MselId, run.Kind, AutomationRunSource.Chain,
-                        now.AddSeconds(Math.Max(0, child.DelaySeconds)), run.DeploymentId, run.PlayerViewId, run.RequestedBy,
+                        now.AddSeconds(Math.Max(0, child.DelaySeconds)), run.MselRunId, run.PlayerViewId, run.RequestedBy,
                         parentRunId: run.Id, triggerChain: true));
             }
 
@@ -545,7 +547,7 @@ namespace Blueprint.Api.Automation
                     continue;
                 }
                 next.Add(AutomationRuns.New(task, run.MselId, run.Kind, AutomationRunSource.GroupStart,
-                    now.AddSeconds(Math.Max(0, task.DelaySeconds)), run.DeploymentId, run.PlayerViewId, run.RequestedBy,
+                    now.AddSeconds(Math.Max(0, task.DelaySeconds)), run.MselRunId, run.PlayerViewId, run.RequestedBy,
                     parentRunId: run.Id, triggerChain: true, followOnTaskIds: followOn));
                 break;
             }

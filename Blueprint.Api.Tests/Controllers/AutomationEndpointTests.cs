@@ -438,7 +438,7 @@ public class AutomationEndpointTests(DatabaseFixture fixture, BlueprintAppFactor
 
         Assert.Equal(AutomationRunKind.Test, run.Kind);
         Assert.Equal(AutomationStatus.Pending, run.Status);
-        Assert.Null(run.DeploymentId);
+        Assert.Null(run.MselRunId);
         Assert.Null(run.AutomationTaskId);
         Assert.Equal(actor.Id, run.RequestedBy);
     }
@@ -624,7 +624,7 @@ public class AutomationEndpointTests(DatabaseFixture fixture, BlueprintAppFactor
 
         Assert.Equal(AutomationRunKind.Exercise, run.Kind);
         Assert.Equal(AutomationRunSource.Manual, run.Source);
-        Assert.Equal(msel.DeploymentId, run.DeploymentId);
+        Assert.Equal(RunOf(msel), run.MselRunId);
         Assert.Equal(msel.PlayerViewId, run.PlayerViewId);
         Assert.False(run.TriggerChain);
         Assert.Equal(task.Id, run.AutomationTaskId);
@@ -1005,7 +1005,7 @@ public class AutomationEndpointTests(DatabaseFixture fixture, BlueprintAppFactor
 
         var execution = await ReadAsync<MselExecution>(await Client(actor).GetAsync($"/api/msels/{msel.Id}/execution", Ct));
 
-        Assert.Equal(msel.DeploymentId, execution.DeploymentId);
+        Assert.Equal(RunOf(msel), execution.MselRunId);
         Assert.Equal(1, execution.Positions.Single(p => p.ScenarioEventId == scenarioEvent.Id).MoveNumber);
         Assert.Equal(2, execution.Positions.Single(p => p.ScenarioEventId == late.Id).MoveNumber);
     }
@@ -1210,10 +1210,15 @@ public class AutomationEndpointTests(DatabaseFixture fixture, BlueprintAppFactor
 
     private async Task<ScenarioEventEntity> SeedMselWithEvent() => (await SeedEvent()).Item2;
 
+    // each deployed MSEL's Active run, the MSEL run its automation belongs to
+    private readonly Dictionary<Guid, Guid> _runOf = new();
+
+    private Guid? RunOf(MselEntity msel) => _runOf.TryGetValue(msel.Id, out var id) ? id : null;
+
+    /// <summary>A deployed MSEL, in an Active run, with one event.</summary>
     private async Task<(MselEntity, ScenarioEventEntity)> SeedDeployed(Guid? createdBy = null, bool useIntegrations = false)
     {
         var msel = TestData.Msel(createdBy: createdBy, status: MselItemStatus.Deployed);
-        msel.DeploymentId = Guid.NewGuid();
         msel.PlayerViewId = Guid.NewGuid();
         if (useIntegrations)
         {
@@ -1223,6 +1228,9 @@ public class AutomationEndpointTests(DatabaseFixture fixture, BlueprintAppFactor
             msel.GalleryExhibitId = Guid.NewGuid();
         }
         await Seed(msel);
+        var mselRun = TestData.MselRun(msel.Id);
+        await Seed(mselRun);
+        _runOf[msel.Id] = mselRun.Id;
         return (msel, await SeedEventOf(msel));
     }
 
@@ -1243,7 +1251,7 @@ public class AutomationEndpointTests(DatabaseFixture fixture, BlueprintAppFactor
     private async Task<AutomationRunEntity> SeedRun(AutomationTaskEntity task, MselEntity msel, AutomationStatus status,
         AutomationRunKind kind = AutomationRunKind.Exercise)
     {
-        var run = AutomationRuns.New(task, msel.Id, kind, AutomationRunSource.Manual, DateTime.UtcNow, msel.DeploymentId, msel.PlayerViewId, null);
+        var run = AutomationRuns.New(task, msel.Id, kind, AutomationRunSource.Manual, DateTime.UtcNow, RunOf(msel), msel.PlayerViewId, null);
         run.Status = status;
         await Seed(run);
         return run;

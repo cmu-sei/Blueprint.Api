@@ -435,8 +435,7 @@ namespace Blueprint.Api.Services
             mselEntity.CasterWorkspaceId = null;
             mselEntity.CasterRunId = null;
             mselEntity.Status = MselItemStatus.Pending;
-            // a copy has not been deployed, so it is at no move and its automation has no runs
-            mselEntity.DeploymentId = null;
+            // a copy has not been deployed, so it is at no move
             mselEntity.CurrentMoveNumber = null;
             mselEntity.CurrentGroupNumber = null;
             mselEntity.CurrentGroupStartedAt = null;

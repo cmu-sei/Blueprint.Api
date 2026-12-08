@@ -46,14 +46,37 @@ public class AutomationEngineTests(DatabaseFixture fixture) : DatabaseTestBase(f
             AutomationTestOptions.Monitor(Options), _clock, NullLogger<AutomationRunExecutor>.Instance);
     }
 
-    /// <summary>A deployed MSEL that started ten minutes ago, with one scenario event at its start.</summary>
+    // each deployed MSEL's Active run, the MSEL run its automation belongs to
+    private readonly Dictionary<Guid, Guid> _runOf = new();
+
+    /// <summary>The MSEL run a deployed MSEL's automation belongs to now.</summary>
+    private Guid? RunOf(MselEntity msel) => _runOf.TryGetValue(msel.Id, out var id) ? id : null;
+
+    /// <summary>Ends the MSEL's run, as Remove Integrations does, and deploys it again in a new one.</summary>
+    private async Task NewDeployment(MselEntity msel)
+    {
+        await EndDeployment(msel);
+        var run = TestData.MselRun(msel.Id);
+        await Seed(run);
+        _runOf[msel.Id] = run.Id;
+    }
+
+    /// <summary>Ends the MSEL's run, leaving it with none Active.</summary>
+    private async Task EndDeployment(MselEntity msel)
+    {
+        await Db.MselRuns.Where(r => r.MselId == msel.Id && r.Status == MselRunStatus.Active)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, MselRunStatus.Removed), Ct);
+        _runOf.Remove(msel.Id);
+    }
+
+    /// <summary>A deployed MSEL that started ten minutes ago, in an Active run, with one scenario event at its start.</summary>
     private async Task<(MselEntity Msel, ScenarioEventEntity Event)> Deployed(int deltaSeconds = 0)
     {
         var msel = TestData.Msel(status: MselItemStatus.Deployed);
-        msel.DeploymentId = Guid.NewGuid();
         msel.PlayerViewId = Guid.NewGuid();
         msel.StartTime = _clock.UtcNow.AddMinutes(-10);
         await Seed(msel);
+        await NewDeployment(msel);
         var scenarioEvent = TestData.ScenarioEvent(msel.Id, deltaSeconds);
         await Seed(scenarioEvent);
         return (msel, scenarioEvent);
@@ -63,7 +86,7 @@ public class AutomationEngineTests(DatabaseFixture fixture) : DatabaseTestBase(f
         AutomationRunKind kind = AutomationRunKind.Exercise, AutomationRunSource source = AutomationRunSource.Manual, bool triggerChain = true,
         IEnumerable<Guid> followOn = null)
     {
-        var run = AutomationRuns.New(task, msel.Id, kind, source, _clock.UtcNow, msel.DeploymentId, msel.PlayerViewId, Guid.NewGuid(),
+        var run = AutomationRuns.New(task, msel.Id, kind, source, _clock.UtcNow, RunOf(msel), msel.PlayerViewId, Guid.NewGuid(),
             triggerChain: triggerChain, followOnTaskIds: followOn);
         await Seed(run);
         return run;
@@ -116,7 +139,7 @@ public class AutomationEngineTests(DatabaseFixture fixture) : DatabaseTestBase(f
         var run = await ReadBack(db => db.AutomationRuns.SingleAsync(r => r.AutomationTaskId == task.Id, Ct));
         Assert.Equal(AutomationStatus.Pending, run.Status);
         Assert.Equal(AutomationRunSource.Schedule, run.Source);
-        Assert.Equal(msel.DeploymentId, run.DeploymentId);
+        Assert.Equal(RunOf(msel), run.MselRunId);
         Assert.Equal(msel.PlayerViewId, run.PlayerViewId);
         Assert.Equal(msel.StartTime.AddSeconds(600), run.DueAt);
     }
@@ -144,8 +167,9 @@ public class AutomationEngineTests(DatabaseFixture fixture) : DatabaseTestBase(f
         await Seed(task);
         await Db.Msels.Where(m => m.Id == msel.Id).ExecuteUpdateAsync(s => s
             .SetProperty(m => m.AutomationPaused, why == "paused")
-            .SetProperty(m => m.Status, why == "not deployed" ? MselItemStatus.Approved : MselItemStatus.Deployed)
-            .SetProperty(m => m.DeploymentId, why == "no deployment" ? null : msel.DeploymentId), Ct);
+            .SetProperty(m => m.Status, why == "not deployed" ? MselItemStatus.Approved : MselItemStatus.Deployed), Ct);
+        if (why == "no deployment")
+            await EndDeployment(msel);
 
         Assert.Equal(0, await Scheduler().ScheduleAsync(Ct));
     }
@@ -174,7 +198,7 @@ public class AutomationEngineTests(DatabaseFixture fixture) : DatabaseTestBase(f
         var task = TestData.AutomationTask(msel.Id, scenarioEvent.Id, trigger: AutomationTrigger.AtEventTime);
         await Seed(task);
         await Scheduler().ScheduleAsync(Ct);
-        await Db.Msels.Where(m => m.Id == msel.Id).ExecuteUpdateAsync(s => s.SetProperty(m => m.DeploymentId, Guid.NewGuid()), Ct);
+        await NewDeployment(msel);
 
         Assert.Equal(1, await Scheduler().ScheduleAsync(Ct));
     }
@@ -529,7 +553,7 @@ public class AutomationEngineTests(DatabaseFixture fixture) : DatabaseTestBase(f
         Assert.All(chained, r =>
         {
             Assert.Equal(AutomationRunSource.Chain, r.Source);
-            Assert.Equal(msel.DeploymentId, r.DeploymentId);
+            Assert.Equal(RunOf(msel), r.MselRunId);
         });
     }
 
@@ -576,7 +600,7 @@ public class AutomationEngineTests(DatabaseFixture fixture) : DatabaseTestBase(f
         await Seed(task);
         await Seed(TestData.AutomationTask(msel.Id, scenarioEvent.Id, trigger: AutomationTrigger.OnCompletion, triggerTaskId: task.Id));
         await Run(task, msel);
-        await Db.Msels.Where(m => m.Id == msel.Id).ExecuteUpdateAsync(s => s.SetProperty(m => m.DeploymentId, Guid.NewGuid()), Ct);
+        await NewDeployment(msel);
         Answers("ok");
 
         await Drain();
@@ -1033,7 +1057,7 @@ public class AutomationEngineTests(DatabaseFixture fixture) : DatabaseTestBase(f
         var task = TestData.AutomationTask(msel.Id, scenarioEvent.Id, AutomationAction.vm_hw_power_off);
         task.VmMask = "web";
         await Seed(task);
-        var run = AutomationRuns.New(task, msel.Id, AutomationRunKind.Exercise, AutomationRunSource.Manual, _clock.UtcNow, msel.DeploymentId, null, null);
+        var run = AutomationRuns.New(task, msel.Id, AutomationRunKind.Exercise, AutomationRunSource.Manual, _clock.UtcNow, RunOf(msel), null, null);
         await Seed(run);
 
         await Drain();
@@ -1112,15 +1136,13 @@ public class AutomationEngineTests(DatabaseFixture fixture) : DatabaseTestBase(f
 
         var entity = await Db.Msels.SingleAsync(m => m.Id == msel.Id, Ct);
         await AutomationDeployment.StartAsync(Db, entity, _clock.UtcNow, Ct);
-        var deployment = entity.DeploymentId;
+        var first = entity.CurrentMoveNumber;
         entity.CurrentMoveNumber = 2;
         await AutomationDeployment.StartAsync(Db, entity, _clock.UtcNow, Ct);
 
-        Assert.NotNull(deployment);
-        Assert.Equal(deployment, entity.DeploymentId);
+        Assert.Equal(1, first);
         Assert.Equal(2, entity.CurrentMoveNumber);
         AutomationDeployment.End(entity);
-        Assert.Null(entity.DeploymentId);
         Assert.Null(entity.CurrentMoveNumber);
     }
 

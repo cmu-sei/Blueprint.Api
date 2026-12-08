@@ -147,10 +147,6 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("date_modified");
 
-                    b.Property<Guid?>("DeploymentId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("deployment_id");
-
                     b.Property<DateTime>("DueAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("due_at");
@@ -182,6 +178,10 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
                     b.Property<Guid>("MselId")
                         .HasColumnType("uuid")
                         .HasColumnName("msel_id");
+
+                    b.Property<Guid?>("MselRunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("msel_run_id");
 
                     b.Property<Guid?>("ParentRunId")
                         .HasColumnType("uuid")
@@ -229,7 +229,9 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("AutomationTaskId", "DeploymentId")
+                    b.HasIndex("MselRunId");
+
+                    b.HasIndex("AutomationTaskId", "MselRunId")
                         .IsUnique()
                         .HasFilter("source = 10");
 
@@ -1754,10 +1756,6 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
                     b.Property<DateTime?>("DateModified")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("date_modified");
-
-                    b.Property<Guid?>("DeploymentId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("deployment_id");
 
                     b.Property<string>("Description")
                         .HasColumnType("text")
@@ -3651,6 +3649,11 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
                         .HasForeignKey("MselId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("Blueprint.Api.Data.Models.MselRunEntity", null)
+                        .WithMany()
+                        .HasForeignKey("MselRunId")
+                        .OnDelete(DeleteBehavior.Cascade);
 
                     b.Navigation("AutomationTask");
 

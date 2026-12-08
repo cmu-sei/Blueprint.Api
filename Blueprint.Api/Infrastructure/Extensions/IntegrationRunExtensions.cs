@@ -44,6 +44,7 @@ namespace Blueprint.Api.Infrastructure.Extensions
             CiteScoringModelId = r.CiteScoringModelId,
             GalleryCollectionId = r.GalleryCollectionId,
             GalleryExhibitId = r.GalleryExhibitId,
+            SteamfitterScenarioId = r.SteamfitterScenarioId,
             CasterWorkspaceId = r.CasterWorkspaceId,
             CasterRunId = r.CasterRunId,
             ActualStartTime = r.ActualStartTime,
@@ -160,6 +161,8 @@ namespace Blueprint.Api.Infrastructure.Extensions
             CiteScoringModelId = run?.CiteScoringModelId ?? msel.CiteScoringModelId,
             GalleryCollectionId = run?.GalleryCollectionId ?? msel.GalleryCollectionId,
             GalleryExhibitId = run?.GalleryExhibitId ?? msel.GalleryExhibitId,
+            // only a push from before Blueprint ran automation tasks itself has one; the MSEL holds none now
+            SteamfitterScenarioId = run?.SteamfitterScenarioId,
             CasterWorkspaceId = run?.CasterWorkspaceId ?? msel.CasterWorkspaceId,
             CasterRunId = run?.CasterRunId ?? msel.CasterRunId,
             ActualStartTime = run?.ActualStartTime,

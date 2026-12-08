@@ -19,6 +19,8 @@ namespace Blueprint.Api.ViewModels
         public Guid? CiteScoringModelId { get; set; }
         public Guid? GalleryCollectionId { get; set; }
         public Guid? GalleryExhibitId { get; set; }
+        // a push from before Blueprint ran automation tasks itself
+        public Guid? SteamfitterScenarioId { get; set; }
         public Guid? CasterWorkspaceId { get; set; }
         public Guid? CasterRunId { get; set; }
         public DateTime? ActualStartTime { get; set; }

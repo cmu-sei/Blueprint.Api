@@ -1106,6 +1106,27 @@ public class AutomationEngineTests(DatabaseFixture fixture) : DatabaseTestBase(f
     // deployments
     // ---------------------------------------------------------------------------------------------
 
+    /// <summary>
+    /// Given a MSEL run, only its runs are cancelled: a cleanup of one push, late, leaves the runs of a push made since.
+    /// </summary>
+    [Fact]
+    public async Task CancelAll_OfOneMselRun_LeavesTheRunsOfAnother()
+    {
+        var (msel, scenarioEvent) = await Deployed();
+        var task = TestData.AutomationTask(msel.Id, scenarioEvent.Id);
+        await Seed(task);
+        var earlier = RunOf(msel).Value;
+        var ofEarlier = await Run(task, msel);
+        await NewDeployment(msel);
+        var ofLater = await Run(task, msel);
+
+        await using (var other = NewContext())
+            Assert.Equal(1, await AutomationRunControl.CancelAllAsync(other, null, msel.Id, "pulled", _clock.UtcNow, Ct, earlier));
+
+        Assert.Equal(AutomationStatus.Cancelled, (await Stored(ofEarlier.Id)).Status);
+        Assert.Equal(AutomationStatus.Pending, (await Stored(ofLater.Id)).Status);
+    }
+
     [Fact]
     public async Task CancelAll_EndsAMselsPendingRuns_AndFlagsItsRunningOnes_LeavingTests()
     {

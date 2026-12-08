@@ -123,7 +123,7 @@ namespace Blueprint.Api.Services
                 _logger.LogInformation($"Cancel cleanup: MSEL {mselId} loaded. PlayerViewId={ids.PlayerViewId}, GalleryCollectionId={ids.GalleryCollectionId}, CiteEvaluationId={ids.CiteEvaluationId}");
 
                 // the deployment's automation stops before what it acts on is taken down, however long that takes or if it fails
-                await CancelAutomationAsync(mselId, "The MSEL's push was cancelled.", freshCt);
+                await CancelAutomationAsync(mselId, RunOf(ids), "The MSEL's push was cancelled.", freshCt);
 
                 // Caster first, while the Player view still exists. If the destroy fails, stop here
                 // and keep every ID, so Remove Integrations can retry instead of orphaning VMs.
@@ -199,7 +199,7 @@ namespace Blueprint.Api.Services
                         return;
                     }
                     await AutomationRunControl.CancelAllAsync(finalContext, finalScope.ServiceProvider.GetService<AutomationRunRegistry>(), mselId,
-                        "The MSEL's push was cancelled.", DateTime.UtcNow, freshCt);
+                        "The MSEL's push was cancelled.", DateTime.UtcNow, freshCt, RunOf(ids));
                     var finalMsel = await finalContext.Msels.FindAsync(new object[] { mselId }, freshCt);
                     AutomationDeployment.End(finalMsel);
                     finalMsel.PlayerViewId = null;
@@ -538,13 +538,19 @@ namespace Blueprint.Api.Services
         }
 
         /// <summary>Cancels the MSEL's automation runs that have not ended, over a context of its own.</summary>
-        private async STT.Task CancelAutomationAsync(Guid mselId, string reason, CancellationToken ct)
+        private async STT.Task CancelAutomationAsync(Guid mselId, Guid? mselRunId, string reason, CancellationToken ct)
         {
             using var automationScope = _scopeFactory.CreateScope();
             var context = automationScope.ServiceProvider.GetRequiredService<BlueprintContext>();
             await AutomationRunControl.CancelAllAsync(context, automationScope.ServiceProvider.GetService<AutomationRunRegistry>(), mselId,
-                reason, DateTime.UtcNow, ct);
+                reason, DateTime.UtcNow, ct, mselRunId);
         }
+
+        /// <summary>
+        /// The MSEL run a cleanup removes, whose automation runs it cancels; null when the MSEL has no open run, when the
+        /// MSEL's own ids are pulled and its automation, which no run holds, is cancelled whole.
+        /// </summary>
+        private static Guid? RunOf(MselRunEntity ids) => ids.Id == Guid.Empty ? null : ids.Id;
 
         /// <summary>
         /// Pulls (deletes) integrations from external services and clears the MSEL's integration IDs.
@@ -557,10 +563,10 @@ namespace Blueprint.Api.Services
             var mselId = msel.Id;
             var currentProcessStep = "Pulling Integrations";
             await SendIntegrationStatusAsync(blueprintContext, mselId, "Pulling Integrations", ct);
-            // the deployment's automation stops before what it acts on is taken down, however long that takes or if it fails
-            await CancelAutomationAsync(mselId, "The MSEL's integrations were removed.", ct);
             // the open run's ids, falling back to the MSEL's for a MSEL with no run
             var ids = await IntegrationRunExtensions.GetIdsToPullAsync(blueprintContext, msel, ct);
+            // that run's automation stops before what it acts on is taken down, however long that takes or if it fails
+            await CancelAutomationAsync(mselId, RunOf(ids), "The MSEL's integrations were removed.", ct);
 
             // Pull from Caster first, while the Player view its VMs belong to still exists
             if (ids.CasterWorkspaceId != null)
@@ -636,7 +642,7 @@ namespace Blueprint.Api.Services
                     return;
                 }
                 await AutomationRunControl.CancelAllAsync(finalContext, finalScope.ServiceProvider.GetService<AutomationRunRegistry>(), mselId,
-                    "The MSEL's integrations were removed.", DateTime.UtcNow, ct);
+                    "The MSEL's integrations were removed.", DateTime.UtcNow, ct, RunOf(ids));
                 var finalMsel = await finalContext.Msels.FindAsync(new object[] { mselId }, ct);
                 AutomationDeployment.End(finalMsel);
                 finalMsel.PlayerViewId = null;

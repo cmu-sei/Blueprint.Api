@@ -188,6 +188,7 @@ public class MselRunEndpointTests(DatabaseFixture fixture, BlueprintAppFactory f
         Assert.Equal(run.CiteScoringModelId, read.CiteScoringModelId);
         Assert.Equal(run.GalleryCollectionId, read.GalleryCollectionId);
         Assert.Equal(run.GalleryExhibitId, read.GalleryExhibitId);
+        Assert.Equal(run.SteamfitterScenarioId, read.SteamfitterScenarioId);
         Assert.Equal(run.CasterWorkspaceId, read.CasterWorkspaceId);
         Assert.Equal(run.CasterRunId, read.CasterRunId);
         Assert.NotNull(read.ActualStartTime);

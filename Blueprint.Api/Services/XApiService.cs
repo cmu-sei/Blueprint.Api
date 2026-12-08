@@ -1251,6 +1251,13 @@ namespace Blueprint.Api.Services
                 registrationIds.Add(ids.CiteEvaluationId.Value.ToString());
             }
 
+            // a run from before Blueprint ran automation tasks itself: Steamfitter filed its task statements under its scenario
+            if ((!filterBySource || source.Equals("steamfitter", StringComparison.OrdinalIgnoreCase))
+                && ids.SteamfitterScenarioId.HasValue)
+            {
+                registrationIds.Add(ids.SteamfitterScenarioId.Value.ToString());
+            }
+
             if ((!filterBySource || source.Equals("player", StringComparison.OrdinalIgnoreCase))
                 && ids.PlayerViewId.HasValue)
             {

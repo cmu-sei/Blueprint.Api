@@ -60,13 +60,15 @@ public class SteamfitterTaskConversionTests(DatabaseFixture fixture) : DatabaseT
     {
         var migrator = Db.GetService<IMigrator>();
         var msel = TestData.Msel(status: MselItemStatus.Deployed);
+        // never pushed by this version, and with no integration id main's AddMselRuns backfill would give it a run for
+        var draft = TestData.Msel();
         var events = Cases.ToDictionary(c => c.Key, c =>
         {
             var scenarioEvent = TestData.ScenarioEvent(msel.Id, deltaSeconds: c.Delta, groupOrder: c.GroupOrder);
             scenarioEvent.IntegrationTarget = c.Target;
             return scenarioEvent;
         });
-        await Seed([msel, .. events.Values]);
+        await Seed([msel, draft, .. events.Values]);
         await migrator.MigrateAsync(BeforeTheConversion(), Ct);
         var taskIds = new Dictionary<string, Guid>();
         await using (var context = NewContext())
@@ -102,6 +104,11 @@ public class SteamfitterTaskConversionTests(DatabaseFixture fixture) : DatabaseT
         var post = stored.Single(t => t.Id == taskIds["post"]);
         Assert.Equal("{\"X-Team\":\"blue\"}", JsonSerializer.Deserialize<Dictionary<string, string>>(post.SecretParameters)["Headers"]);
         Assert.All(stored.Where(t => t.Id != post.Id), t => Assert.Null(t.SecretParameters));
+
+        // a deployed MSEL holding no integration id gets the Active MSEL run its automation belongs to; a draft gets none
+        var runs = await ReadBack(db => db.MselRuns.AsNoTracking().ToListAsync(Ct));
+        Assert.Equal(MselRunStatus.Active, Assert.Single(runs, r => r.MselId == msel.Id).Status);
+        Assert.DoesNotContain(runs, r => r.MselId == draft.Id);
 
         var targets = await ReadBack(db => db.ScenarioEvents.AsNoTracking().ToDictionaryAsync(e => e.Id, e => e.IntegrationTarget, Ct));
         Assert.Equal("Gallery", targets[events["notify"].Id]);

@@ -890,6 +890,8 @@ public static class TestData
             CiteEvaluationId = Guid.NewGuid(),
             GalleryCollectionId = Guid.NewGuid(),
             GalleryExhibitId = Guid.NewGuid(),
+            // a run from before Blueprint ran automation tasks itself, whose Steamfitter scenario is kept as history
+            SteamfitterScenarioId = Guid.NewGuid(),
             ActualStartTime = status == MselRunStatus.Deploying ? null : started,
             ActualEndTime = status == MselRunStatus.Removed || status == MselRunStatus.Ended ? started.AddMinutes(30) : null,
             CreatedBy = createdBy ?? Guid.NewGuid()

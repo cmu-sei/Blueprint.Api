@@ -326,6 +326,16 @@ SET trigger_condition = 40, trigger_task_id = o.previous
 FROM ordered o
 WHERE t.id = o.id AND o.previous IS NOT NULL;");
 
+            // A deployed MSEL's automation belongs to its Active MSEL run. AddMselRuns gave one to every MSEL holding an
+            // integration id; a MSEL pushed with every integration off holds none, so it gets its run here, as the
+            // push that deployed it would now have made it.
+            migrationBuilder.Sql(@"
+INSERT INTO msel_runs (id, msel_id, status, actual_start_time, date_created, created_by)
+SELECT uuid_generate_v4(), m.id, 20, NULL, now(), m.created_by
+FROM msels m
+WHERE m.status = 40
+  AND NOT EXISTS (SELECT 1 FROM msel_runs r WHERE r.msel_id = m.id AND r.status NOT IN (40, 60));");
+
             // Steamfitter is no longer a place an event is delivered to
             migrationBuilder.Sql(@"
 UPDATE scenario_events
@@ -363,22 +373,11 @@ WHERE integration_target ILIKE '%Steamfitter%';");
             migrationBuilder.DropColumn(
                 name: "use_steamfitter",
                 table: "msels");
-
-            // main's runs kept the Steamfitter scenario a push made; there is none to keep now
-            migrationBuilder.DropColumn(
-                name: "steamfitter_scenario_id",
-                table: "msel_runs");
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<Guid>(
-                name: "steamfitter_scenario_id",
-                table: "msel_runs",
-                type: "uuid",
-                nullable: true);
-
             migrationBuilder.AddColumn<string>(
                 name: "steamfitter_scenario_role",
                 table: "user_msel_roles",

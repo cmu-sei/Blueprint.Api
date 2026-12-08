@@ -60,9 +60,12 @@ namespace Blueprint.Api.Automation
 
         /// <summary>
         /// Cancels every exercise run of the MSEL that has not ended, over any context: the integration paths call it as
-        /// they end a deployment. <paramref name="registry"/> stops this instance's own runs at once, when there is one.
+        /// they end a deployment. Given <paramref name="mselRunId"/>, only that MSEL run's: a cleanup of one push must
+        /// not cancel the runs of a push made since. <paramref name="registry"/> stops this instance's own runs at once,
+        /// when there is one.
         /// </summary>
-        public static async Task<int> CancelAllAsync(BlueprintContext db, AutomationRunRegistry registry, Guid mselId, string reason, DateTime now, CancellationToken ct)
+        public static async Task<int> CancelAllAsync(BlueprintContext db, AutomationRunRegistry registry, Guid mselId, string reason, DateTime now, CancellationToken ct,
+            Guid? mselRunId = null)
         {
             var open = new[] { AutomationStatus.Pending, AutomationStatus.Queued, AutomationStatus.Running };
             List<Data.Models.AutomationRunEntity> runs;
@@ -72,6 +75,7 @@ namespace Blueprint.Api.Automation
             {
                 var ids = await db.AutomationRuns
                     .Where(r => r.MselId == mselId && r.Kind == AutomationRunKind.Exercise && open.Contains(r.Status))
+                    .Where(r => mselRunId == null || r.MselRunId == mselRunId)
                     .Select(r => r.Id)
                     .ToListAsync(ct);
                 await AutomationRuns.LockRunsAsync(db, ids, ct);

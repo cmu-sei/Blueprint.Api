@@ -1305,6 +1305,7 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
             [
                 msel.Id.ToString(),
                 run.CiteEvaluationId.ToString(),
+                run.SteamfitterScenarioId.ToString(),
                 run.PlayerViewId.ToString(),
                 run.GalleryExhibitId.ToString()
             ],

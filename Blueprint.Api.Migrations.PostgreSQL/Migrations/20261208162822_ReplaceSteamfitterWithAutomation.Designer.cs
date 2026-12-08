@@ -2090,6 +2090,10 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("status");
 
+                    b.Property<Guid?>("SteamfitterScenarioId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("steamfitter_scenario_id");
+
                     b.HasKey("Id");
 
                     b.HasIndex("MselId");

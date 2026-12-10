@@ -94,7 +94,7 @@
     <!-- The SignalR client, for connecting to MainHub the way the Angular UI does. Tied to the
          ASP.NET Core version for the same reason Mvc.Testing is: it has to speak the protocol the
          hosted server negotiates. -->
-    <PackageVersion Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.13" />
+    <PackageVersion Include="Microsoft.AspNetCore.SignalR.Client" Version="11.0.0" />
     <PackageVersion Include="NSubstitute" Version="6.0.0" />
     <!-- Coverage collection, and inert until it is asked for: it is the Microsoft.Testing.Platform
          form of coverlet and only instruments a run that asks for it, so a plain `dotnet test`

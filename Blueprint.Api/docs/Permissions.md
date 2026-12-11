@@ -19,10 +19,12 @@ Permissions can be applied to Users by grouping them into Roles. System Roles ar
 - System Roles - Each User can have a System Role applied to them that gives global Permissions across all of Blueprint. The three default System Roles are:
 
   - Administrator - Has all Permissions within the system.
-  - Content Developer - Has the `CreateMsels`, `EditMsels`, `ViewMsels`, `ManageMsels` Permissions. Users in this Role can create and manage their own MSELs, but not affect any global settings or other User's MESLs.
-  - Observer - Has the `ViewMsels` Permission.  Users in this role can view all MSELs, but cannot make any changes.
+  - Content Developer - Has the `CreateMsels`, `ViewMsels`, `EditMsels`, and `ManageMsels` Permissions. These are global Permissions, so Users in this Role can create MSELs and view, edit, manage, and push any MSEL, not only their own. They can't change global settings.
+  - Observer - Has every View Permission, such as `ViewMsels`. Users in this role can view all MSELs, but cannot make any changes.
 
-  Custom System Roles can be created by Users with the `ManageRoles` Permission that include whatever Permissions are desired for that Role. This can be done in the Roles section of the Administration area.
+  These are the seeded defaults. Users with the `ManageRoles` Permission can change the Permissions of the Content Developer and Observer Roles, but can only give a Role Permissions they hold themselves.
+
+  Custom System Roles can be created by Users with the `ManageRoles` Permission that include whatever Permissions they hold themselves. This can be done in the Roles section of the Administration area.
 
 A User can be assigned a Role in the Users section of the Administration area.
 

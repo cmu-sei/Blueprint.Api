@@ -159,8 +159,9 @@ namespace Blueprint.Api.Services
             foreach (var script in svg.QuerySelectorAll("script, foreignObject").ToList())
                 script.Remove();
 
-            // the parser has already turned named entities into characters, so the markup is plain XML
-            var markup = svg.OuterHtml;
+            // the parser has already turned named entities into characters, so the markup is plain XML but for the one entity
+            // the HTML serializer writes back, a no-break space, which SVG does not define and a browser will not draw past
+            var markup = svg.OuterHtml.Replace("&nbsp;", "&#160;");
             var image = document.CreateElement("img");
             image.SetAttribute("src", "data:image/svg+xml;base64," + Convert.ToBase64String(Encoding.UTF8.GetBytes(markup)));
             image.SetAttribute("width", width.ToString(CultureInfo.InvariantCulture));

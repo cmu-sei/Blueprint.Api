@@ -69,6 +69,18 @@ public class GalleryArticleHtmlTests
         Assert.Empty(_notes);
     }
 
+    /// <summary>A no-break space in an SVG's text leaves an image that is still XML: no &amp;nbsp;, which SVG does not define.</summary>
+    [Fact]
+    public void Prepare_WritesANoBreakSpaceInSvgAsXml()
+    {
+        var html = GalleryArticleHtml.Prepare("<svg viewBox=\"0 0 100 20\"><text title=\"a&nbsp;b\">10&nbsp;km</text></svg>", _notes);
+
+        var image = Regex.Match(html, "data:image/svg\\+xml;base64,([^\"]+)\"");
+        var markup = Encoding.UTF8.GetString(Convert.FromBase64String(image.Groups[1].Value));
+        Assert.DoesNotContain("&nbsp;", markup);
+        Assert.Equal("10\u00A0km", XDocument.Parse(markup).Root.Value);
+    }
+
     [Fact]
     public void Prepare_TurnsInlineSvgIntoASizedImageWithAltText()
     {

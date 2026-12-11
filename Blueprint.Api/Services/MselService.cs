@@ -2876,7 +2876,8 @@ namespace Blueprint.Api.Services
             {
                 // the save is one transaction, so nothing was imported; say what the database refused
                 // instead of EF's "see the inner exception", which a planner never sees
-                _logger.LogWarning(ex, "The import of MSEL {MselName} could not be saved", mselEntity.Name);
+                // the name comes from the uploaded file, so a line break in it cannot start a forged log line
+                _logger.LogWarning(ex, "The import of MSEL {MselName} could not be saved", mselEntity.Name?.Replace("\r", " ").Replace("\n", " "));
                 throw new BadRequestException(ImportSaveFailure(ex));
             }
             if (nameInUse)

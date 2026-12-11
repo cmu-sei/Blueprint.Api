@@ -230,7 +230,7 @@ namespace Blueprint.Api.Automation
                     catch (Exception ex)
                     {
                         _logger.LogWarning(ex, "Listing the VMs of Player view {ViewId} failed", run.PlayerViewId);
-                        refusal = $"Blueprint could not list the VMs of Player view {run.PlayerViewId}: {ex.Message}";
+                        refusal = $"Blueprint could not list the VMs of Player view {run.PlayerViewId}: {AutomationErrors.Describe(ex)}";
                     }
                 }
             }
@@ -320,7 +320,7 @@ namespace Blueprint.Api.Automation
                     catch (Exception ex)
                     {
                         _logger.LogWarning(ex, "Automation task {TaskId} failed on {Vm}", task.TaskId, result.VmName ?? "no VM");
-                        (status, output) = (AutomationStatus.Failed, ex.Message);
+                        (status, output) = (AutomationStatus.Failed, AutomationErrors.Describe(ex));
                     }
                     // the context and its tracked results are written by one thread at a time
                     await _save.WaitAsync(CancellationToken.None);

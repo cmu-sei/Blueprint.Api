@@ -179,7 +179,7 @@ namespace Blueprint.Api.Services
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogWarning(ex, "Listing the VMs of Player view {ViewId} failed", form.PlayerViewId);
-                preview.Error = $"Blueprint's service account could not list the VMs of this Player view: {ex.Message}";
+                preview.Error = $"Blueprint's service account could not list the VMs of this Player view: {AutomationErrors.Describe(ex)}";
             }
             return preview;
         }

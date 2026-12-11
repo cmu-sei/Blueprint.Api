@@ -120,7 +120,7 @@ namespace Blueprint.Api.Services
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     _logger.LogError(ex, "Moving the CITE evaluation of MSEL {MselId} to move {Move} failed", mselId, moveNumber);
-                    messages.Add($"The CITE evaluation could not be moved: {ex.Message}");
+                    messages.Add($"The CITE evaluation could not be moved: {AutomationErrors.Describe(ex)}");
                     succeeded = false;
                 }
             }
@@ -135,7 +135,7 @@ namespace Blueprint.Api.Services
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     _logger.LogError(ex, "Moving the Gallery exhibit of MSEL {MselId} to {Move}/{Group} failed", mselId, moveNumber, groupNumber);
-                    messages.Add($"The Gallery exhibit could not be moved: {ex.Message}");
+                    messages.Add($"The Gallery exhibit could not be moved: {AutomationErrors.Describe(ex)}");
                     succeeded = false;
                 }
             }

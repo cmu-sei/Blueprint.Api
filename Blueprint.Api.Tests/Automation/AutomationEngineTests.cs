@@ -1026,6 +1026,52 @@ public class AutomationEngineTests(DatabaseFixture fixture) : DatabaseTestBase(f
         Assert.Equal(AutomationStatus.Failed, (await Stored(run.Id)).Status);
     }
 
+    /// <summary>
+    /// vm.api refuses an action with problem details, whose reason the client leaves out of its message ("Problem
+    /// response / Status: 400 / Response:"); the result records the reason.
+    /// </summary>
+    [Fact]
+    public async Task AVmTask_ThatVmApiRefuses_RecordsVmApisReason()
+    {
+        var (msel, scenarioEvent) = await Deployed();
+        var task = TestData.AutomationTask(msel.Id, scenarioEvent.Id, AutomationAction.vm_snapshot_create);
+        task.VmMask = "web";
+        await Seed(task);
+        var run = await Run(task, msel);
+        _vms.ResolveAsync(msel.PlayerViewId.Value, "web", Arg.Any<CancellationToken>()).Returns([new AutomationVm(Guid.NewGuid(), "web-01")]);
+        _runner.ExecuteAsync(Arg.Any<AutomationActionContext>(), Arg.Any<CancellationToken>())
+            .Throws(VmApiProblem("The VM is locked by another operation"));
+
+        await Drain();
+
+        var stored = await Stored(run.Id);
+        Assert.Equal(AutomationStatus.Failed, stored.Status);
+        Assert.Equal("The VM is locked by another operation (status 400)", Assert.Single(stored.Results).ActualOutput);
+    }
+
+    /// <summary>The same holds when vm.api refuses to list the view's VMs.</summary>
+    [Fact]
+    public async Task AVmTask_WhoseVmsVmApiWontList_RecordsVmApisReason()
+    {
+        var (msel, scenarioEvent) = await Deployed();
+        var task = TestData.AutomationTask(msel.Id, scenarioEvent.Id, AutomationAction.vm_hw_power_on);
+        task.VmMask = "web";
+        await Seed(task);
+        var run = await Run(task, msel);
+        _vms.ResolveAsync(msel.PlayerViewId.Value, "web", Arg.Any<CancellationToken>()).Throws(VmApiProblem("The view is not found"));
+
+        await Drain();
+
+        Assert.Equal(
+            $"Blueprint could not list the VMs of Player view {msel.PlayerViewId}: The view is not found (status 400)",
+            Assert.Single((await Stored(run.Id)).Results).ActualOutput);
+        await _runner.DidNotReceive().ExecuteAsync(Arg.Any<AutomationActionContext>(), Arg.Any<CancellationToken>());
+    }
+
+    private static Player.Vm.Api.ApiException<Player.Vm.Api.ProblemDetails> VmApiProblem(string title) =>
+        new("Problem response", 400, null, new Dictionary<string, IEnumerable<string>>(),
+            new Player.Vm.Api.ProblemDetails { Status = 400, Title = title }, null);
+
     [Theory]
     [InlineData("nomatch")]
     [InlineData("")]

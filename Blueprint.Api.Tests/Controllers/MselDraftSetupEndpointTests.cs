@@ -272,6 +272,27 @@ public class MselDraftSetupEndpointTests(DatabaseFixture fixture, AiEnabledFacto
         Assert.Null(drafted.AiDraftStage);
     }
 
+    /// <summary>
+    /// A template team and organization without a short name, and two columns whose names differ only in case, do not stop
+    /// a draft: the MSEL is still created.
+    /// </summary>
+    [Fact]
+    public async Task Import_WorksWithUnnamedTeamsAndColumnsThatDifferOnlyInCase()
+    {
+        var (template, _) = await SeedTemplate(usePlayer: true);
+        var unnamedTeam = TestData.Team(template.Id);
+        unnamedTeam.ShortName = null;
+        var unnamedOrganization = TestData.Organization(template.Id);
+        unnamedOrganization.ShortName = null;
+        await Seed(unnamedTeam, unnamedOrganization, TestData.DataField(template.Id, name: "title", displayOrder: 2));
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+
+        var (mselId, _) = await Import(planner, template);
+
+        await using var db = NewContext();
+        Assert.True(await db.Msels.AnyAsync(m => m.Id == mselId, Ct));
+    }
+
     private async Task<(Guid MselId, MselImportResult Result)> Import(TestActor planner, MselEntity template)
     {
         var draft = JsonSerializer.Deserialize<MselDraft>(Draft(), JsonOptions);

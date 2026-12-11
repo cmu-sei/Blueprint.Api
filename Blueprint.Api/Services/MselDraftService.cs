@@ -1335,6 +1335,21 @@ Answer only by calling the tool.";
         public static bool UsesCards(MselEntity template) =>
             template.UseGallery && template.DataFields.Any(f => f.GalleryArticleParameter == nameof(GalleryArticleParameter.CardId));
 
+        /// <summary>
+        /// Items by a name, ignoring case; of two whose names differ only in case, as two columns may, the first is kept, and
+        /// an item without a name is left out, so data a planner can save never breaks the lookup
+        /// </summary>
+        public static Dictionary<string, TValue> ByName<T, TValue>(IEnumerable<T> items, Func<T, string> name, Func<T, TValue> value)
+        {
+            var result = new Dictionary<string, TValue>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in items)
+                if (name(item) is string key)
+                    result.TryAdd(key, value(item));
+            return result;
+        }
+
+        public static Dictionary<string, T> ByName<T>(IEnumerable<T> items, Func<T, string> name) => ByName(items, name, x => x);
+
         public static IEnumerable<DataFieldEntity> DraftedFields(MselEntity template) =>
             template.DataFields
                 .Where(f => !IsServerFilled(f))
@@ -1548,7 +1563,7 @@ Answer only by calling the tool.";
                 draft.Injects = draft.Injects.Take(maxInjects).ToList();
             }
 
-            var fields = DraftedFields(template).ToDictionary(f => f.Name, StringComparer.OrdinalIgnoreCase);
+            var fields = ByName(DraftedFields(template), f => f.Name);
             var droppedColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var unknownCards = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var inject in draft.Injects)

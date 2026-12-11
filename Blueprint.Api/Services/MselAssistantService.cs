@@ -304,7 +304,7 @@ Rules:
             var teams = await _context.Teams.Where(t => t.MselId == mselId).Select(t => new { t.Id, t.ShortName }).ToListAsync(ct);
             var organizationIds = organizations.Where(o => names.Contains(o.ShortName, StringComparer.OrdinalIgnoreCase)).Select(o => o.Id).ToList();
             var teamIds = teams.Where(t => names.Contains(t.ShortName, StringComparer.OrdinalIgnoreCase)
-                && !organizations.Any(o => o.ShortName.Equals(t.ShortName, StringComparison.OrdinalIgnoreCase))).Select(t => t.Id).ToList();
+                && !organizations.Any(o => string.Equals(o.ShortName, t.ShortName, StringComparison.OrdinalIgnoreCase))).Select(t => t.Id).ToList();
             return (teamIds, organizationIds);
         }
 
@@ -839,7 +839,7 @@ Rules:
                 return target;
             var values = cells.Where(c => c.Value != null)
                 .Join(msel.DataFields, c => c.DataFieldId, f => f.Id, (c, f) => (f.Name, c.Value))
-                .ToDictionary(v => v.Name, v => v.Value);
+                .GroupBy(v => v.Name).ToDictionary(g => g.Key, g => g.First().Value);
             var targets = (target ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
             var article = eventType == EventType.Inject && ArticleFields.IsArticle(msel, values);
             if (article && !targets.Contains("Gallery"))
@@ -1334,11 +1334,10 @@ Rules:
             var organizations = msel.Organizations.Select(o => o.ShortName).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var cards = msel.Cards.Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var moves = msel.Moves.Select(m => m.MoveNumber).ToHashSet();
-            var fields = MselDraftRules.DraftedFields(msel).ToDictionary(f => f.Name, StringComparer.OrdinalIgnoreCase);
+            var fields = MselDraftRules.ByName(MselDraftRules.DraftedFields(msel), f => f.Name);
             // every column by name, and the Gallery parameters in use, for the columns a proposal adds or renames
             var columns = msel.DataFields.Select(f => f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var parameters = msel.DataFields.Where(f => !string.IsNullOrEmpty(f.GalleryArticleParameter))
-                .ToDictionary(f => f.GalleryArticleParameter, f => f.Name, StringComparer.OrdinalIgnoreCase);
+            var parameters = MselDraftRules.ByName(msel.DataFields.Where(f => !string.IsNullOrEmpty(f.GalleryArticleParameter)), f => f.GalleryArticleParameter, f => f.Name);
             var integrationsOn = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var pages = msel.Pages.Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             // competency links as "<team short name or empty>|<id number>"
@@ -1483,7 +1482,7 @@ Rules:
                         }
                         change.Target = target.Reference;
                         change.ScenarioEventId = target.Inject.Id;
-                        var current = fields.Values.ToDictionary(f => f.Name, f => target.Inject.DataValues.FirstOrDefault(v => v.DataFieldId == f.Id)?.Value, StringComparer.OrdinalIgnoreCase);
+                        var current = MselDraftRules.ByName(fields.Values, f => f.Name, f => target.Inject.DataValues.FirstOrDefault(v => v.DataFieldId == f.Id)?.Value);
                         // a value the inject already has is no change
                         foreach (var same in change.Values.Where(v => current.GetValueOrDefault(v.Key) == v.Value).Select(v => v.Key).ToList())
                             change.Values.Remove(same);
@@ -1932,7 +1931,7 @@ Rules:
             Situation = Text(change?.Situation),
             SituationTime = Text(change?.SituationTime),
             EventType = Text(change?.EventType),
-            Values = change?.Values == null ? null : new Dictionary<string, string>(change.Values, StringComparer.OrdinalIgnoreCase),
+            Values = change?.Values == null ? null : MselDraftRules.ByName(change.Values, v => v.Key, v => v.Value),
             ScenarioEventId = change?.ScenarioEventId,
             DataType = Text(change?.DataType),
             Options = change?.Options?.ToList(),

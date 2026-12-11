@@ -60,7 +60,7 @@ namespace Blueprint.Api.Services
             }
             foreach (var draftTeam in draft.Teams.Where(t => t.Competencies.Any()))
             {
-                var team = mselEntity.Teams.First(t => t.ShortName.Equals(draftTeam.ShortName, StringComparison.OrdinalIgnoreCase));
+                var team = mselEntity.Teams.First(t => string.Equals(t.ShortName, draftTeam.ShortName, StringComparison.OrdinalIgnoreCase));
                 var existing = new HashSet<Guid>(team.TeamCompetencies.Select(tc => tc.CompetencyId));
                 foreach (var id in draftTeam.Competencies.Where(id => existing.Add(competencies[id].Id)))
                     team.TeamCompetencies.Add(new TeamCompetencyEntity { Id = Guid.NewGuid(), TeamId = team.Id, CompetencyId = competencies[id].Id });
@@ -71,7 +71,7 @@ namespace Blueprint.Api.Services
                 mselEntity.CiteDuties ??= new HashSet<CiteDutyEntity>();
                 foreach (var draftTeam in draft.Teams.Where(t => t.Duties?.Any() == true))
                 {
-                    var team = mselEntity.Teams.First(t => t.ShortName.Equals(draftTeam.ShortName, StringComparison.OrdinalIgnoreCase));
+                    var team = mselEntity.Teams.First(t => string.Equals(t.ShortName, draftTeam.ShortName, StringComparison.OrdinalIgnoreCase));
                     var existing = new HashSet<string>(mselEntity.CiteDuties.Where(d => d.TeamId == team.Id).Select(d => d.Name), StringComparer.OrdinalIgnoreCase);
                     foreach (var duty in draftTeam.Duties.Select(d => d?.Trim()).Where(d => !string.IsNullOrEmpty(d)).Take(6).Where(existing.Add))
                         mselEntity.CiteDuties.Add(new CiteDutyEntity { Id = Guid.NewGuid(), MselId = mselEntity.Id, TeamId = team.Id, Name = duty });
@@ -123,7 +123,7 @@ namespace Blueprint.Api.Services
                     {
                         Id = Guid.NewGuid(),
                         IsShownOnWall = true,
-                        CanPostArticles = team.ShortName.Equals("EXCON", StringComparison.OrdinalIgnoreCase)
+                        CanPostArticles = string.Equals(team.ShortName, "EXCON", StringComparison.OrdinalIgnoreCase)
                     });
                 }
             }

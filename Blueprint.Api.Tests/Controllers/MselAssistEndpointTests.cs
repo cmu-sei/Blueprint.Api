@@ -415,6 +415,32 @@ public class MselAssistEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
         Assert.Null(stored.Purpose);
     }
 
+    /// <summary>
+    /// A team and an organization without a short name, and two columns whose names differ only in case, are data a planner
+    /// can save; Ask AI still answers and applies around them.
+    /// </summary>
+    [Fact]
+    public async Task AskAndApply_WorkWithUnnamedTeamsAndColumnsThatDifferOnlyInCase()
+    {
+        var (msel, _) = await SeedMsel();
+        var unnamedTeam = TestData.Team(msel.Id);
+        unnamedTeam.ShortName = null;
+        var unnamedOrganization = TestData.Organization(msel.Id);
+        unnamedOrganization.ShortName = null;
+        var title = TestData.DataField(msel.Id, name: "Title", displayOrder: 1);
+        var lower = TestData.DataField(msel.Id, name: "title", displayOrder: 2);
+        title.GalleryArticleParameter = "Name";
+        lower.GalleryArticleParameter = "name";
+        await Seed(unnamedTeam, unnamedOrganization, title, lower);
+        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Owner).SeedAsync();
+        Answer(new { reply = "Added", changes = new object[] { new { op = "inject.add", minutes = 5, eventType = "Inject", values = new Dictionary<string, string> { ["Title"] = "Cables cut" } } } });
+
+        var proposal = await Read<MselAssistResult>(await Ask(owner, msel.Id, "Add an inject"));
+        var result = await Read<MselAssistApplyResult>(await Apply(owner, msel.Id, proposal.Changes.ToArray()));
+
+        Assert.All(result.Results, r => Assert.True(r.Applied, r.Error));
+    }
+
     private void Answer(object answer) =>
         _model.InvokeToolAsync(default, default, default, default, default, default)
             .ReturnsForAnyArgs(callInfo =>

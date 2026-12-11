@@ -2,6 +2,8 @@
 // Released under a MIT (SEI)-style license, please see LICENSE.md in the project root for license information or contact permission@sei.cmu.edu for full terms.
 
 using System;
+using AngleSharp.Css.Dom;
+using Ganss.Xss;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
@@ -313,13 +315,49 @@ Answer only by calling the tool.";
         };
 
         // a table keeps the border and spacing the prompts ask for, as small numbers; every other attribute is dropped
-        private static string TableAttributes(Match tag)
+        private static readonly string[] _tableAttributes = ["border", "cellpadding", "cellspacing"];
+
+        // a parser-based allowlist, so no arrangement of brackets or an unterminated tag gets markup past it: tags outside
+        // the list are unwrapped to their text, and those whose content is code or hidden markup go with it
+        private static HtmlSanitizer NewSanitizer()
         {
-            if (tag.Groups[1].Value == "/" || !tag.Groups[2].Value.Equals("table", StringComparison.OrdinalIgnoreCase))
-                return "";
-            return string.Concat(Regex.Matches(tag.Groups[3].Value, @"\b(border|cellpadding|cellspacing)\s*=\s*[""']?(\d{1,2})[""']?", RegexOptions.IgnoreCase)
-                .Select(a => $" {a.Groups[1].Value.ToLower()}=\"{a.Groups[2].Value}\""));
+            var sanitizer = new HtmlSanitizer(new Ganss.Xss.HtmlSanitizerOptions
+            {
+                AllowedTags = _allowedTags,
+                AllowedAttributes = new HashSet<string>(_tableAttributes, StringComparer.OrdinalIgnoreCase),
+                AllowedCssProperties = new HashSet<string>(),
+                AllowedSchemes = new HashSet<string>(),
+                UriAttributes = new HashSet<string>(),
+                AllowedAtRules = new HashSet<CssRuleType>(),
+            })
+            { KeepChildNodes = true };
+            sanitizer.RemovingTag += (_, e) =>
+            {
+                if (_droppedWithContent.Contains(e.Tag.LocalName))
+                    e.Tag.TextContent = "";
+            };
+            sanitizer.PostProcessNode += (_, e) =>
+            {
+                if (e.Node is not AngleSharp.Dom.IElement element)
+                    return;
+                foreach (var name in _tableAttributes)
+                {
+                    var value = element.GetAttribute(name);
+                    if (value != null && (element.LocalName != "table" || !Regex.IsMatch(value.Trim(), @"^\d{1,2}$")))
+                        element.RemoveAttribute(name);
+                    else if (value != null)
+                        element.SetAttribute(name, value.Trim());
+                }
+            };
+            return sanitizer;
         }
+
+        private static readonly HashSet<string> _droppedWithContent = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "script", "style", "noscript", "template", "textarea", "title", "iframe", "object", "embed", "svg", "math", "xmp", "noembed", "noframes"
+        };
+
+        private static readonly HtmlSanitizer _sanitizer = NewSanitizer();
 
         /// <summary>
         /// Keeps the formatting the editor offers and nothing else: unknown tags go, and every attribute goes but a table's
@@ -329,11 +367,7 @@ Answer only by calling the tool.";
         {
             if (string.IsNullOrWhiteSpace(html))
                 return html;
-            html = Regex.Replace(html, @"<(script|style)\b[^>]*>.*?</\1\s*>", "", RegexOptions.IgnoreCase | RegexOptions.Singleline);
-            html = Regex.Replace(html, @"<(/?)([a-zA-Z][a-zA-Z0-9]*)\b([^>]*?)(/?)>", m =>
-                _allowedTags.Contains(m.Groups[2].Value)
-                    ? $"<{m.Groups[1].Value}{m.Groups[2].Value.ToLower()}{TableAttributes(m)}>"
-                    : "");
+            html = _sanitizer.Sanitize(html);
             html = html.Trim();
             // plain text from the model still renders as a paragraph
             return html.StartsWith('<') ? html : $"<p>{html}</p>";

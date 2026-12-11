@@ -30,6 +30,9 @@ namespace Blueprint.Api.Tests.Controllers;
 public class MselBuildEndpointTests(DatabaseFixture fixture, AiEnabledFactory factory)
     : ApiTestBase(fixture, factory), IClassFixture<AiEnabledFactory>
 {
+    private static readonly Cite.Api.Client.TeamType Standard = new() { Id = Guid.NewGuid(), Name = "Standard" };
+    private static readonly Cite.Api.Client.TeamType Contributor = new() { Id = Guid.NewGuid(), Name = MselDraftCite.ScoreContributorType };
+    private static readonly Cite.Api.Client.TeamType Other = new() { Id = Guid.NewGuid(), Name = "Other" };
     private readonly IAiModelClient _model = factory.Model;
     private readonly List<(string System, string Prompt, string Schema)> _calls = new();
     // the outline answer, when a test gives its own
@@ -40,7 +43,8 @@ public class MselBuildEndpointTests(DatabaseFixture fixture, AiEnabledFactory fa
         await base.InitializeAsync();
         _model.ClearSubstitute();
         factory.Cite.ClearSubstitute();
-        factory.Cite.GetTeamTypesAsync(Arg.Any<CancellationToken>()).Returns(new List<Cite.Api.Client.TeamType>());
+        // CITE's stock types, with Standard among them, so a build that leaves teams to the import's default is caught
+        factory.Cite.GetTeamTypesAsync(Arg.Any<CancellationToken>()).Returns(new List<Cite.Api.Client.TeamType> { Standard, Contributor, Other });
         factory.Cite.GetScoringModelsAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool?>(), Arg.Any<CancellationToken>()).Returns(new List<Cite.Api.Client.ScoringModel>());
         // the design and inject steps share the draft tool; the step's system prompt says which is asked for
         _model.InvokeToolAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<System.Text.Json.Nodes.JsonObject>(), Arg.Any<CancellationToken>())
@@ -339,6 +343,23 @@ public class MselBuildEndpointTests(DatabaseFixture fixture, AiEnabledFactory fa
         {
             factory.Images.ClearSubstitute();
         }
+    }
+
+    /// <summary>
+    /// A MSEL built in steps gives its teams the CITE types the one-step draft gives them: participant teams contribute to
+    /// the official score and exercise control is Other, none left at the import's Standard default.
+    /// </summary>
+    [Fact]
+    public async Task Build_GivesTheTeamsTheirCiteTeamTypes()
+    {
+        var (mselId, planner) = await CreateFromDesign(useCite: true);
+        await Read<MselBuildStatus>(await Client(planner).PostAsync($"/api/msels/{mselId}/ai-draft/injects", null, Ct));
+        await Read<MselBuildStatus>(await Client(planner).PostAsync($"/api/msels/{mselId}/ai-draft/finish", null, Ct));
+
+        await using var db = NewContext();
+        var types = await db.Teams.Where(t => t.MselId == mselId).ToDictionaryAsync(t => t.ShortName, t => t.CiteTeamTypeId, Ct);
+        Assert.Equal(Contributor.Id, types["SOC"]);
+        Assert.Equal(Other.Id, types["EXCON"]);
     }
 
     /// <summary>

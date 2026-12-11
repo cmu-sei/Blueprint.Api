@@ -2492,6 +2492,10 @@ namespace Blueprint.Api.Services
                 AddChange(result, "plannerNotes", note);
 
             // the browser opens the MSEL's page under its ID while it is created; one already taken is not reused
+            // the teams are all here now, and the import below gives any team still without a CITE type the default one, so
+            // the types the build means them to have are set before it rather than at Finish
+            if (mselEntity.UseCite)
+                await MselDraftCite.SetTeamTypesAsync(mselEntity, _citeApiClient, (field, message) => AddChange(result, field, message), ct);
             var mselId = build.MselId is Guid wanted && wanted != Guid.Empty && !await _context.Msels.AnyAsync(m => m.Id == wanted, ct) ? wanted : (Guid?)null;
             var imported = await ImportEntityAsync(mselEntity, result, ct, mselId);
             await ShareDraftAsync(imported, ct);

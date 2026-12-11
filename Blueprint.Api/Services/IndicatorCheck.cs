@@ -24,12 +24,12 @@ namespace Blueprint.Api.Services
         private const string Dot = @"(?:\.|\[\.\])";
         private static readonly Regex _dataUri = new(@"data:[^""'\s>)]*", RegexOptions.IgnoreCase);
         private static readonly Regex _email = new(@"(?<![\w.%+-])[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?" + Dot + @")+[A-Za-z]{2,24}(?![\w-])");
-        private static readonly Regex _ipv4 = new(@"(?<![\w.\[\]-])(\d{1,3})" + Dot + @"(\d{1,3})" + Dot + @"(\d{1,3})" + Dot + @"(\d{1,3})(?:/(\d{1,2}))?(?![\w-]|\.\d|\[\.\]\d)");
+        private static readonly Regex _ipv4 = new(@"(?<![\w.\]-])(?<![A-Za-z0-9]/)(\d{1,3})" + Dot + @"(\d{1,3})" + Dot + @"(\d{1,3})" + Dot + @"(\d{1,3})(?:/(\d{1,2}))?(?![\w-]|\.\d|\[\.\]\d)");
         private static readonly Regex _ipv6 = new(@"(?<![\w:.])(?:[0-9A-Fa-f]{1,4})?(?::[0-9A-Fa-f]{0,4}){2,7}(?:/(\d{1,3}))?(?![\w:])");
         private static readonly Regex _hash = new(@"(?<![0-9A-Za-z])(?:[0-9A-Fa-f]{64}|[0-9A-Fa-f]{40}|[0-9A-Fa-f]{32})(?![0-9A-Za-z])");
         private static readonly Regex _domain = new(@"(?<![\w@.-])(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?" + Dot + @")+([A-Za-z]{2,24})(?![\w-]|\.\w|\[\.\]\w)");
         // a number that follows one of these is a version, build, section or step, not an address
-        private static readonly Regex _notAnAddress = new(@"\b(?:version|ver\.?|build|release|rev\.?|section|para\.?|paragraph|step)\s*$|§\s*$", RegexOptions.IgnoreCase);
+        private static readonly Regex _notAnAddress = new(@"\b(?:version|ver\.?|v|build|release|rev\.?|section|para\.?|paragraph|step|patch|firmware|driver|sdk|kb)\s*$|§\s*$", RegexOptions.IgnoreCase);
 
         // the top-level domains a real domain in a document ends with; others (exe, pdf, js, md, sh, zip ...) are file names
         private static readonly HashSet<string> _realTlds = new(StringComparer.OrdinalIgnoreCase)
@@ -42,6 +42,8 @@ namespace Blueprint.Api.Services
         };
         // reserved for documentation and tests: a domain under one of these is checked against the set too
         private static readonly HashSet<string> _reservedTlds = new(StringComparer.OrdinalIgnoreCase) { "example", "test", "invalid" };
+        // names of technologies written as all capitals with a dot, which are not domains
+        private static readonly HashSet<string> _capitalNames = new(StringComparer.OrdinalIgnoreCase) { "ASP.NET", "ADO.NET", "VB.NET", "WWW.NET" };
         // the SVG namespace and the like, which are not the scenario's
         private static readonly string[] _allowed = ["w3.org", "www.w3.org", "xmlsoap.org", "openxmlformats.org"];
 
@@ -192,8 +194,12 @@ namespace Blueprint.Api.Services
                     // a network the set's hosts are on, or one holding a set address, stands
                     if (_networks.Contains(network) || _addresses.Any(a => IPAddress.TryParse(a, out var x) && network.Contains(x)) || IsHarmless(address))
                         return null;
-                    var pool = MselIndicatorRules.IsPrivate(address) && _networkPool.Any() ? _networkPool : null;
-                    return pool == null ? null : ("network", Pick(pool, network.ToString()));
+                    // a private network becomes one the hosts are on, a public one the network of an adversary address
+                    var pool = MselIndicatorRules.IsPrivate(address)
+                        ? _networkPool
+                        : _adversaryPool.Where(a => IPAddress.TryParse(a, out var x) && x.AddressFamily == AddressFamily.InterNetwork)
+                            .Select(a => new IPNetwork(MaskedAddress(IPAddress.Parse(a), prefix), prefix).ToString()).Distinct().ToList();
+                    return pool.Any() ? ("network", Pick(pool, network.ToString())) : null;
                 }
                 if (_addresses.Contains(address.ToString()) || IsHarmless(address) || _networks.Any(n => n.BaseAddress.Equals(address)))
                     return null;
@@ -225,8 +231,10 @@ namespace Blueprint.Api.Services
             public (string, string)? Domain(string value, string tld)
             {
                 var plain = value.Replace("[.]", ".").ToLowerInvariant();
-                // ASP.NET and the like, written in capitals, are names, not domains
-                if (!value.Any(char.IsLower) || !IsDomainToCheck(plain))
+                // ASP.NET and the like are names, and so is code such as System.Net or System.IO, whose last part is capitalised
+                // as a domain's never is in mixed-case text; a domain written all in capitals, as in an alert, is still checked
+                var allCapitals = !value.Any(char.IsLower);
+                if ((allCapitals && _capitalNames.Contains(value.Replace("[.]", "."))) || (!allCapitals && tld.Any(char.IsUpper)) || !IsDomainToCheck(plain))
                     return null;
                 if (_allowed.Concat(_domains).Any(d => plain == d.ToLowerInvariant() || plain.EndsWith("." + d.ToLowerInvariant())))
                     return null;

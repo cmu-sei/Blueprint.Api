@@ -284,6 +284,37 @@ public class MselIndicatorsTests
     }
 
     /// <summary>
+    /// Product versions after a slash, four-part versions after a version word, and code names such as System.Net are not
+    /// indicators, and are left as written.
+    /// </summary>
+    [Fact]
+    public void Enforce_LeavesVersionsAndCodeNamesAlone()
+    {
+        const string html = "<p>User-Agent Mozilla/5.0 Chrome/124.0.0.0 Safari/537.36; patch 4.1.2.3, firmware 2.0.1.7, KB 5.0.3.1; " +
+            "the loader calls System.Net and System.IO, and ASP.NET serves it.</p>";
+        var replaced = new List<IndicatorCheck.Replacement>();
+
+        Assert.Equal(html, IndicatorCheck.Enforce(html, Set(), [], replaced));
+        Assert.Empty(replaced);
+    }
+
+    /// <summary>
+    /// A public network, an address in brackets and a domain written in capitals are indicators too: each becomes one of the
+    /// set's, the network the matching network of an adversary address.
+    /// </summary>
+    [Fact]
+    public void Enforce_ChecksPublicNetworksBracketedAddressesAndCapitalisedDomains()
+    {
+        const string html = "<p>Block 45.9.148.0/24 ([45.9.148.3]) and EVIL-C2.RU now.</p>";
+        var replaced = new List<IndicatorCheck.Replacement>();
+
+        var result = IndicatorCheck.Enforce(html, Set(), [], replaced);
+
+        Assert.Equal("<p>Block 203.0.113.0/24 ([203.0.113.10]) and update-check.example now.</p>", result);
+        Assert.Equal(3, replaced.Count);
+    }
+
+    /// <summary>
     /// Each inject keeps only the set's values, its techniques as ID and name, the CTI event layout on at most five Intel
     /// articles, and IP Address and Network columns from the set: the model's where the set has it, else the row's own indicator.
     /// </summary>

@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Xunit.Sdk;
 
 namespace Blueprint.Api.Tests.Support;
 
@@ -32,7 +33,7 @@ namespace Blueprint.Api.Tests.Support;
 /// in order to win.
 /// </para>
 /// </remarks>
-public class CompositionFactory(DatabaseFixture database) : BlueprintAppFactory(database)
+public class CompositionFactory(DatabaseFixture database, IMessageSink diagnostics) : BlueprintAppFactory(database, diagnostics)
 {
     private IServiceCollection _live;
     private List<ServiceDescriptor> _snapshot;

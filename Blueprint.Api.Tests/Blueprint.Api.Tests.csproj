@@ -19,8 +19,7 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <Using Include="NSubstitute" />
-    <!-- The shared harness in Support/Shared (agent-docs/api-testing). -->
-    <Using Include="Crucible.Api.Testing" />
+    <Using Include="Crucible.Common.Testing" />
   </ItemGroup>
 
   <ItemGroup>
@@ -33,11 +32,9 @@
     <PackageReference Include="coverlet.MTP" />
     <!-- The four sibling Crucible API clients and the xAPI service, substituted in the per-class factory. -->
     <PackageReference Include="NSubstitute" />
-    <!-- Hosts Blueprint.Api in process over TestServer, so the tests drive the real Startup. -->
-    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
-    <PackageReference Include="Testcontainers.PostgreSql" />
-    <!-- App extra: dials MainHub over a real HubConnection the way blueprint.ui does (Hubs/MainHubConnectionTests). -->
-    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
+    <!-- Hosts Blueprint.Api in process over TestServer, so the tests drive the real Startup, on a PostgreSQL
+         database per test; brings the SignalR client Hubs/MainHubConnectionTests dials MainHub with. -->
+    <PackageReference Include="Crucible.Common.Testing" />
   </ItemGroup>
 
   <ItemGroup>

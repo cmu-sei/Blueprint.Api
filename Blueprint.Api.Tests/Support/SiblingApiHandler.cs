@@ -8,7 +8,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 
-// App extra: the shared StubHttpMessageHandler, refusing anything unarranged, behind a DelegatingHandler
+// App extra: the package's StubHttpMessageHandler, refusing anything unarranged, behind a DelegatingHandler
 // that adds what only blueprint's concurrency tests need: Yields, Holds and HoldsUntil, and MaxInFlight.
 // The route rules (Answers, AnswersOnce, AnswersJson, Throws) and the request record are the shared
 // handler's; this class forwards them so the tests keep one object to arrange and read.

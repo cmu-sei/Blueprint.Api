@@ -23,20 +23,14 @@ namespace Blueprint.Api.Tests.Support;
 /// </remarks>
 internal static class TestConfiguration
 {
-    /// <summary>The <c>iss</c> claim every authenticated test request carries, as Keycloak's tokens do.</summary>
+    /// <summary>
+    /// The <c>iss</c> claim every authenticated test request carries, as Keycloak's tokens do. The app factory
+    /// hands it to <c>AddTestAuthentication</c>.
+    /// </summary>
     public const string Issuer = "https://localhost:8443/realms/crucible";
 
     public static Dictionary<string, string> Values => new()
     {
-        // XApiService.EnsureAgentInitialized reads the caller's iss claim with First, so an xAPI-enabled
-        // host needs it on every authenticated request (the shared TestAuthHandler mints it from this key).
-        [TestAuthHandler.IssuerKey] = Issuer,
-
-        // Startup.Configure promotes a ?bearer= query parameter into Authorization: Bearer <token>;
-        // reading the user from that header is what lets MiddlewareTests observe the promotion. Every other
-        // test addresses itself with X-Test-User, which wins.
-        [TestAuthHandler.UserFromBearerKey] = "true",
-
         // One host serves a whole test class, and UserClaimsService caches a user's claims in the host-wide
         // IMemoryCache keyed on user id alone, so cached claims would let one test's permissions answer
         // another test's request. UserClaimsServiceTests drive the cache directly.

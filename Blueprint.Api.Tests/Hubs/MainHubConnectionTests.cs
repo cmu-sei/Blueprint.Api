@@ -183,48 +183,20 @@ public class MainHubConnectionTests(DatabaseFixture fixture, BlueprintAppFactory
             .ToList();
 
     /// <summary>
-    /// A connection to the in-memory host over a WebSocket, authenticated as <paramref name="actor"/> and
-    /// routed to this test's database.
+    /// A connection to the in-memory host, authenticated as <paramref name="actor"/> and routed to this
+    /// test's database (<c>HubConnectionFor</c>).
     /// </summary>
     /// <remarks>
-    /// WebSockets, with the negotiate skipped, because the hub invocation then runs inside the upgrade
-    /// request, which carries the actor's and the session's headers, so <c>TestDatabaseScope</c> resolves this
-    /// test's database for anything the hub reads. Under long polling an invocation arrives outside any
-    /// request, where <c>BlueprintAppFactory</c>'s registration falls back to the host's own database.
+    /// Over a WebSocket, with the negotiate skipped, so the hub invocation runs inside the upgrade request,
+    /// which carries the actor's and the session's headers, and anything the hub reads comes from this
+    /// test's database. Under long polling an invocation arrives outside any request, where
+    /// <c>BlueprintAppFactory</c>'s registration falls back to the host's own database.
     /// </remarks>
-    private HubConnection Connect(TestActor actor)
-    {
-        var session = SessionHeader();
-
-        return new HubConnectionBuilder()
-            .WithUrl(
-                new Uri(Factory.Server.BaseAddress, HubPath.TrimStart('/')),
-                options =>
-                {
-                    options.Transports = HttpTransportType.WebSockets;
-                    options.SkipNegotiation = true;
-                    options.WebSocketFactory = async (context, ct) =>
-                    {
-                        var client = Factory.Server.CreateWebSocketClient();
-                        client.ConfigureRequest = request =>
-                        {
-                            request.Headers[TestAuthHandler.UserHeader] = actor.Id.ToString();
-                            request.Headers[TestAuthHandler.NameHeader] = actor.Name;
-                            request.Headers[TestDatabaseScope.HeaderName] = session;
-                        };
-
-                        return await client.ConnectAsync(context.Uri, ct);
-                    };
-                })
-            .Build();
-    }
-
-    /// <remarks>
-    /// <see cref="ApiTestBase"/> keeps the session id private and stamps it on the clients it hands
-    /// out, so reading it back off one is how a connection built here joins the same database.
-    /// </remarks>
-    private string SessionHeader() =>
-        Client().DefaultRequestHeaders.GetValues(TestDatabaseScope.HeaderName).First();
+    private HubConnection Connect(TestActor actor) =>
+        HubConnectionFor(
+            HubPath.TrimStart('/'),
+            (TestAuthHandler.UserHeader, actor.Id.ToString()),
+            (TestAuthHandler.NameHeader, actor.Name));
 
     /// <summary>The names in a presence state's <c>users</c>, in the order the hub sent them.</summary>
     private static List<string> Users(JsonElement state) =>

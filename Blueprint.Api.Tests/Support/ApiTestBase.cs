@@ -35,7 +35,7 @@ namespace Blueprint.Api.Tests.Support;
 public abstract class ApiTestBase(DatabaseFixture fixture, BlueprintAppFactory factory)
     : ApiTestBase<BlueprintContext>(fixture, factory)
 {
-    private readonly List<(Guid SessionId, HttpClient Client)> _emailClients = [];
+    private readonly List<HttpClient> _emailClients = [];
 
     protected DatabaseFixture Fixture { get; } = fixture;
 
@@ -51,7 +51,7 @@ public abstract class ApiTestBase(DatabaseFixture fixture, BlueprintAppFactory f
     protected HttpClient RootClient => Client(Root);
 
     /// <summary>What the application broadcast through <c>MainHub</c> during this test.</summary>
-    protected HubRecorder<MainHub> Hub => Factory.Hub;
+    protected HubRecorder<MainHub> Hub => Factory.HubRecording;
 
     /// <summary>
     /// The options the application serializes its responses with, taken from the running host: <c>Startup</c>
@@ -80,16 +80,12 @@ public abstract class ApiTestBase(DatabaseFixture fixture, BlueprintAppFactory f
     {
         ArgumentNullException.ThrowIfNull(actor);
 
-        // A route of its own to this test's database, so the client is independent of the cached ones.
-        var sessionId = Guid.NewGuid();
-        TestDatabaseScope.Register(sessionId, Session);
-
         var client = Factory.CreateClient();
-        client.DefaultRequestHeaders.Add(TestDatabaseScope.HeaderName, sessionId.ToString());
+        client.DefaultRequestHeaders.Add(TestSessions.HeaderName, SessionId);
         client.DefaultRequestHeaders.Add(TestAuthHandler.UserHeader, actor.Id.ToString());
         client.DefaultRequestHeaders.Add(TestAuthHandler.NameHeader, actor.Name);
         client.DefaultRequestHeaders.Add(TestAuthHandler.EmailHeader, email);
-        _emailClients.Add((sessionId, client));
+        _emailClients.Add(client);
 
         return client;
     }
@@ -109,9 +105,9 @@ public abstract class ApiTestBase(DatabaseFixture fixture, BlueprintAppFactory f
 
     public override async ValueTask DisposeAsync()
     {
-        foreach (var (sessionId, client) in _emailClients)
+        // Before the base, which waits for the session's requests to finish and then closes it.
+        foreach (var client in _emailClients)
         {
-            TestDatabaseScope.Release(sessionId);
             client.Dispose();
         }
 

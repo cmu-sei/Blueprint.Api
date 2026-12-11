@@ -582,6 +582,9 @@ Rules:
                 case MselAssistRules.IntegrationAdd:
                     await TurnOnAsync(mselId, change, ct);
                     await ReloadColumnsAsync(state, mselId, ct);
+                    // the snapshot the later changes read is untracked, so it is told too: an article added after Gallery
+                    // is turned on in the same apply is sent to Gallery
+                    TurnOn(state.Msel, change.Integration);
                     break;
                 case MselAssistRules.InjectAdd:
                 {
@@ -714,6 +717,18 @@ Rules:
             msel.ModifiedBy = userId;
             msel.DateModified = DateTime.UtcNow;
             await _context.SaveChangesAsync(ct);
+        }
+
+        private static void TurnOn(MselEntity msel, string integration)
+        {
+            switch (integration)
+            {
+                case "Player": msel.UsePlayer = true; break;
+                case "Steamfitter": msel.UseSteamfitter = true; break;
+                case "Caster": msel.UseCaster = true; break;
+                case "Gallery": msel.UseGallery = true; break;
+                case "Cite": msel.UseCite = true; break;
+            }
         }
 
         // a column added or changed in this apply is one the injects after it write to

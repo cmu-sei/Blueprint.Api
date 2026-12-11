@@ -303,6 +303,8 @@ public class MselAssistEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
         Assert.Contains(stored.DataFields, f => f.GalleryArticleParameter == "SourceType");
         var source = stored.DataFields.Single(f => f.GalleryArticleParameter == "SourceType");
         Assert.Equal("News", await db.DataValues.Where(v => v.DataFieldId == source.Id && v.ScenarioEventId == existing.Id).Select(v => v.Value).SingleAsync(Ct));
+        // Gallery went on earlier in the same apply, so the row the edit makes an article is sent to Gallery
+        Assert.Contains("Gallery", await db.ScenarioEvents.Where(e => e.Id == existing.Id).Select(e => e.IntegrationTarget).SingleAsync(Ct) ?? "");
         Assert.Equal(contributor.Id, stored.Teams.Single(t => t.ShortName == "BLUE").CiteTeamTypeId);
         Assert.Equal(other.Id, stored.Teams.Single(t => t.ShortName == "EXCON").CiteTeamTypeId);
         Assert.Equal("CISA NCISS", stored.ScoringModel.Description);

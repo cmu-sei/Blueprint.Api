@@ -22,9 +22,9 @@ Permissions can be applied to Users by grouping them into Roles. System Roles ar
   - Content Developer - Has the `CreateMsels`, `ViewMsels`, `EditMsels`, and `ManageMsels` Permissions. These are global Permissions, so Users in this Role can create MSELs and view, edit, manage, and push any MSEL, not only their own. They can't change global settings.
   - Observer - Has every View Permission, such as `ViewMsels`. Users in this role can view all MSELs, but cannot make any changes.
 
-  These are the seeded defaults. Users with the `ManageRoles` Permission can change the Permissions of the Content Developer and Observer Roles.
+  These are the seeded defaults. Users with the `ManageRoles` Permission can change the Permissions of the Content Developer and Observer Roles, but can only give a Role Permissions they hold themselves.
 
-  Custom System Roles can be created by Users with the `ManageRoles` Permission that include whatever Permissions are desired for that Role. This can be done in the Roles section of the Administration area.
+  Custom System Roles can be created by Users with the `ManageRoles` Permission that include whatever Permissions they hold themselves. This can be done in the Roles section of the Administration area.
 
 A User can be assigned a Role in the Users section of the Administration area.
 

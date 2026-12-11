@@ -103,7 +103,9 @@ Higher concurrency improves MSEL push performance but consumes more database con
 * ViewInjectTypes, ViewCatalogs, ViewGalleryCards
 * ViewCiteActions, ViewCiteDuties
 * ViewUsers, ViewRoles, ViewGroups
-* ViewCompetencyFrameworks
+* ViewCompetencyFrameworks, ViewPlayerApplications
+
+The seed gives Observer every Permission whose name starts with `View`, so new View Permissions join it automatically.
 
 ## MSEL-Specific Roles
 

@@ -9,6 +9,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using AngleSharp.Dom;
 using AngleSharp.Html.Parser;
+using Ganss.Xss;
 
 namespace Blueprint.Api.Services
 {
@@ -42,7 +43,7 @@ namespace Blueprint.Api.Services
             var document = Parser.ParseDocument($"<body>{html}</body>");
             var body = document.Body;
 
-            var removed = body.QuerySelectorAll("script, style, link, meta, iframe, object, embed").ToList();
+            var removed = body.QuerySelectorAll("script, style, link, meta, iframe, object, embed, noscript, template").ToList();
             foreach (var element in removed)
                 element.Remove();
             if (removed.Count > 0)
@@ -87,7 +88,7 @@ namespace Blueprint.Api.Services
                 }
             }
 
-            var prepared = body.InnerHtml.Trim();
+            var prepared = Sanitize(body.InnerHtml, notes).Trim();
             return paperWidth.HasValue ? OnPaper(prepared, paperWidth.Value) : prepared;
         }
 
@@ -199,6 +200,55 @@ namespace Blueprint.Api.Services
             var end = dataUri.IndexOfAny([';', ',']);
             var type = end > 5 ? dataUri[5..end] : "";
             return string.IsNullOrWhiteSpace(type) ? "image/png" : type;
+        }
+
+        // what an article may hold once the corrections above are made; everything else is removed, so a construct the
+        // steps above do not know (a noscript, a javascript: link, a form) cannot carry active content into Gallery
+        private static readonly string[] _droppedWithContent =
+        [
+            "script", "style", "noscript", "template", "textarea", "title", "iframe", "frame", "frameset", "object", "embed",
+            "applet", "svg", "math", "xmp", "noembed", "noframes", "form", "button", "select", "input", "option", "base", "link", "meta"
+        ];
+        private static readonly Regex _imageDataUri = new(@"^data:image/(png|jpe?g|gif|webp|svg\+xml)[;,]", RegexOptions.IgnoreCase);
+
+        private static string Sanitize(string html, List<string> notes)
+        {
+            var sanitizer = new HtmlSanitizer { KeepChildNodes = true };
+            foreach (var tag in _droppedWithContent)
+                sanitizer.AllowedTags.Remove(tag);
+            sanitizer.AllowedTags.Add("font");
+            sanitizer.AllowedAttributes.Add("face");
+            sanitizer.AllowedAttributes.Remove("style");
+            sanitizer.AllowedAttributes.Remove("action");
+            sanitizer.AllowedAttributes.Remove("formaction");
+            sanitizer.AllowedSchemes.Clear();
+            sanitizer.AllowedSchemes.Add("https");
+            sanitizer.AllowedSchemes.Add("http");
+            sanitizer.AllowedSchemes.Add("mailto");
+            sanitizer.AllowedSchemes.Add("data");
+            var removed = 0;
+            sanitizer.RemovingTag += (_, e) =>
+            {
+                if (Array.IndexOf(_droppedWithContent, e.Tag.LocalName) >= 0)
+                    e.Tag.TextContent = "";
+                removed++;
+            };
+            sanitizer.RemovingAttribute += (_, _) => removed++;
+            // a data: URI is an embedded picture on an image and nothing anywhere else
+            sanitizer.FilterUrl += (_, e) =>
+            {
+                if (e.OriginalUrl.TrimStart().StartsWith("data:", StringComparison.OrdinalIgnoreCase)
+                    && !(e.Tag.LocalName == "img" && _imageDataUri.IsMatch(e.OriginalUrl.TrimStart())))
+                    e.SanitizedUrl = null;
+                // an image is embedded or an https link, as the step above keeps them
+                else if (e.Tag.LocalName == "img" && !e.OriginalUrl.TrimStart().StartsWith("data:", StringComparison.OrdinalIgnoreCase)
+                    && !e.OriginalUrl.TrimStart().StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                    e.SanitizedUrl = null;
+            };
+            var sanitized = sanitizer.Sanitize(html);
+            if (removed > 0)
+                notes.Add($"Removed {removed} {(removed == 1 ? "element or attribute" : "elements or attributes")} that Gallery does not allow.");
+            return sanitized;
         }
 
         private static string Shorten(string value) => value.Length <= 60 ? value : value[..60] + "...";

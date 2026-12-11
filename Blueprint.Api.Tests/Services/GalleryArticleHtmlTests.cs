@@ -31,6 +31,33 @@ public class GalleryArticleHtmlTests
         Assert.Contains(_notes, n => n.Contains("Removed 1 event handler"));
     }
 
+    /// <summary>
+    /// What the removal steps do not name is still not kept: a javascript: or data: link, a noscript whose text the
+    /// browser would parse as markup, and a form all go; an https link and an external https image stay.
+    /// </summary>
+    [Theory]
+    [InlineData("<p><a href=\"javascript:alert(1)\">Read more</a></p>", "<p><a>Read more</a></p>")]
+    [InlineData("<p><a href=\" JaVaScRiPt:alert(1)\">Read more</a></p>", "<p><a>Read more</a></p>")]
+    [InlineData("<p><a href=\"data:text/html,<script>alert(1)</script>\">Read more</a></p>", "<p><a>Read more</a></p>")]
+    [InlineData("<form action=\"https://evil.example\"><button>Go</button></form><p>Text</p>", "<p>Text</p>")]
+    [InlineData("<p><a href=\"https://news.example/story\">Read more</a></p>", "<p><a href=\"https://news.example/story\">Read more</a></p>")]
+    [InlineData("<img src=\"https://news.example/photo.jpg\" alt=\"Harbour\">", "<img src=\"https://news.example/photo.jpg\" alt=\"Harbour\">")]
+    public void Prepare_KeepsOnlyWhatTheAllowlistNames(string input, string expected)
+    {
+        Assert.Equal(expected, GalleryArticleHtml.Prepare(input, _notes));
+    }
+
+    /// <summary>A noscript is parsed one way here and another in a browser, so it goes with all it holds.</summary>
+    [Fact]
+    public void Prepare_LeavesNoImageOrHandlerFromANoscript()
+    {
+        var html = GalleryArticleHtml.Prepare("<noscript><p title=\"</noscript><img src=x onerror=alert(1)>\"></noscript>", _notes);
+
+        Assert.DoesNotContain("<img", html);
+        Assert.DoesNotContain("onerror", html);
+        Assert.DoesNotContain("noscript", html);
+    }
+
     [Fact]
     public void Prepare_KeepsTheEmailStyleMarkupGalleryShows()
     {

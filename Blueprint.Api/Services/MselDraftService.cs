@@ -1488,6 +1488,16 @@ Answer only by calling the tool.";
                 .ToList();
             if (!draft.Moves.Any() || draft.Moves[0].StartMinutes > 0)
             {
+                // the model may have numbered a later move 0; it and every move after it step up one, with the CITE actions
+                // that name them, so the added move neither collides with it nor drops it as a duplicate
+                if (draft.Moves.Any(m => m.MoveNumber <= 0))
+                {
+                    var shift = 1 - draft.Moves.Min(m => m.MoveNumber);
+                    foreach (var move in draft.Moves)
+                        move.MoveNumber += shift;
+                    foreach (var action in draft.CiteActions ?? new List<MselDraftCiteAction>())
+                        action.MoveNumber += shift;
+                }
                 draft.Moves.Insert(0, new MselDraftMove { MoveNumber = 0, Description = "Start of exercise", StartMinutes = 0 });
                 warnings.Add("Added a move at minute 0 so every inject belongs to a move.");
             }

@@ -2517,6 +2517,8 @@ namespace Blueprint.Api.Services
             // the template supplies the columns, teams, integrations and pages; the draft supplies the moves and rows
             var mselEntity = await LoadMselGraphAsync(template.Id, ct);
             await WithholdCasterCopyAsync(mselEntity, template.Id, hasEditMselsPermission, ct);
+            // a source built with AI hands over no build: the draft imported here is the whole MSEL
+            ClearAiBuild(mselEntity);
             MselDraftRules.AddDraftFields(mselEntity);
             MselDraftBuilder.PrepareShell(mselEntity, draft, competencies);
             // the ATT&CK techniques the injects name go into the MSEL's pool and its technique column

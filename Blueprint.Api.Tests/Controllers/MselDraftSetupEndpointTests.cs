@@ -250,6 +250,28 @@ public class MselDraftSetupEndpointTests(DatabaseFixture fixture, AiEnabledFacto
         Assert.Equal(editsTemplate, await db.MselCasterExports.AnyAsync(e => e.MselId == mselId, Ct));
     }
 
+    /// <summary>A template that was itself built with AI, even one left mid-build, hands no build state to the draft.</summary>
+    [Fact]
+    public async Task Import_DropsTheSourcesAiBuild()
+    {
+        var (template, _) = await SeedTemplate(usePlayer: false);
+        await using (var db = NewContext())
+        {
+            var msel = await db.Msels.SingleAsync(m => m.Id == template.Id, Ct);
+            msel.AiDraft = "{\"templateMselId\":\"" + Guid.NewGuid() + "\"}";
+            msel.AiDraftStage = MselBuildStage.Injects;
+            await db.SaveChangesAsync(Ct);
+        }
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+
+        var (mselId, _) = await Import(planner, template);
+
+        await using var check = NewContext();
+        var drafted = await check.Msels.SingleAsync(m => m.Id == mselId, Ct);
+        Assert.Null(drafted.AiDraft);
+        Assert.Null(drafted.AiDraftStage);
+    }
+
     private async Task<(Guid MselId, MselImportResult Result)> Import(TestActor planner, MselEntity template)
     {
         var draft = JsonSerializer.Deserialize<MselDraft>(Draft(), JsonOptions);

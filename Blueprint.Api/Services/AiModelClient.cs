@@ -137,6 +137,9 @@ malware, or step-by-step attack instructions; the scenario does not need them.";
             JsonElement input = default;
             var markupRetried = false;
             var eagerRetried = false;
+            // the model asked; after a refusal, the fallback, which goes through the same handling, so a fallback that refuses
+            // strict mode or effort is asked again without them
+            var modelId = model.ModelId;
             for (var attempt = 1; ; attempt++)
             {
                 if (attempt > 5)
@@ -144,7 +147,7 @@ malware, or step-by-step attack instructions; the scenario does not need them.";
                 JsonElement response;
                 try
                 {
-                    response = await InvokeAsync(client, model.ModelId, body, toolName, ct);
+                    response = await SendAsync(client, modelId, body, toolName, ct);
                 }
                 catch (AmazonBedrockRuntimeException ex) when (Refuses(ex, body))
                 {
@@ -170,7 +173,7 @@ malware, or step-by-step attack instructions; the scenario does not need them.";
                     }
                     if (!dropped.Any())
                         throw;
-                    _logger.LogInformation("{Model} refused {Fields}; asking without them: {Message}", model.ModelId, string.Join(", ", dropped), ex.Message);
+                    _logger.LogInformation("{Model} refused {Fields}; asking without them: {Message}", modelId, string.Join(", ", dropped), ex.Message);
                     continue;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not UnreadableAnswerException
@@ -179,7 +182,7 @@ malware, or step-by-step attack instructions; the scenario does not need them.";
                     // the stream failed while the answer was constrained to its schema; a schema too large for strict mode fails
                     // this way, so ask once more without it
                     _logger.LogWarning(ex, "The {Tool} answer from {Model} failed with strict mode ({Type}: {Message}); asking again without it",
-                        toolName, model.ModelId, ex.GetType().Name, ex.Message);
+                        toolName, modelId, ex.GetType().Name, ex.Message);
                     body["tools"][0].AsObject().Remove("strict");
                     body["tools"][0]["input_schema"] = inputSchema.DeepClone();
                     continue;
@@ -188,14 +191,18 @@ malware, or step-by-step attack instructions; the scenario does not need them.";
                 {
                     // streamed as written, the tool input is not checked before it arrives, and the model wrote JSON that does not
                     // parse; asked again without it, Bedrock checks the input before it is sent
-                    _logger.LogWarning("The {Tool} answer from {Model} was not valid JSON; asking again without eager streaming", toolName, model.ModelId);
+                    _logger.LogWarning("The {Tool} answer from {Model} was not valid JSON; asking again without eager streaming", toolName, modelId);
                     body["tools"][0].AsObject().Remove("eager_input_streaming");
                     eagerRetried = true;
                     continue;
                 }
                 // a safety classifier can decline training content; one retry on another model, as the Claude API's own fallback does
-                if (StopReason(response) == "refusal" && !string.IsNullOrWhiteSpace(model.FallbackModelId))
-                    response = await InvokeAsync(client, model.FallbackModelId, body, toolName, ct);
+                if (StopReason(response) == "refusal" && !string.IsNullOrWhiteSpace(model.FallbackModelId) && modelId != model.FallbackModelId)
+                {
+                    _logger.LogInformation("{Model} declined the {Tool} request; asking {Fallback}", modelId, toolName, model.FallbackModelId);
+                    modelId = model.FallbackModelId;
+                    continue;
+                }
 
                 input = ReadToolInput(response);
                 // a model sometimes writes the tool input in its own call markup, <parameter name="...">, inside the JSON,
@@ -204,7 +211,7 @@ malware, or step-by-step attack instructions; the scenario does not need them.";
                 {
                     if (markupRetried)
                         throw new InvalidOperationException("The model's answer came back garbled twice. Draft again.");
-                    _logger.LogWarning("The {Tool} answer from {Model} was written in tool-call markup near: {Excerpt}; asking again", toolName, model.ModelId, MarkupExcerpt(input));
+                    _logger.LogWarning("The {Tool} answer from {Model} was written in tool-call markup near: {Excerpt}; asking again", toolName, modelId, MarkupExcerpt(input));
                     body["system"] = body["system"].GetValue<string>() + "\n\n" + JsonOnly;
                     markupRetried = true;
                     continue;
@@ -218,7 +225,7 @@ malware, or step-by-step attack instructions; the scenario does not need them.";
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // the answer was paid for; what reads it next copes with what the repair could not fix
-                _logger.LogWarning(ex, "Could not repair the {Tool} answer from {Model}; using it as written", toolName, model.ModelId);
+                _logger.LogWarning(ex, "Could not repair the {Tool} answer from {Model}; using it as written", toolName, modelId);
                 return input;
             }
         }
@@ -445,6 +452,10 @@ malware, or step-by-step attack instructions; the scenario does not need them.";
             }
             return node;
         }
+
+        /// <summary>One ask of one model, the seam the retry and fallback handling above is tested through</summary>
+        protected virtual Task<JsonElement> SendAsync(AmazonBedrockRuntimeClient client, string modelId, JsonObject body, string toolName, CancellationToken ct) =>
+            InvokeAsync(client, modelId, body, toolName, ct);
 
         // Streams the answer, so a long one is not cut off by the request timeout, and returns it as one message.
         private async Task<JsonElement> InvokeAsync(AmazonBedrockRuntimeClient client, string modelId, JsonObject body, string toolName, CancellationToken ct)

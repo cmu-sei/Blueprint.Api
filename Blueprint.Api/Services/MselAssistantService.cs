@@ -265,10 +265,32 @@ Rules:
                     || ex.GetType().Name.StartsWith("EntityNotFoundException"))
                 {
                     outcome.Error = ex is ForbiddenException ? "You do not have permission to make this change." : ex.Message;
+                    // a refused change may have edited tracked rows before it threw; the next change's save must not write them
+                    DiscardPendingChanges();
                 }
                 result.Results.Add(outcome);
             }
             return result;
+        }
+
+        private void DiscardPendingChanges()
+        {
+            foreach (var entry in _context.ChangeTracker.Entries().ToList())
+            {
+                switch (entry.State)
+                {
+                    case EntityState.Added:
+                        entry.State = EntityState.Detached;
+                        break;
+                    case EntityState.Modified:
+                        entry.CurrentValues.SetValues(entry.OriginalValues);
+                        entry.State = EntityState.Unchanged;
+                        break;
+                    case EntityState.Deleted:
+                        entry.State = EntityState.Unchanged;
+                        break;
+                }
+            }
         }
 
         private async Task<Guid> NetworkIdAsync(Guid mselId, string name, CancellationToken ct) =>

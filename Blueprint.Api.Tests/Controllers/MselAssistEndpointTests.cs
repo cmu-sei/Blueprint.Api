@@ -385,6 +385,34 @@ public class MselAssistEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
         Assert.False(await ReadBack(db => db.Teams.AnyAsync(t => t.MselId == msel.Id && t.ShortName == "CERT", Ct)));
     }
 
+    /// <summary>
+    /// A network edit refused for leaving a host outside its range saves nothing, even when a later change in the
+    /// same apply saves: the refused range is not written with it.
+    /// </summary>
+    [Fact]
+    public async Task Apply_ARefusedNetworkEditIsNotSavedByTheNextChange()
+    {
+        var (msel, _) = await SeedMsel();
+        var network = new NetworkEntity { Id = Guid.NewGuid(), MselId = msel.Id, Name = "lan", Range = "10.20.0.0/24", CreatedBy = Guid.NewGuid() };
+        var host = new HostEntity { Id = Guid.NewGuid(), MselId = msel.Id, Name = "ws", CreatedBy = Guid.NewGuid() };
+        host.Interfaces.Add(new HostInterfaceEntity { Id = Guid.NewGuid(), NetworkId = network.Id, Address = "10.20.0.10" });
+        await Seed(network);
+        await Seed(host);
+        var admin = await Actor().WithAllSystemPermissions().SeedAsync();
+
+        var result = await Read<MselAssistApplyResult>(await Apply(admin, msel.Id,
+            new MselChange { Op = "network.update", Target = "lan", Range = "10.30.0.0/24", Description = "Office" },
+            new MselChange { Op = "team.add", ShortName = "CERT", Name = "National CERT" }));
+
+        Assert.False(result.Results[0].Applied);
+        Assert.Contains("10.20.0.10", result.Results[0].Error);
+        Assert.True(result.Results[1].Applied, result.Results[1].Error);
+        await using var db = NewContext();
+        var stored = await db.Networks.SingleAsync(n => n.Id == network.Id, Ct);
+        Assert.Equal("10.20.0.0/24", stored.Range);
+        Assert.Null(stored.Purpose);
+    }
+
     private void Answer(object answer) =>
         _model.InvokeToolAsync(default, default, default, default, default, default)
             .ReturnsForAnyArgs(callInfo =>

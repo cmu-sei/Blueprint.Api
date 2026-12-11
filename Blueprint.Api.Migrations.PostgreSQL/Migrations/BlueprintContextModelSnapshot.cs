@@ -2638,7 +2638,7 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
                         {
                             Id = new Guid("d80b73c3-95d7-4468-8650-c62bbd082507"),
                             AllPermissions = false,
-                            Description = "Can create and manage their own MSELs.",
+                            Description = "Can create, view, edit, and manage all MSELs.",
                             Immutable = false,
                             Name = "Content Developer",
                             Permissions = new[] { 1, 2, 3, 4 }

@@ -167,7 +167,7 @@ namespace Blueprint.Api.Services
                 techniqueId => _context.MselTechniques.Add(new MselTechniqueEntity(msel.Id, techniqueId) { Id = Guid.NewGuid() }),
                 warnings.Add, ct);
             var created = new Dictionary<MselDraftInject, ScenarioEventEntity>();
-            var readIn = MselDraftBuilder.AddInjects(msel, draft, competencies, created);
+            var readIn = MselDraftBuilder.AddInjects(msel, draft, competencies, created, warnings);
             state.Draft = draft;
             state.ReadInPageId = readIn?.Id;
             state.Articles = draft.Injects

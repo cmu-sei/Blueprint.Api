@@ -150,7 +150,7 @@ namespace Blueprint.Api.Services
 
         /// <summary>The rows, the teams' CITE tasks and the read-in; returns the read-in page, which the Player applications link to</summary>
         public static MselPageEntity AddInjects(MselEntity mselEntity, MselDraft draft, IReadOnlyDictionary<string, CompetencyEntity> competencies,
-            Dictionary<MselDraftInject, ScenarioEventEntity> created = null)
+            Dictionary<MselDraftInject, ScenarioEventEntity> created = null, List<string> warnings = null)
         {
             SetDomains(mselEntity, draft.Indicators);
             SetRange(mselEntity, draft.Indicators);
@@ -169,7 +169,11 @@ namespace Blueprint.Api.Services
             var teamsByShortName = new Dictionary<string, TeamEntity>(StringComparer.OrdinalIgnoreCase);
             foreach (var team in mselEntity.Teams.Where(t => t.ShortName != null))
                 teamsByShortName.TryAdd(team.ShortName, team);
-            foreach (var group in draft.CiteActions.GroupBy(a => (a.MoveNumber, Team: teamsByShortName[a.Team])))
+            // a team the planner renamed or deleted since the design has no actions written; the rest still are
+            var orphaned = draft.CiteActions.Where(a => a.Team == null || !teamsByShortName.ContainsKey(a.Team)).ToList();
+            if (orphaned.Any())
+                warnings?.Add($"Left out {orphaned.Count} CITE {(orphaned.Count == 1 ? "action" : "actions")} for {string.Join(", ", orphaned.Select(a => a.Team ?? "no team").Distinct())}, no longer a team of the MSEL.");
+            foreach (var group in draft.CiteActions.Except(orphaned).GroupBy(a => (a.MoveNumber, Team: teamsByShortName[a.Team])))
             {
                 var actionNumber = mselEntity.CiteActions
                     .Where(a => a.MoveNumber == group.Key.MoveNumber && a.TeamId == group.Key.Team.Id)

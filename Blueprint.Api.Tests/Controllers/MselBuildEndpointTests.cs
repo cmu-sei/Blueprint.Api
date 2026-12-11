@@ -346,6 +346,31 @@ public class MselBuildEndpointTests(DatabaseFixture fixture, AiEnabledFactory fa
     }
 
     /// <summary>
+    /// A drafted team the planner renames between the create and the injects step has its CITE actions left out with a
+    /// warning, and the step still writes the injects, rather than failing on every retry after the model has answered.
+    /// </summary>
+    [Fact]
+    public async Task Injects_LeaveOutTheActionsOfATeamRenamedSinceTheDesign()
+    {
+        var (mselId, planner) = await CreateFromDesign(useCite: true);
+        await using (var db = NewContext())
+            await db.Teams.Where(t => t.MselId == mselId && t.ShortName == "SOC").ExecuteUpdateAsync(x => x.SetProperty(t => t.ShortName, "SECOPS"), Ct);
+        _injects = JsonSerializer.Serialize(new
+        {
+            moves = new object[] { new { moveNumber = 0 }, new { moveNumber = 1 } },
+            injects = new object[] { new { minutes = 5, eventType = "Inject", values = new Dictionary<string, string> { ["Title"] = "Cables cut", ["SourceType"] = "News" } } },
+            citeActions = new object[] { new { moveNumber = 1, team = "SOC", description = "Choose a lead" } }
+        });
+
+        var status = await Read<MselBuildStatus>(await Client(planner).PostAsync($"/api/msels/{mselId}/ai-draft/injects", null, Ct));
+
+        Assert.Contains(status.Warnings, w => w.Contains("SOC") && w.Contains("no longer a team"));
+        await using var check = NewContext();
+        Assert.True(await check.ScenarioEvents.AnyAsync(e => e.MselId == mselId, Ct));
+        Assert.False(await check.CiteActions.AnyAsync(a => a.MselId == mselId, Ct));
+    }
+
+    /// <summary>
     /// A MSEL built in steps gives its teams the CITE types the one-step draft gives them: participant teams contribute to
     /// the official score and exercise control is Other, none left at the import's Standard default.
     /// </summary>

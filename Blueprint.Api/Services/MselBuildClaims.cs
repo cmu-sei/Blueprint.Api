@@ -40,9 +40,12 @@ namespace Blueprint.Api.Services
         {
             // a request can carry a connection that has just closed, as when its tab reconnects under a new one; it writes
             // while no open tab has the build, but claims nothing, so no claim is left behind that nothing would free
+            // the tab may already have claimed it again under the new connection, and a write it started before reconnecting
+            // is the same user's work, so it goes through; another user's claim still refuses it
             if (!IsOpen(claim.ConnectionId))
             {
-                RequireUnclaimed(mselId, claim.UserId);
+                if (Holder(mselId)?.UserId != claim.UserId)
+                    RequireUnclaimed(mselId, claim.UserId);
                 return null;
             }
             while (true)

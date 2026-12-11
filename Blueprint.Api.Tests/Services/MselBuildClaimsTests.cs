@@ -55,6 +55,28 @@ public class MselBuildClaimsTests
         Assert.Equal("tab-b", claims.Holder(mselId).ConnectionId);
     }
 
+    /// <summary>
+    /// A write a tab started before its hub reconnected reaches the API under the closed connection after the tab has claimed
+    /// the build again under its new one: it is the same user's, so it goes through and leaves the new claim in place; under
+    /// another user's claim it is still refused.
+    /// </summary>
+    [Fact]
+    public void Claim_FromAClosedConnection_GoesThroughUnderTheSameUsersClaim()
+    {
+        var bo = Guid.NewGuid();
+        var claims = Open("old", "new", "bo-tab");
+        var mselId = Guid.NewGuid();
+        claims.Claim(mselId, new MselBuildClaim("old", Ada, "Ada"), takeOver: false);
+        claims.ReleaseConnection("old");
+        claims.Claim(mselId, new MselBuildClaim("new", Ada, "Ada"), takeOver: false);
+
+        Assert.Null(claims.Claim(mselId, new MselBuildClaim("old", Ada, "Ada"), takeOver: false));
+        Assert.Equal("new", claims.Holder(mselId).ConnectionId);
+
+        claims.Claim(mselId, new MselBuildClaim("bo-tab", bo, "Bo"), takeOver: true);
+        Assert.Throws<ConflictException>(() => claims.Claim(mselId, new MselBuildClaim("old", Ada, "Ada"), takeOver: false));
+    }
+
     /// <summary>A closed tab frees every build it had, and only those.</summary>
     [Fact]
     public void ReleaseConnection_FreesOnlyThatTabsBuilds()
@@ -109,14 +131,14 @@ public class MselBuildClaimsTests
         Assert.Throws<ConflictException>(() => claims.Claim(mselId, new MselBuildClaim("other", Ada, "Ada"), takeOver: false));
     }
 
-    /// <summary>A request from a closed connection writes only while no open tab has the build, and claims nothing.</summary>
+    /// <summary>A request from a closed connection writes only while no open tab of another user has the build, and claims nothing.</summary>
     [Fact]
     public void Claim_FromAClosedConnection_ClaimsNothing()
     {
         var claims = Open("open");
         var free = Guid.NewGuid();
         var held = Guid.NewGuid();
-        claims.Claim(held, new MselBuildClaim("open", Ada, "Ada"), takeOver: false);
+        claims.Claim(held, new MselBuildClaim("open", Guid.NewGuid(), "Bo"), takeOver: false);
 
         Assert.Null(claims.Claim(free, new MselBuildClaim("closed", Ada, "Ada"), takeOver: false));
         Assert.Null(claims.Holder(free));

@@ -116,7 +116,10 @@ Answer only by calling the tool.";
                 .OrderBy(e => e.DeltaSeconds).ThenBy(e => e.GroupOrder)
                 .ToListAsync(ct);
 
-            var prompt = BuildPrompt(msel, field, request, others);
+            // embedded pictures are base64 the model can't read and mustn't retype, so it sees a marker for each, and the
+            // pictures go back where the markers come back
+            var (marked, images) = MarkImages(current);
+            var prompt = BuildPrompt(msel, field, request, others, marked, images.Count);
             // a Gallery article's body is the whole document, laid out for its source type
             var isArticle = ArticleFields.Body(msel)?.Id == field.Id;
             _usage.Use("value", mselId);
@@ -135,6 +138,7 @@ Answer only by calling the tool.";
             var result = input.Deserialize<DataValueDraftResult>(new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
                 ?? new DataValueDraftResult();
             result.Notes = (result.Notes ?? new List<string>()).Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
+            result.Value = RestoreImages(result.Value, images, result.Notes, request.Action != DataValueDraftAction.Draft);
             result.Value = isArticle ? GalleryArticleHtml.Prepare(result.Value, result.Notes, GalleryArticleHtml.ArticleWidth)
                 : field.DataType == DataFieldType.Html ? CleanHtml(result.Value) : result.Value?.Trim();
             if (string.IsNullOrWhiteSpace(StripHtml(result.Value)))
@@ -169,7 +173,8 @@ Answer only by calling the tool.";
             ["required"] = new JsonArray("value")
         };
 
-        public static string BuildPrompt(MselEntity msel, DataFieldEntity field, DataValueDraftRequest request, List<ScenarioEventEntity> others)
+        public static string BuildPrompt(MselEntity msel, DataFieldEntity field, DataValueDraftRequest request, List<ScenarioEventEntity> others,
+            string current, int imageCount)
         {
             var fields = msel.DataFields.ToDictionary(f => f.Id);
             var sb = new StringBuilder();
@@ -224,7 +229,6 @@ Answer only by calling the tool.";
 
             sb.AppendLine();
             sb.AppendLine($"Field to write: {Label(field)}");
-            var current = request.Values?.GetValueOrDefault(field.Id);
             // a rewrite, check, shortening or expansion returns the whole value, so it reads the whole value
             var edits = request.Action is DataValueDraftAction.Rewrite or DataValueDraftAction.Consistent or DataValueDraftAction.Shorten or DataValueDraftAction.Expand;
             if (!string.IsNullOrWhiteSpace(StripHtml(current)))
@@ -233,6 +237,10 @@ Answer only by calling the tool.";
                     throw new BadRequestException($"{Label(field)} is too long to edit with AI ({current.Length:N0} characters; the most is {MaxEditedLength:N0}). Shorten it or split it first.");
                 sb.AppendLine("Its current value:");
                 sb.AppendLine(edits ? current.Trim() : Excerpt(current, ValueLength * 2));
+                if (imageCount > 0)
+                    sb.AppendLine(edits
+                        ? "Each [[IMAGE n]] in it stands for a picture. Keep each one exactly once, where it belongs, and add no others."
+                        : "Each [[IMAGE n]] in it stands for a picture.");
             }
             sb.AppendLine(request.Action switch
             {
@@ -250,6 +258,50 @@ Answer only by calling the tool.";
                 sb.AppendLine(request.Instruction.Trim());
             }
             return sb.ToString();
+        }
+
+        private static readonly AngleSharp.Html.Parser.HtmlParser _parser = new();
+        private static readonly Regex _imageMarker = new(@"\[\[IMAGE (\d+)\]\]");
+
+        /// <summary>The value with each picture swapped for [[IMAGE n]], and the pictures, first as 1</summary>
+        public static (string Marked, List<string> Images) MarkImages(string html)
+        {
+            var images = new List<string>();
+            if (string.IsNullOrWhiteSpace(html) || html.IndexOf("<img", StringComparison.OrdinalIgnoreCase) < 0)
+                return (html, images);
+            var body = _parser.ParseDocument($"<body>{html}</body>").Body;
+            foreach (var image in body.QuerySelectorAll("img").ToList())
+            {
+                images.Add(image.OuterHtml);
+                image.Replace(body.Owner.CreateTextNode($"[[IMAGE {images.Count}]]"));
+            }
+            return (body.InnerHtml, images);
+        }
+
+        /// <summary>
+        /// Puts each picture back at its marker, before the value is sanitized like any other. With keepAll, as for an edit,
+        /// a picture whose marker the model left out goes at the end, so an edit never loses one; a fresh draft keeps only
+        /// those it placed. A marker the model made up or repeated goes.
+        /// </summary>
+        public static string RestoreImages(string html, List<string> images, List<string> notes, bool keepAll)
+        {
+            if (string.IsNullOrEmpty(html))
+                return html;
+            var placed = new HashSet<int>();
+            html = _imageMarker.Replace(html, m =>
+            {
+                var n = int.Parse(m.Groups[1].Value);
+                return n >= 1 && n <= images.Count && placed.Add(n) ? images[n - 1] : "";
+            });
+            var missing = Enumerable.Range(1, images.Count).Where(n => !placed.Contains(n)).ToList();
+            if (keepAll && missing.Any())
+            {
+                html += string.Concat(missing.Select(n => $"<p>{images[n - 1]}</p>"));
+                notes.Add(missing.Count == 1
+                    ? "The model left out a picture, so it was put back at the end."
+                    : $"The model left out {missing.Count} pictures, so they were put back at the end.");
+            }
+            return html;
         }
 
         // a Gallery source type, as the kind of text it is

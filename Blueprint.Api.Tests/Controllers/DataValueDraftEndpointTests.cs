@@ -114,6 +114,51 @@ public class DataValueDraftEndpointTests(DatabaseFixture fixture, AiEnabledFacto
         Assert.Null(_prompt);
     }
 
+    /// <summary>
+    /// An article's embedded pictures, each alone far over the edit limit, reach the model as markers and come back as they
+    /// were: where the model kept a marker, and at the end where it dropped one.
+    /// </summary>
+    [Fact]
+    public async Task Rewrite_OfAnArticleWithPictures_SendsMarkersAndPutsThePicturesBack()
+    {
+        var (msel, title, body, _) = await SeedMsel(useGallery: true);
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var photo = "data:image/jpeg;base64," + new string('A', DataValueDraftService.MaxEditedLength * 4);
+        var diagram = "data:image/png;base64," + new string('B', DataValueDraftService.MaxEditedLength * 2);
+        var request = Request(body, title, "Port closure");
+        request.Action = DataValueDraftAction.Rewrite;
+        request.Values[body.Id] = $"<p>The port is closed.</p><p><img src=\"{photo}\" alt=\"The harbor\"></p><p>Ships wait offshore.</p><p><img src=\"{diagram}\" alt=\"Berths\"></p>";
+        Answer("""{"value":"<p>[[IMAGE 1]]</p><p>Avalon's port is shut.</p>","notes":[]}""");
+
+        var response = await Post(actor, msel.Id, request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("[[IMAGE 1]]", _prompt);
+        Assert.Contains("[[IMAGE 2]]", _prompt);
+        Assert.DoesNotContain("base64", _prompt);
+        var result = await Read<DataValueDraftResult>(response);
+        var photoAt = result.Value.IndexOf(photo, StringComparison.Ordinal);
+        Assert.True(photoAt >= 0 && photoAt < result.Value.IndexOf("Avalon's port is shut.", StringComparison.Ordinal));
+        Assert.True(result.Value.IndexOf(diagram, StringComparison.Ordinal) > result.Value.IndexOf("Avalon's port is shut.", StringComparison.Ordinal));
+        Assert.DoesNotContain("[[IMAGE", result.Value);
+        Assert.Contains("The model left out a picture, so it was put back at the end.", result.Notes);
+    }
+
+    /// <summary>A marker the model made up or repeated is dropped, and a fresh draft does not add back a picture it left out.</summary>
+    [Fact]
+    public void RestoreImages_DropsMadeUpAndRepeatedMarkers_AndAFreshDraftAddsNone()
+    {
+        var (marked, images) = DataValueDraftService.MarkImages("<p>a</p><img src=\"data:image/png;base64,AA\" alt=\"x\">");
+        Assert.Equal("<p>a</p>[[IMAGE 1]]", marked);
+
+        var notes = new List<string>();
+        Assert.Equal("<p><img src=\"data:image/png;base64,AA\" alt=\"x\"></p><p></p><p></p>",
+            DataValueDraftService.RestoreImages("<p>[[IMAGE 1]]</p><p>[[IMAGE 1]]</p><p>[[IMAGE 7]]</p>", images, notes, true));
+        Assert.Empty(notes);
+        Assert.Equal("<p>b</p>", DataValueDraftService.RestoreImages("<p>b</p>", images, notes, false));
+        Assert.Empty(notes);
+    }
+
     [Fact]
     public async Task Rewrite_OfAnEmptyField_Is500WithoutAskingTheModel()
     {

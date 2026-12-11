@@ -68,6 +68,22 @@ public class OpenAiModelClientTests
         Assert.Equal("Harbor Water", input.GetProperty("name").GetString());
     }
 
+    /// <summary>
+    /// A finished call is recorded with a token the request cannot cancel, so a planner who stops the request just as the
+    /// answer arrives does not lose the record of a call that was billed.
+    /// </summary>
+    [Fact]
+    public async Task InvokeTool_RecordsTheCallWithATokenTheRequestCannotCancel()
+    {
+        var (client, _, usage, _) = Client(Stream(
+            """{"choices":[{"delta":{"content":"{\"name\": \"Harbor Water\"}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":4}}"""));
+        using var request = new CancellationTokenSource();
+
+        await client.InvokeToolAsync(Model, "Draft.", "Name a utility.", "submit_org", "Submit it", Schema(), request.Token);
+
+        await usage.Received().RecordAsync("test-model", Arg.Any<JsonElement>(), 0, Arg.Is<CancellationToken>(t => !t.CanBeCanceled));
+    }
+
     /// <summary>An answer cut off at the output limit, an answer with no draft, and a server error each say what happened.</summary>
     [Theory]
     [InlineData("length", "ran out of output tokens")]

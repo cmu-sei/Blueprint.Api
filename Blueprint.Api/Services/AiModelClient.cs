@@ -491,6 +491,8 @@ malware, or step-by-step attack instructions; the scenario does not need them.";
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not InvalidOperationException)
             {
                 // Bedrock ended the stream with an error event; its type and inner message say more than the outer one
+                // what it wrote before the error is billed, so it is counted
+                await _usage.RecordAsync(modelId, message.Stopped(), 0, CancellationToken.None);
                 var inner = ex.InnerException == null ? "" : $" ({ex.InnerException.GetType().Name}: {ex.InnerException.Message})";
                 _logger.LogWarning(ex, "The {Tool} stream from {Model} failed after {Usage}: {Type}: {Message}{Inner}",
                     toolName, modelId, message.Usage, ex.GetType().Name, ex.Message, inner);
@@ -510,7 +512,7 @@ malware, or step-by-step attack instructions; the scenario does not need them.";
             catch (JsonException ex)
             {
                 // the call is billed even though its answer cannot be read
-                await _usage.RecordAsync(modelId, message.ToMessage(withInput: false), 0, ct);
+                await _usage.RecordAsync(modelId, message.ToMessage(withInput: false), 0, CancellationToken.None);
                 if (message.StopReason == "max_tokens")
                 {
                     _logger.LogWarning(ex, "The {Tool} answer from {Model} ran out of output tokens", toolName, modelId);
@@ -521,8 +523,9 @@ malware, or step-by-step attack instructions; the scenario does not need them.";
                     toolName, modelId, message.StopReason, message.Excerpt(ex.BytePositionInLine));
                 throw new UnreadableAnswerException("The model's answer could not be read. Try again.");
             }
-            // every call is billed, a refused one or one retried on the fallback model too
-            await _usage.RecordAsync(modelId, result, 0, ct);
+            // every call is billed, a refused one or one retried on the fallback model too; the call is done, so a cancel that
+            // arrives now must not lose its record
+            await _usage.RecordAsync(modelId, result, 0, CancellationToken.None);
             return result;
         }
 

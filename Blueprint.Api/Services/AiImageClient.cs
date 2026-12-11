@@ -71,7 +71,7 @@ namespace Blueprint.Api.Services
                 Body = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(body))
             }, ct);
             if (_usage != null)
-                await _usage.RecordAsync(_options.ImageModelId, default, 1, ct);
+                await _usage.RecordAsync(_options.ImageModelId, default, 1, CancellationToken.None);
             return ReadPhoto(JsonDocument.Parse(response.Body).RootElement);
         }
 

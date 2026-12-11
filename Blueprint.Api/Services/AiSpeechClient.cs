@@ -171,7 +171,7 @@ namespace Blueprint.Api.Services
         }
 
         private Task RecordAsync(int? billed, string text, CancellationToken ct) =>
-            _usage == null ? Task.CompletedTask : _usage.RecordSpeechAsync(Speech.UsageModel, billed > 0 ? billed.Value : text.Length, ct);
+            _usage == null ? Task.CompletedTask : _usage.RecordSpeechAsync(Speech.UsageModel, billed > 0 ? billed.Value : text.Length, CancellationToken.None);
 
         /// <summary>Polly's speech marks, one JSON object a line, as the sentences and words they time</summary>
         public static (List<AiSpeechMark> Sentences, List<AiSpeechMark> Words) ReadMarks(string json)
@@ -278,7 +278,7 @@ namespace Blueprint.Api.Services
             }
             var mp3 = await response.Content.ReadAsByteArrayAsync(ct);
             if (_usage != null)
-                await _usage.RecordSpeechAsync(Speech.UsageModel, text.Length, ct);
+                await _usage.RecordSpeechAsync(Speech.UsageModel, text.Length, CancellationToken.None);
             var duration = Mp3Audio.DurationMs(mp3);
             if (duration == 0)
                 duration = SpeechText.EstimatedMs(text);

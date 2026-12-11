@@ -84,8 +84,8 @@ namespace Blueprint.Api.Services
                 answer = await StreamAsync(model, body, ct);
             }
             _logger.LogInformation("AI draft {Tool} on {Model} stopped with {StopReason}: {Usage}", toolName, model.ModelId, answer.FinishReason, answer.Usage?.ToJsonString());
-            // every call is billed, whatever came of it
-            await _usage.RecordAsync(model.ModelId, answer.ToUsageMessage(), 0, ct);
+            // every call is billed, whatever came of it, and a cancel arriving after it finished must not lose the record
+            await _usage.RecordAsync(model.ModelId, answer.ToUsageMessage(), 0, CancellationToken.None);
 
             if (answer.FinishReason == "length")
                 throw new InvalidOperationException("The model ran out of output tokens before it finished. Try again, or ask for fewer moves or injects.");

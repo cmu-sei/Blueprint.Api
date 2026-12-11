@@ -206,6 +206,50 @@ public class MselDraftSetupEndpointTests(DatabaseFixture fixture, AiEnabledFacto
     public void ApplicationView_TreatsTheSameViewAsOne(string a, string b, bool same) =>
         Assert.Equal(same, PlayerApplicationViews.Same(a, b));
 
+    /// <summary>
+    /// A MSEL that is not a template is a source only for someone the ordinary copy would let copy it: a member of one
+    /// of its teams may view it, but drafting from it is refused.
+    /// </summary>
+    [Fact]
+    public async Task Import_RefusesANonTemplateTheCallerOnlyViewsAsATeamMember()
+    {
+        var (template, excon) = await SeedTemplate(usePlayer: false);
+        await using (var db = NewContext())
+        {
+            var msel = await db.Msels.SingleAsync(m => m.Id == template.Id, Ct);
+            msel.IsTemplate = false;
+            await db.SaveChangesAsync(Ct);
+        }
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).OnTeam(excon).SeedAsync();
+
+        var draft = JsonSerializer.Deserialize<MselDraft>(Draft(), JsonOptions);
+        var response = await Client(planner).PostAsJsonAsync("/api/msels/ai-draft/import", new MselDraftImport { TemplateMselId = template.Id, Draft = draft }, JsonOptions, Ct);
+
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    /// <summary>
+    /// As with the ordinary copy, the template's copy of its Caster directory reaches the draft only for a caller who
+    /// may read its files: a planner who merely drafts from the template gets none, an editor of it gets it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Import_CarriesTheCasterCopyOnlyForACallerWhoMayReadIt(bool editsTemplate)
+    {
+        var (template, _) = await SeedTemplate(usePlayer: false);
+        await Seed(TestData.MselCasterExport(template.Id, template.CreatedBy));
+        var builder = Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels);
+        if (editsTemplate)
+            builder = builder.OnMsel(template, MselRole.Editor);
+        var planner = await builder.SeedAsync();
+
+        var (mselId, _) = await Import(planner, template);
+
+        await using var db = NewContext();
+        Assert.Equal(editsTemplate, await db.MselCasterExports.AnyAsync(e => e.MselId == mselId, Ct));
+    }
+
     private async Task<(Guid MselId, MselImportResult Result)> Import(TestActor planner, MselEntity template)
     {
         var draft = JsonSerializer.Deserialize<MselDraft>(Draft(), JsonOptions);

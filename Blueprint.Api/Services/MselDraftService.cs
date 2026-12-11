@@ -723,8 +723,9 @@ Answer only by calling the tool.";
                 .SingleOrDefaultAsync(m => m.Id == templateMselId, ct);
             if (template == null)
                 throw new EntityNotFoundException<MselEntity>("MSEL not found with ID=" + templateMselId);
-            // the caller holds CreateMsels, which is what lets them view a template
-            if (!await MselViewRequirement.IsMet(userId, templateMselId, true, context))
+            // the caller holds CreateMsels, which lets them draft from any template; any other MSEL needs the rights the
+            // ordinary copy asks for, since a team member may view a MSEL without being allowed to copy it
+            if (!await MselContributorRequirement.IsMet(userId, templateMselId, true, context))
                 throw new ForbiddenException();
             // untracked, so the columns added here go into the draft and never into the template
             MselDraftRules.AddDraftFields(template);

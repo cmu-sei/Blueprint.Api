@@ -61,7 +61,8 @@ namespace Blueprint.Api.Controllers
             await AiPermission.RequireUseAiAsync(_authorizationService, ct);
             if (!await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct))
                 throw new ForbiddenException();
-            return Ok(await _mselService.CreateFromDesignAsync(build, ct));
+            var hasEditMselsPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
+            return Ok(await _mselService.CreateFromDesignAsync(build, hasEditMselsPermission, ct));
         }
 
         /// <summary> Where building a MSEL with AI stands </summary>

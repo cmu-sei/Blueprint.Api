@@ -458,7 +458,8 @@ namespace Blueprint.Api.Controllers
             if (!await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct))
                 throw new ForbiddenException();
 
-            var result = await _mselService.ImportDraftAsync(draftImport, ct);
+            var hasEditMselsPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
+            var result = await _mselService.ImportDraftAsync(draftImport, hasEditMselsPermission, ct);
             return Ok(result);
         }
 

@@ -53,9 +53,9 @@ namespace Blueprint.Api.Services
         Task<Tuple<MemoryStream, string>> DownloadXlsxAsync(Guid mselId, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct);
         Task<Msel> UploadJsonAsync(FileForm form, CancellationToken ct);
         Task<MselImportResult> ImportJsonAsync(FileForm form, CancellationToken ct);
-        Task<MselImportResult> ImportDraftAsync(MselDraftImport draftImport, CancellationToken ct);
+        Task<MselImportResult> ImportDraftAsync(MselDraftImport draftImport, bool hasEditMselsPermission, CancellationToken ct);
         /// <summary>Creates a MSEL from a reviewed AI design, ready for its injects, articles and profiles to be written into it</summary>
-        Task<MselImportResult> CreateFromDesignAsync(MselDesignBuild build, CancellationToken ct);
+        Task<MselImportResult> CreateFromDesignAsync(MselDesignBuild build, bool hasEditMselsPermission, CancellationToken ct);
         Task<Tuple<MemoryStream, string>> DownloadJsonAsync(Guid mselId, CancellationToken ct);
         Task<ViewModels.Msel> PushIntegrationsAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
         Task<ViewModels.Msel> PullIntegrationsAsync(Guid mselId, MselItemStatus finalStatus, bool hasSystemPermission, CancellationToken ct);
@@ -2456,7 +2456,7 @@ namespace Blueprint.Api.Services
             return await ImportEntityAsync(mselEntity, result, ct);
         }
 
-        public async Task<MselImportResult> CreateFromDesignAsync(MselDesignBuild build, CancellationToken ct)
+        public async Task<MselImportResult> CreateFromDesignAsync(MselDesignBuild build, bool hasEditMselsPermission, CancellationToken ct)
         {
             var result = new MselImportResult();
             var draft = build.Draft ?? throw new ArgumentException("The design is empty.");
@@ -2474,6 +2474,7 @@ namespace Blueprint.Api.Services
                 AddChange(result, "draft", warning);
 
             var mselEntity = await LoadMselGraphAsync(template.Id, ct);
+            await WithholdCasterCopyAsync(mselEntity, template.Id, hasEditMselsPermission, ct);
             MselDraftRules.AddDraftFields(mselEntity);
             MselDraftBuilder.PrepareShell(mselEntity, draft, competencies);
             // what the next stages write from, kept on the MSEL so they can run, or resume, in later requests
@@ -2499,7 +2500,7 @@ namespace Blueprint.Api.Services
             return imported;
         }
 
-        public async Task<MselImportResult> ImportDraftAsync(MselDraftImport draftImport, CancellationToken ct)
+        public async Task<MselImportResult> ImportDraftAsync(MselDraftImport draftImport, bool hasEditMselsPermission, CancellationToken ct)
         {
             var result = new MselImportResult();
             var draft = draftImport.Draft ?? throw new ArgumentException("The draft is empty.");
@@ -2515,6 +2516,7 @@ namespace Blueprint.Api.Services
 
             // the template supplies the columns, teams, integrations and pages; the draft supplies the moves and rows
             var mselEntity = await LoadMselGraphAsync(template.Id, ct);
+            await WithholdCasterCopyAsync(mselEntity, template.Id, hasEditMselsPermission, ct);
             MselDraftRules.AddDraftFields(mselEntity);
             MselDraftBuilder.PrepareShell(mselEntity, draft, competencies);
             // the ATT&CK techniques the injects name go into the MSEL's pool and its technique column
@@ -2537,6 +2539,17 @@ namespace Blueprint.Api.Services
             if (draft.DraftId != Guid.Empty)
                 await _aiUsageService.LinkDraftAsync(draft.DraftId, imported.Msel.Id, ct);
             return imported;
+        }
+
+        // as for a copy, the source's copy of its Caster directory goes only to a caller who may read its files
+        private async Task WithholdCasterCopyAsync(MselEntity mselEntity, Guid sourceId, bool hasEditMselsPermission, CancellationToken ct)
+        {
+            var userId = _user.GetId();
+            if (mselEntity.CasterExport == null || hasEditMselsPermission ||
+                await MselOwnerRequirement.IsMet(userId, sourceId, _context) ||
+                await MselEditorRequirement.IsMet(userId, sourceId, _context))
+                return;
+            mselEntity.CasterExport = null;
         }
 
         // the planner's units contribute to the drafted MSEL, and the planner sits on exercise control, so their unit

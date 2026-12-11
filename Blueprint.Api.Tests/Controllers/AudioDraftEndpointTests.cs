@@ -95,6 +95,33 @@ public class AudioDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
         Assert.Equal((false, false, false), (available.Available, available.Scripts, available.Photos));
     }
 
+    /// <summary>
+    /// Ai:Enabled off stops every paid AI call, speech among them: nothing is offered, and even Listen, which needs no model
+    /// call, is refused without asking the speech provider.
+    /// </summary>
+    [Fact]
+    public async Task WithAiOff_NoAudioIsOfferedOrMade()
+    {
+        var options = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<AiOptions>>(factory.Services).CurrentValue;
+        options.Enabled = false;
+        try
+        {
+            var (msel, f) = await SeedMsel();
+            var editor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+
+            var available = await Read<AudioDraftAvailability>(await Client(editor).GetAsync($"/api/msels/{msel.Id}/ai-draft/audio/available", Ct));
+            var response = await Post(editor, msel.Id, Request(f, AudioDraftKind.Listen));
+
+            Assert.Equal((false, false), (available.Available, available.Scripts));
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            await _speech.DidNotReceiveWithAnyArgs().SpeakAsync(default, default, default, Ct);
+        }
+        finally
+        {
+            options.Enabled = true;
+        }
+    }
+
     [Fact]
     public async Task Available_ToAViewer_Is403()
     {

@@ -92,11 +92,12 @@ Answer only by calling the tool.";
             await AuthorizeAsync(mselId, hasSystemPermission, ct);
             if (!await _context.Msels.AnyAsync(m => m.Id == mselId, ct))
                 throw new EntityNotFoundException<MselEntity>("MSEL not found with ID=" + mselId);
-            var available = _speech.IsConfigured && _speech.Voices.Count > 0;
+            // Ai:Enabled off turns off every paid AI call, speech among them
+            var available = _aiOptions.Enabled && _speech.IsConfigured && _speech.Voices.Count > 0;
             return new AudioDraftAvailability
             {
                 Available = available,
-                Scripts = available && _aiOptions.Enabled,
+                Scripts = available,
                 Photos = available && _images.IsConfigured
             };
         }
@@ -113,13 +114,13 @@ Answer only by calling the tool.";
                 ?? throw new EntityNotFoundException<MselEntity>("MSEL not found with ID=" + mselId);
             var field = msel.DataFields.SingleOrDefault(f => f.Id == request.DataFieldId)
                 ?? throw new EntityNotFoundException<DataFieldEntity>("The field is not one of this MSEL's.");
+            if (!_aiOptions.Enabled)
+                throw new BadRequestException("AI is not enabled on this server, so it cannot make audio or video.");
             if (!_speech.IsConfigured || _speech.Voices.Count == 0)
                 throw new BadRequestException("No speech provider is configured on this server. Set Ai:Speech on the Blueprint API to make audio.");
             if (field.DataType != DataFieldType.Html || field.IsChosenFromList)
                 throw new BadRequestException($"{field.Name} is not an HTML field, so it cannot hold audio or video.");
             var scripted = request.Kind != AudioDraftKind.Listen;
-            if (scripted && !_aiOptions.Enabled)
-                throw new BadRequestException("AI drafting is not enabled on this server, so it cannot write a script. Listen to this article still works.");
 
             var inject = Inject.From(msel, request.Values, field);
             var voices = _speech.Voices;

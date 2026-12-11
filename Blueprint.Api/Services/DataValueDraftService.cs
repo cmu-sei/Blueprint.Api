@@ -42,9 +42,10 @@ namespace Blueprint.Api.Services
         private const int LaterInjects = 10;
         private const int ValueLength = 2000;
         private const int ExcerptLength = 400;
-        // the most of a field's own value an edit of it reads, as for a page; a longer one is refused, not cut, since an
-        // edit of a cut value would come back without the rest
-        public const int MaxEditedLength = 12000;
+        // the most of a field's own value an edit of it reads, pictures not counted; a longer one is refused, not cut, since
+        // an edit of a cut value would come back without the rest. The answer is the whole value again, so this is about
+        // 10,000 tokens out, inside even a 16,000-token model's output
+        public const int MaxEditedLength = 32000;
         private readonly BlueprintContext _context;
         private readonly IAiModelClient _aiModelClient;
         private readonly IAiImageClient _aiImageClient;

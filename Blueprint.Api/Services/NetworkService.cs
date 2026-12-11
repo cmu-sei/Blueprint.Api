@@ -105,24 +105,26 @@ namespace Blueprint.Api.Services
             var name = RangeRules.RequiredName(network.Name, "network");
             if (await _context.Networks.AnyAsync(n => n.MselId == entity.MselId && n.Id != entity.Id && n.Name.ToLower() == name.ToLower(), ct))
                 throw new BadRequestException($"The MSEL already has a network named {name}.");
-            entity.Name = name;
-            entity.Range = RangeRules.Range(network.Range, name);
+            // every check runs before the tracked row changes, so a refused edit leaves nothing for a later save to write
+            var range = RangeRules.Range(network.Range, name);
             // a new range must still hold the addresses of the hosts already on the network
             // a network being created has no hosts yet (it is not tracked until after this), and a caller-chosen id must not
             // read another MSEL's hosts, so only a stored network of this MSEL is checked
-            if (entity.Range != null && _context.Entry(entity).State is EntityState.Unchanged or EntityState.Modified)
+            if (range != null && _context.Entry(entity).State is EntityState.Unchanged or EntityState.Modified)
             {
                 var outside = await _context.HostInterfaces
                     .Where(i => i.NetworkId == entity.Id && i.Host.MselId == entity.MselId && i.Address != null)
                     .Select(i => new { i.Address, HostName = i.Host.Name })
                     .ToListAsync(ct);
-                var first = outside.FirstOrDefault(i => !RangeRules.InRange(i.Address, entity.Range));
+                var first = outside.FirstOrDefault(i => !RangeRules.InRange(i.Address, range));
                 if (first != null)
-                    throw new BadRequestException($"The address {first.Address} of host {first.HostName} is not in network {name}'s range {entity.Range}; change or remove the host's address first.");
+                    throw new BadRequestException($"The address {first.Address} of host {first.HostName} is not in network {name}'s range {range}; change or remove the host's address first.");
             }
+            var (teamIds, organizationIds) = await RangeAccess.LinkIdsAsync(entity.MselId, network.TeamIds, network.OrganizationIds, _context, ct);
+            entity.Name = name;
+            entity.Range = range;
             entity.Purpose = RangeRules.Text(network.Purpose);
             entity.CasterId = RangeRules.Text(network.CasterId);
-            var (teamIds, organizationIds) = await RangeAccess.LinkIdsAsync(entity.MselId, network.TeamIds, network.OrganizationIds, _context, ct);
             foreach (var link in entity.Links.Where(l => !(l.TeamId.HasValue ? teamIds.Contains(l.TeamId.Value) : organizationIds.Contains(l.OrganizationId.Value))).ToList())
                 _context.NetworkLinks.Remove(link);
             foreach (var teamId in teamIds.Where(t => !entity.Links.Any(l => l.TeamId == t)))

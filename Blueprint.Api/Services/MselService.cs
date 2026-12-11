@@ -53,6 +53,9 @@ namespace Blueprint.Api.Services
         Task<Tuple<MemoryStream, string>> DownloadXlsxAsync(Guid mselId, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct);
         Task<Msel> UploadJsonAsync(FileForm form, CancellationToken ct);
         Task<MselImportResult> ImportJsonAsync(FileForm form, CancellationToken ct);
+        Task<MselImportResult> ImportDraftAsync(MselDraftImport draftImport, bool hasEditMselsPermission, CancellationToken ct);
+        /// <summary>Creates a MSEL from a reviewed AI design, ready for its injects, articles and profiles to be written into it</summary>
+        Task<MselImportResult> CreateFromDesignAsync(MselDesignBuild build, bool hasEditMselsPermission, CancellationToken ct);
         Task<Tuple<MemoryStream, string>> DownloadJsonAsync(Guid mselId, CancellationToken ct);
         Task<ViewModels.Msel> PushIntegrationsAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
         Task<ViewModels.Msel> PullIntegrationsAsync(Guid mselId, MselItemStatus finalStatus, bool hasSystemPermission, CancellationToken ct);
@@ -78,7 +81,9 @@ namespace Blueprint.Api.Services
         private readonly IJoinQueue _joinQueue;
         private readonly IXApiService _xApiService;
         private readonly ICiteApiClient _citeApiClient;
+        private readonly IAiUsageService _aiUsageService;
         private readonly ICasterService _casterService;
+        private readonly AiOptions _aiOptions;
         private readonly ICasterExportService _casterExportService;
 
         public MselService(
@@ -93,7 +98,9 @@ namespace Blueprint.Api.Services
             ILogger<MselService> logger,
             IXApiService xApiService,
             ICiteApiClient citeApiClient,
+            IAiUsageService aiUsageService,
             ICasterService casterService,
+            AiOptions aiOptions,
             ICasterExportService casterExportService)
         {
             _context = context;
@@ -107,7 +114,9 @@ namespace Blueprint.Api.Services
             _joinQueue = joinQueue;
             _xApiService = xApiService;
             _citeApiClient = citeApiClient;
+            _aiUsageService = aiUsageService;
             _casterService = casterService;
+            _aiOptions = aiOptions;
             _casterExportService = casterExportService;
         }
 
@@ -299,8 +308,24 @@ namespace Blueprint.Api.Services
 
         private async Task<MselEntity> privateMselCopyAsync(Guid mselId, Guid? currentUserTeamId, CancellationToken ct, bool keepCasterCopy)
         {
-            var currentUserId = _user.GetId();
-            var username = (await _context.Users.SingleOrDefaultAsync(u => u.Id == _user.GetId())).Name;
+            var mselEntity = await LoadMselGraphAsync(mselId, ct);
+            if (!keepCasterCopy)
+                mselEntity.CasterExport = null;
+            ClearAiBuild(mselEntity);
+            return await privateMselCopyAsync(mselEntity, currentUserTeamId, ct);
+        }
+
+        // An unfinished AI build names the source's scenario events, teams and pages, which a copy or an imported file gives
+        // new ids, so it cannot be continued there; and a file must not set the build's state. The copy is a MSEL as it is now.
+        private static void ClearAiBuild(MselEntity mselEntity)
+        {
+            mselEntity.AiDraft = null;
+            mselEntity.AiDraftStage = null;
+        }
+
+        // the whole MSEL, untracked, ready to be given new IDs and saved as a copy
+        private async Task<MselEntity> LoadMselGraphAsync(Guid mselId, CancellationToken ct)
+        {
             var mselEntity = await _context.Msels
                 .AsNoTracking()
                 .Include(m => m.DataFields)
@@ -342,10 +367,8 @@ namespace Blueprint.Api.Services
                 .SingleOrDefaultAsync(m => m.Id == mselId);
             if (mselEntity == null)
                 throw new EntityNotFoundException<MselEntity>("MSEL not found with ID=" + mselId.ToString());
-            if (!keepCasterCopy)
-                mselEntity.CasterExport = null;
 
-            return await privateMselCopyAsync(mselEntity, currentUserTeamId, ct);
+            return mselEntity;
         }
 
         /// <summary>
@@ -402,7 +425,7 @@ namespace Blueprint.Api.Services
             }
         }
 
-        private async Task<MselEntity> privateMselCopyAsync(MselEntity mselEntity, Guid? currentUserTeamId, CancellationToken ct, bool keepName = false)
+        private async Task<MselEntity> privateMselCopyAsync(MselEntity mselEntity, Guid? currentUserTeamId, CancellationToken ct, bool keepName = false, Guid? newId = null)
         {
             var newGuidValues = new Dictionary<Guid, Guid>();
             var currentUserId = _user.GetId();
@@ -412,7 +435,7 @@ namespace Blueprint.Api.Services
             var sourceImage = mselEntity.ImageDateModified == null ? null :
                 await _context.MselImages.AsNoTracking().SingleOrDefaultAsync(i => i.MselId == mselEntity.Id, ct);
             mselEntity.ImageDateModified = sourceImage == null ? null : mselEntity.ImageDateModified;
-            mselEntity.Id = Guid.NewGuid();
+            mselEntity.Id = newId ?? Guid.NewGuid();
             mselEntity.CreatedBy = currentUserId;
             if (!keepName)
                 mselEntity.Name = mselEntity.Name + " - " + username;
@@ -460,12 +483,14 @@ namespace Blueprint.Api.Services
                 move.Msel = null;
                 move.CreatedBy = mselEntity.CreatedBy;
             }
-            // copy Msel Pages
+            // copy Msel Pages; a Player application can link to one by its ID
+            var pageIds = new Dictionary<Guid, Guid>();
             foreach (var page in mselEntity.Pages)
             {
                 // save the old page ID cross reference
                 newGuidValues[page.Id] = Guid.NewGuid();
                 // set new page values
+                pageIds[page.Id] = newGuidValues[page.Id];
                 page.Id = newGuidValues[page.Id];
                 page.MselId = mselEntity.Id;
                 page.Msel = null;
@@ -587,6 +612,8 @@ namespace Blueprint.Api.Services
             {
                 playerApplication.Id = Guid.NewGuid();
                 playerApplication.MselId = mselEntity.Id;
+                foreach (var (oldPageId, newPageId) in pageIds)
+                    playerApplication.Url = playerApplication.Url?.Replace(oldPageId.ToString(), newPageId.ToString(), StringComparison.OrdinalIgnoreCase);
                 playerApplication.Msel = null;
                 // a MSEL's application is never a template, whatever an imported file says
                 playerApplication.IsTemplate = false;
@@ -2409,6 +2436,7 @@ namespace Blueprint.Api.Services
             // importer's to write, so keeping the date would copy whatever image that ID has here,
             // even one of a MSEL the importer cannot view.
             mselEntity.ImageDateModified = null;
+            ClearAiBuild(mselEntity);
             // the file's marking is read straight into the entity, so it is cleaned as a create or save cleans it
             (mselEntity.ArticleMarking, mselEntity.ArticleMarkingText) = ArticleMarkings.CleanRequested(mselEntity.ArticleMarking, mselEntity.ArticleMarkingText);
             var droppedTeamUsers = mselEntity.Teams.Sum(t => t.TeamUsers?.Count ?? 0);
@@ -2421,11 +2449,166 @@ namespace Blueprint.Api.Services
             }
             await MatchImportedCompetenciesAsync(mselEntity, result, ct);
 
-            // A file carrying the MSEL's own scoring model pushes that one, so a CITE model it also links is dropped.
-            // The file's model is read straight into the entity, so it is checked as the editor's save checks it.
+            // The file's model is read straight into the entity, so it is checked as the editor's save checks it
+            if (mselEntity.ScoringModel != null)
+                MselScoringModelService.Validate(mselEntity.ScoringModel);
+
+            return await ImportEntityAsync(mselEntity, result, ct);
+        }
+
+        public async Task<MselImportResult> CreateFromDesignAsync(MselDesignBuild build, bool hasEditMselsPermission, CancellationToken ct)
+        {
+            var result = new MselImportResult();
+            var draft = build.Draft ?? throw new ArgumentException("The design is empty.");
+            var template = await MselDraftService.LoadTemplateAsync(_context, _user.GetId(), build.TemplateMselId, ct);
+
+            // the planner may have edited the design, so check it again; the injects come later
+            var warnings = new List<string>();
+            var competencies = await MselDraftService.LoadCompetencyChoicesAsync(_context, template.Id, build.CompetencyFrameworkIds, ct);
+            draft.Injects = new List<MselDraftInject>();
+            draft.CiteActions = new List<MselDraftCiteAction>();
+            draft.ReadIn = null;
+            MselDraftRules.Normalize(draft, template, _aiOptions.MaxInjects, competencies, warnings, designOnly: true);
+            MselDraftRules.AddPreAndPostMoves(draft);
+            foreach (var warning in warnings)
+                AddChange(result, "draft", warning);
+
+            var mselEntity = await LoadMselGraphAsync(template.Id, ct);
+            await WithholdCasterCopyAsync(mselEntity, template.Id, hasEditMselsPermission, ct);
+            MselDraftRules.AddDraftFields(mselEntity);
+            MselDraftBuilder.PrepareShell(mselEntity, draft, competencies);
+            // what the next stages write from, kept on the MSEL so they can run, or resume, in later requests
+            mselEntity.AiDraft = MselBuildState.Serialize(new MselBuildState
+            {
+                TemplateMselId = template.Id,
+                Prompt = build.Prompt,
+                CompetencyFrameworkIds = build.CompetencyFrameworkIds ?? new List<Guid>(),
+                Answers = build.Answers ?? new List<MselDesignAnswer>(),
+                Draft = draft
+            });
+            mselEntity.AiDraftStage = MselBuildStage.Injects;
+            AddChange(result, "draft", $"Created from the AI design and the \"{template.Name}\" template. Its injects, articles and profiles are written into it next.");
+            foreach (var note in draft.PlannerNotes)
+                AddChange(result, "plannerNotes", note);
+
+            // the browser opens the MSEL's page under its ID while it is created; one already taken is not reused
+            // the teams are all here now, and the import below gives any team still without a CITE type the default one, so
+            // the types the build means them to have are set before it rather than at Finish
+            if (mselEntity.UseCite)
+                await MselDraftCite.SetTeamTypesAsync(mselEntity, _citeApiClient, (field, message) => AddChange(result, field, message), ct);
+            var mselId = build.MselId is Guid wanted && wanted != Guid.Empty && !await _context.Msels.AnyAsync(m => m.Id == wanted, ct) ? wanted : (Guid?)null;
+            var imported = await ImportEntityAsync(mselEntity, result, ct, mselId);
+            await ShareDraftAsync(imported, ct);
+            if (draft.DraftId != Guid.Empty)
+                await _aiUsageService.LinkDraftAsync(draft.DraftId, imported.Msel.Id, ct);
+            return imported;
+        }
+
+        public async Task<MselImportResult> ImportDraftAsync(MselDraftImport draftImport, bool hasEditMselsPermission, CancellationToken ct)
+        {
+            var result = new MselImportResult();
+            var draft = draftImport.Draft ?? throw new ArgumentException("The draft is empty.");
+            var template = await MselDraftService.LoadTemplateAsync(_context, _user.GetId(), draftImport.TemplateMselId, ct);
+
+            // the planner may have edited the draft since it was generated, so check it again
+            var warnings = new List<string>();
+            var competencies = await MselDraftService.LoadCompetencyChoicesAsync(_context, template.Id, draftImport.CompetencyFrameworkIds, ct);
+            MselDraftRules.Normalize(draft, template, _aiOptions.MaxInjects, competencies, warnings);
+            MselDraftRules.AddPreAndPostMoves(draft);
+            foreach (var warning in warnings)
+                AddChange(result, "draft", warning);
+
+            // the template supplies the columns, teams, integrations and pages; the draft supplies the moves and rows
+            var mselEntity = await LoadMselGraphAsync(template.Id, ct);
+            await WithholdCasterCopyAsync(mselEntity, template.Id, hasEditMselsPermission, ct);
+            // a source built with AI hands over no build: the draft imported here is the whole MSEL
+            ClearAiBuild(mselEntity);
+            MselDraftRules.AddDraftFields(mselEntity);
+            MselDraftBuilder.PrepareShell(mselEntity, draft, competencies);
+            // the ATT&CK techniques the injects name go into the MSEL's pool and its technique column
+            await MselDraftTechniques.ApplyAsync(_context, mselEntity, draft, mselEntity.MselTechniques.Select(t => t.TechniqueId).ToList(),
+                techniqueId => mselEntity.MselTechniques.Add(new MselTechniqueEntity { Id = Guid.NewGuid(), TechniqueId = techniqueId }),
+                message => AddChange(result, "techniques", message), ct);
+            var readInPage = MselDraftBuilder.AddInjects(mselEntity, draft, competencies);
+            MselDraftBuilder.Finish(mselEntity, draft, readInPage);
+
+            // CITE team types and the scoring model the planner chose, made in CITE now so the push finds them
+            await MselDraftCite.ApplyAsync(mselEntity, draft, _citeApiClient, (field, message) => AddChange(result, field, message), ct);
+
+            AddChange(result, "draft", $"Drafted with AI from the \"{template.Name}\" template. Review every row before pushing.");
+            foreach (var note in draft.PlannerNotes)
+                AddChange(result, "plannerNotes", note);
+
+            var imported = await ImportEntityAsync(mselEntity, result, ct);
+            await ShareDraftAsync(imported, ct);
+            // the calls that wrote the draft now count toward the MSEL
+            if (draft.DraftId != Guid.Empty)
+                await _aiUsageService.LinkDraftAsync(draft.DraftId, imported.Msel.Id, ct);
+            return imported;
+        }
+
+        // as for a copy, the source's copy of its Caster directory goes only to a caller who may read its files
+        private async Task WithholdCasterCopyAsync(MselEntity mselEntity, Guid sourceId, bool hasEditMselsPermission, CancellationToken ct)
+        {
+            var userId = _user.GetId();
+            if (mselEntity.CasterExport == null || hasEditMselsPermission ||
+                await MselOwnerRequirement.IsMet(userId, sourceId, _context) ||
+                await MselEditorRequirement.IsMet(userId, sourceId, _context))
+                return;
+            mselEntity.CasterExport = null;
+        }
+
+        // the planner's units contribute to the drafted MSEL, and the planner sits on exercise control, so their unit
+        // can work on it and they can run it without setting either up by hand
+        private async Task ShareDraftAsync(MselImportResult result, CancellationToken ct)
+        {
+            var userId = _user.GetId();
+            var mselId = result.Msel.Id;
+            var units = await _context.UnitUsers.Where(uu => uu.UserId == userId).Select(uu => uu.Unit).ToListAsync(ct);
+            var linked = new HashSet<Guid>(await _context.MselUnits.Where(mu => mu.MselId == mselId).Select(mu => mu.UnitId).ToListAsync(ct));
+            foreach (var unit in units.Where(u => !linked.Contains(u.Id)))
+                _context.MselUnits.Add(new MselUnitEntity(unit.Id, mselId) { Id = Guid.NewGuid() });
+            if (units.Any())
+                AddChange(result, "units", $"Added your {(units.Count == 1 ? "unit" : "units")} {string.Join(", ", units.Select(u => u.ShortName ?? u.Name))} to the contributors.");
+
+            var teams = await _context.Teams.Where(t => t.MselId == mselId).ToListAsync(ct);
+            var control = teams.FirstOrDefault(MselDraftCite.IsControl);
+            var onATeam = await _context.TeamUsers.AnyAsync(tu => tu.UserId == userId && tu.Team.MselId == mselId, ct);
+            if (control != null && !onATeam)
+            {
+                _context.TeamUsers.Add(new TeamUserEntity(userId, control.Id) { Id = Guid.NewGuid() });
+                AddChange(result, "teams", $"Put you on {control.ShortName}, the exercise control team.");
+            }
+            // exercise control watches every team: in CITE as a facilitator, who also advances the moves, and in Gallery as an observer
+            if (control != null)
+            {
+                var roles = await _context.UserMselRoles.Where(r => r.MselId == mselId && r.UserId == userId).ToListAsync(ct);
+                if (!roles.Any())
+                {
+                    var owner = new UserMselRoleEntity(userId, mselId, MselRole.Owner) { Id = Guid.NewGuid() };
+                    _context.UserMselRoles.Add(owner);
+                    roles.Add(owner);
+                }
+                foreach (var role in roles)
+                {
+                    role.CiteEvaluationRole ??= "Facilitator";
+                    role.GalleryExhibitRole ??= "Observer";
+                }
+                AddChange(result, "roles", "Made you a CITE facilitator and a Gallery observer, so exercise control can watch every team.");
+            }
+            await _context.SaveChangesAsync(ct);
+        }
+
+        private static string OneLine(string text) =>
+            string.IsNullOrEmpty(text) || text.Length <= 200 ? text : text[..200] + "...";
+
+        // Checks an incoming MSEL against this environment (CITE, Caster, names) and saves it as a new copy.
+        // Shared by JSON import and AI draft import so both report the same way.
+        private async Task<MselImportResult> ImportEntityAsync(MselEntity mselEntity, MselImportResult result, CancellationToken ct, Guid? mselId = null)
+        {
+            // A file carrying the MSEL's own scoring model pushes that one, so a CITE model it also links is dropped
             if (mselEntity.ScoringModel != null)
             {
-                MselScoringModelService.Validate(mselEntity.ScoringModel);
                 mselEntity.CiteScoringModelId = null;
                 mselEntity.CiteScoringModelName = null;
             }
@@ -2687,13 +2870,14 @@ namespace Blueprint.Api.Services
                 .AnyAsync(m => m.Name.ToLower() == (mselEntity.Name ?? "").ToLower(), ct);
             try
             {
-                mselEntity = await privateMselCopyAsync(mselEntity, null, ct, keepName: !nameInUse);
+                mselEntity = await privateMselCopyAsync(mselEntity, null, ct, keepName: !nameInUse, newId: mselId);
             }
             catch (DbUpdateException ex)
             {
                 // the save is one transaction, so nothing was imported; say what the database refused
                 // instead of EF's "see the inner exception", which a planner never sees
-                _logger.LogWarning(ex, "The import of MSEL file {FileName} could not be saved", uploadItem.FileName);
+                // the name comes from the uploaded file, so a line break in it cannot start a forged log line
+                _logger.LogWarning(ex, "The import of MSEL {MselName} could not be saved", mselEntity.Name?.Replace("\r", " ").Replace("\n", " "));
                 throw new BadRequestException(ImportSaveFailure(ex));
             }
             if (nameInUse)

@@ -42,6 +42,9 @@ namespace Blueprint.Api.Services
         private const int LaterInjects = 10;
         private const int ValueLength = 2000;
         private const int ExcerptLength = 400;
+        // the most of a field's own value an edit of it reads, as for a page; a longer one is refused, not cut, since an
+        // edit of a cut value would come back without the rest
+        public const int MaxEditedLength = 12000;
         private readonly BlueprintContext _context;
         private readonly IAiModelClient _aiModelClient;
         private readonly IAiImageClient _aiImageClient;
@@ -222,10 +225,14 @@ Answer only by calling the tool.";
             sb.AppendLine();
             sb.AppendLine($"Field to write: {Label(field)}");
             var current = request.Values?.GetValueOrDefault(field.Id);
+            // a rewrite, check, shortening or expansion returns the whole value, so it reads the whole value
+            var edits = request.Action is DataValueDraftAction.Rewrite or DataValueDraftAction.Consistent or DataValueDraftAction.Shorten or DataValueDraftAction.Expand;
             if (!string.IsNullOrWhiteSpace(StripHtml(current)))
             {
+                if (edits && current.Length > MaxEditedLength)
+                    throw new BadRequestException($"{Label(field)} is too long to edit with AI ({current.Length:N0} characters; the most is {MaxEditedLength:N0}). Shorten it or split it first.");
                 sb.AppendLine("Its current value:");
-                sb.AppendLine(Excerpt(current, ValueLength * 2));
+                sb.AppendLine(edits ? current.Trim() : Excerpt(current, ValueLength * 2));
             }
             sb.AppendLine(request.Action switch
             {

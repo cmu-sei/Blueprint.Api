@@ -89,6 +89,31 @@ public class DataValueDraftEndpointTests(DatabaseFixture fixture, AiEnabledFacto
         Assert.Contains("<p>The port is closed.</p>", _prompt);
     }
 
+    /// <summary>
+    /// A long article is rewritten from all of it, not its first few thousand characters; one longer than an edit can read
+    /// is refused before the model is asked, rather than coming back without its end.
+    /// </summary>
+    [Fact]
+    public async Task Rewrite_ReadsTheWholeValue_AndRefusesOneTooLongToRead()
+    {
+        var (msel, title, body, _) = await SeedMsel();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var request = Request(body, title, "Port closure");
+        request.Action = DataValueDraftAction.Rewrite;
+        request.Values[body.Id] = "<p>" + new string('a', 6000) + " The last line.</p>";
+
+        await Post(actor, msel.Id, request);
+        Assert.Contains("The last line.", _prompt);
+
+        _prompt = null;
+        request.Values[body.Id] = "<p>" + new string('a', DataValueDraftService.MaxEditedLength) + "</p>";
+        var response = await Post(actor, msel.Id, request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("too long to edit", await response.Content.ReadAsStringAsync(Ct));
+        Assert.Null(_prompt);
+    }
+
     [Fact]
     public async Task Rewrite_OfAnEmptyField_Is500WithoutAskingTheModel()
     {

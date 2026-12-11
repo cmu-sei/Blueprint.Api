@@ -107,6 +107,24 @@ public class MselIndicatorsTests
         Assert.Equal([("HPWR", "hpwr.example"), ("NEWS", "news.example"), ("SOC", "soc.example")], set.Domains.Select(d => (d.Organization, d.Domain)));
     }
 
+    /// <summary>
+    /// A model network is kept only when all of it is private: 10.0.0.0/7 starts at a private address but reaches past
+    /// 10.0.0.0/8, so the host is given a network of its own instead.
+    /// </summary>
+    [Theory]
+    [InlineData("10.0.0.0/7", false)]
+    [InlineData("192.168.0.0/13", false)]
+    [InlineData("10.20.0.0/16", true)]
+    public void Clean_KeepsOnlyAWhollyPrivateNetwork(string network, bool kept)
+    {
+        var set = MselIndicatorRules.Clean(new MselIndicatorSet
+        {
+            Assets = [new MselIndicatorAsset { HostName = "ws01", Role = "Workstation", Network = network }]
+        }, Draft(), null, new());
+
+        Assert.Equal(kept, set.Assets.Single().Network == network);
+    }
+
     /// <summary>An empty set still has one indicator of each kind a document names, so a stray value always has one to become.</summary>
     [Fact]
     public void Clean_FillsInAnEmptySet()

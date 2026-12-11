@@ -55,6 +55,10 @@ namespace Blueprint.Api.Services
         public static bool IsDocumentation(IPAddress address) => _documentation.Any(n => n.Contains(address));
         public static bool IsPrivate(IPAddress address) => _private.Any(n => n.Contains(address));
 
+        /// <summary>A network wholly inside one private block: its base address in the block and its prefix no shorter, so 10.0.0.0/7 is not</summary>
+        public static bool IsPrivate(IPNetwork network) =>
+            _private.Any(n => n.BaseAddress.AddressFamily == network.BaseAddress.AddressFamily && n.PrefixLength <= network.PrefixLength && n.Contains(network.BaseAddress));
+
         /// <summary>A reserved domain no one can register: .example, .test, .invalid, or under example.com, .net or .org</summary>
         public static bool IsSafeDomain(string domain)
         {
@@ -186,7 +190,7 @@ namespace Blueprint.Api.Services
                     var name = _hostName.Replace(asset.HostName.Trim(), "-").Trim('-', '.');
                     if (name.Length == 0 || cleaned.Assets.Any(x => x.HostName.Equals(name, StringComparison.OrdinalIgnoreCase)))
                         continue;
-                    IPNetwork? network = TryParseNetwork(asset.Network, out var n) && IsPrivate(n.BaseAddress) ? n : null;
+                    IPNetwork? network = TryParseNetwork(asset.Network, out var n) && IsPrivate(n) ? n : null;
                     string address;
                     if (IPAddress.TryParse(asset.IpAddress?.Trim(), out var a) && IsPrivate(a) && !used.Contains(a.ToString()) && (network == null || network.Value.Contains(a)))
                         address = a.ToString();

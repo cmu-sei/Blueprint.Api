@@ -50,6 +50,10 @@ public class MselAssistRangeRulesTests
     [InlineData("network.add", "Corporate", "10.30.0.0/24", "there is already a network")]
     [InlineData("network.add", "Public", "8.8.8.0/24", "not a private range")]
     [InlineData("network.add", "Odd", "ten", "CIDR form")]
+    // a private first address with a prefix wider than its block reaches public space
+    [InlineData("network.add", "Wide", "10.0.0.0/7", "not a private range")]
+    [InlineData("network.add", "Wider", "192.168.0.0/13", "not a private range")]
+    [InlineData("network.add", "Spill", "172.16.0.0/11", "not a private range")]
     [InlineData("network.update", null, null, "there is no network")]
     public void ABadNetwork_IsLeftOut_WithTheReason(string op, string name, string range, string reason)
     {

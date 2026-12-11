@@ -1959,9 +1959,9 @@ Rules:
             {
                 return $"{range} is not a range in CIDR form, such as 10.20.1.0/24";
             }
-            var first = normalized.Split('/')[0].Split('.');
-            var ok = first.Length == 4 && int.TryParse(first[0], out var a) && int.TryParse(first[1], out var b)
-                && (a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168));
+            // the whole range, not only its first address, must be private: 10.0.0.0/7 reaches past 10.0.0.0/8
+            var ok = System.Net.IPNetwork.TryParse(normalized, out var network) && network.BaseAddress.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
+                && MselIndicatorRules.IsPrivate(network);
             if (!ok)
                 normalized = null;
             return ok ? null : $"{range} is not a private range; use 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16";

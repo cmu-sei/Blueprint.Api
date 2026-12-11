@@ -679,6 +679,27 @@ public class MselBuildEndpointTests(DatabaseFixture fixture, AiEnabledFactory fa
     }
 
     /// <summary>
+    /// Anyone who may read the MSEL sees where its build stands, so a team member is not offered a MSEL mid-build as
+    /// finished; someone who may not read it is refused, and a reader still may not take a step.
+    /// </summary>
+    [Fact]
+    public async Task Status_IsReadByAnyoneWhoMayViewTheMsel()
+    {
+        var (mselId, planner) = await CreateFromDesign();
+        TeamEntity team;
+        await using (var db = NewContext())
+            team = await db.Teams.FirstAsync(t => t.MselId == mselId, Ct);
+        var member = await Actor().OnTeam(team).SeedAsync();
+        var stranger = await Actor().SeedAsync();
+
+        var status = await Read<MselBuildStatus>(await Client(member).GetAsync($"/api/msels/{mselId}/ai-draft", Ct));
+        Assert.Equal(MselBuildStage.Injects, status.Stage);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Client(stranger).GetAsync($"/api/msels/{mselId}/ai-draft", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Client(member).PostAsync($"/api/msels/{mselId}/ai-draft/injects", null, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Client(member).PostAsync($"/api/msels/{mselId}/ai-draft/finish", null, Ct)).StatusCode);
+    }
+
+    /// <summary>
     /// One tab builds a MSEL at a time: another tab of the same planner, or a request that does not say which tab it is, is
     /// refused and told why, until it takes the build over; then the first tab is the one refused.
     /// </summary>

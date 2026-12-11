@@ -70,7 +70,9 @@ namespace Blueprint.Api.Controllers
         [ProducesResponseType(typeof(MselBuildStatus), (int)HttpStatusCode.OK)]
         [SwaggerOperation(OperationId = "getMselBuildStatus")]
         public async Task<IActionResult> GetStatusAsync(Guid id, CancellationToken ct) =>
-            Ok(await _mselBuildService.GetStatusAsync(id, await CanEditAllAsync(ct), ct));
+            Ok(await _mselBuildService.GetStatusAsync(id,
+                await _authorizationService.AuthorizeAsync([SystemPermission.ViewMsels], ct) || await CanEditAllAsync(ct),
+                await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct), ct));
 
         /// <summary> Write a MSEL's injects with AI </summary>
         /// <remarks> The injects, CITE tasks and questions, and read-in, written to the MSEL's design and saved. </remarks>

@@ -61,7 +61,7 @@ namespace Blueprint.Api.Services
 
     public interface IMselBuildService
     {
-        Task<MselBuildStatus> GetStatusAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
+        Task<MselBuildStatus> GetStatusAsync(Guid mselId, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct);
         Task<MselBuildStatus> WriteInjectsAsync(Guid mselId, string connectionId, bool hasSystemPermission, CancellationToken ct);
         Task<MselBuildContent> WriteRowAsync(Guid mselId, Guid scenarioEventId, string connectionId, bool hasSystemPermission, CancellationToken ct);
         Task<ArticleDraftResult> WriteArticleAsync(Guid mselId, Guid scenarioEventId, string connectionId, bool hasSystemPermission, CancellationToken ct);
@@ -120,11 +120,13 @@ namespace Blueprint.Api.Services
             _user = user as ClaimsPrincipal;
         }
 
-        public async Task<MselBuildStatus> GetStatusAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct)
+        public async Task<MselBuildStatus> GetStatusAsync(Guid mselId, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct)
         {
             var msel = await _context.Msels.AsNoTracking().SingleOrDefaultAsync(m => m.Id == mselId, ct)
                 ?? throw new EntityNotFoundException<MselEntity>("MSEL not found with ID=" + mselId);
-            await AuthorizeAsync(mselId, hasSystemPermission, ct);
+            // anyone who may read the MSEL may see that it is being built; only its builders may take the steps
+            if (!hasSystemPermission && !await MselViewRequirement.IsMet(_user.GetId(), mselId, hasCreateMselsPermission, _context))
+                throw new ForbiddenException();
             return await StatusAsync(msel, MselBuildState.Deserialize(msel.AiDraft), ct);
         }
 

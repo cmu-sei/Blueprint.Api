@@ -19,9 +19,10 @@ namespace Blueprint.Api.Tests.Migrations;
 /// The <c>AddMselRuns</c> migration's backfill: one run for every MSEL that already holds integration ids.
 /// </summary>
 /// <remarks>
-/// Each test takes its own database back to the migration before, seeds MSELs into the <c>msels</c> table
-/// (which that migration does not change), then applies <c>AddMselRuns</c> again, so the backfill runs over
-/// exactly the rows the test seeded.
+/// Each test seeds MSELs through the current model, takes its own database back to the migration before
+/// <c>AddMselRuns</c>, which keeps those <c>msels</c> rows, then applies <c>AddMselRuns</c> again, so the backfill
+/// runs over exactly the rows the test seeded. Seeding comes first because the migrations after
+/// <c>AddMselRuns</c> add MSEL columns the current model writes.
 /// </remarks>
 public class AddMselRunsMigrationTests(DatabaseFixture fixture) : DatabaseTestBase(fixture)
 {
@@ -43,7 +44,6 @@ public class AddMselRunsMigrationTests(DatabaseFixture fixture) : DatabaseTestBa
         Assert.Equal(msel.GalleryExhibitId, run.GalleryExhibitId);
         Assert.Equal(msel.CiteEvaluationId, run.CiteEvaluationId);
         Assert.Equal(msel.CiteScoringModelId, run.CiteScoringModelId);
-        Assert.Equal(msel.SteamfitterScenarioId, run.SteamfitterScenarioId);
         Assert.Equal(msel.CasterWorkspaceId, run.CasterWorkspaceId);
         Assert.Equal(msel.CasterRunId, run.CasterRunId);
         Assert.Equal(msel.CreatedBy, run.CreatedBy);
@@ -118,7 +118,6 @@ public class AddMselRunsMigrationTests(DatabaseFixture fixture) : DatabaseTestBa
         msel.GalleryCollectionId = Guid.NewGuid();
         msel.GalleryExhibitId = Guid.NewGuid();
         msel.CiteEvaluationId = Guid.NewGuid();
-        msel.SteamfitterScenarioId = Guid.NewGuid();
         return msel;
     }
 
@@ -130,8 +129,8 @@ public class AddMselRunsMigrationTests(DatabaseFixture fixture) : DatabaseTestBa
         var before = migrations[migrations.IndexOf(addMselRuns) - 1];
         var migrator = Db.GetService<IMigrator>();
 
-        await migrator.MigrateAsync(before, Ct);
         await Seed(msels);
+        await migrator.MigrateAsync(before, Ct);
         await migrator.MigrateAsync(addMselRuns, Ct);
 
         return await ReadBack(db => db.MselRuns.AsNoTracking().ToListAsync(Ct));

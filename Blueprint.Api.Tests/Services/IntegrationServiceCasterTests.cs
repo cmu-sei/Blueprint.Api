@@ -540,6 +540,31 @@ public class IntegrationServiceCasterTests(DatabaseFixture fixture) : DatabaseTe
         Assert.DoesNotContain(harness.Handler.Paths, x => x.StartsWith("player/"));
     }
 
+    /// <summary>
+    /// The deployment's automation is cancelled before anything is taken down, so a waiting task does not run against a
+    /// topology being destroyed, and is cancelled even when the destroy fails and the pull stops.
+    /// </summary>
+    [Fact]
+    public async Task Pull_CancelsTheAutomationFirst_EvenWhenTheCasterDestroyFails()
+    {
+        var msel = await SeedDeployedCasterMsel();
+        var scenarioEvent = TestData.ScenarioEvent(msel.Id);
+        var task = TestData.AutomationTask(msel.Id, scenarioEvent.Id);
+        await Seed(scenarioEvent, task);
+        var mselRun = await SeedRunOf(msel);
+        var waiting = Blueprint.Api.Automation.AutomationRuns.New(task, msel.Id, AutomationRunKind.Exercise, AutomationRunSource.Manual,
+            DateTime.UtcNow.AddMinutes(10), mselRun.Id, msel.PlayerViewId, null);
+        await Seed(waiting);
+        var harness = PullHarness(x => x.AnswersJson($"GET caster/api/workspaces/{WorkspaceId}", "{}", HttpStatusCode.InternalServerError));
+
+        await harness.PullAsync(msel.Id);
+        await harness.WaitForError(msel.Id, Ct);
+
+        var run = await ReadBack(db => db.AutomationRuns.SingleAsync(r => r.Id == waiting.Id, Ct));
+        Assert.Equal(AutomationStatus.Cancelled, run.Status);
+        Assert.Equal("The MSEL's integrations were removed.", run.StatusDetail);
+    }
+
     /// <summary>The pull reads the workspace from the run, keeps it there and marks the run Removed.</summary>
     [Fact]
     public async Task Pull_OfACasterMsel_DestroysTheRunsWorkspaceAndKeepsItsIds()
@@ -584,7 +609,6 @@ public class IntegrationServiceCasterTests(DatabaseFixture fixture) : DatabaseTe
         run.GalleryCollectionId = null;
         run.GalleryExhibitId = null;
         run.CiteEvaluationId = null;
-        run.SteamfitterScenarioId = null;
         await Seed(run);
 
         return run;

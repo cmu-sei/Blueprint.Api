@@ -102,7 +102,7 @@ namespace Blueprint.Api.Infrastructure.Extensions
         {
             Guid? playerViewId = msel.PlayerViewId, citeEvaluationId = msel.CiteEvaluationId,
                 citeScoringModelId = msel.CiteScoringModelId, galleryCollectionId = msel.GalleryCollectionId,
-                galleryExhibitId = msel.GalleryExhibitId, steamfitterScenarioId = msel.SteamfitterScenarioId,
+                galleryExhibitId = msel.GalleryExhibitId,
                 casterWorkspaceId = msel.CasterWorkspaceId, casterRunId = msel.CasterRunId;
             return context.MselRuns
                 .Where(r => r.MselId == msel.Id)
@@ -114,7 +114,6 @@ namespace Blueprint.Api.Infrastructure.Extensions
                     .SetProperty(r => r.CiteScoringModelId, r => citeScoringModelId ?? r.CiteScoringModelId)
                     .SetProperty(r => r.GalleryCollectionId, r => galleryCollectionId ?? r.GalleryCollectionId)
                     .SetProperty(r => r.GalleryExhibitId, r => galleryExhibitId ?? r.GalleryExhibitId)
-                    .SetProperty(r => r.SteamfitterScenarioId, r => steamfitterScenarioId ?? r.SteamfitterScenarioId)
                     .SetProperty(r => r.CasterWorkspaceId, r => casterWorkspaceId ?? r.CasterWorkspaceId)
                     .SetProperty(r => r.CasterRunId, r => casterRunId ?? r.CasterRunId),
                     CancellationToken.None);
@@ -162,7 +161,8 @@ namespace Blueprint.Api.Infrastructure.Extensions
             CiteScoringModelId = run?.CiteScoringModelId ?? msel.CiteScoringModelId,
             GalleryCollectionId = run?.GalleryCollectionId ?? msel.GalleryCollectionId,
             GalleryExhibitId = run?.GalleryExhibitId ?? msel.GalleryExhibitId,
-            SteamfitterScenarioId = run?.SteamfitterScenarioId ?? msel.SteamfitterScenarioId,
+            // only a push from before Blueprint ran automation tasks itself has one; the MSEL holds none now
+            SteamfitterScenarioId = run?.SteamfitterScenarioId,
             CasterWorkspaceId = run?.CasterWorkspaceId ?? msel.CasterWorkspaceId,
             CasterRunId = run?.CasterRunId ?? msel.CasterRunId,
             ActualStartTime = run?.ActualStartTime,
@@ -208,7 +208,6 @@ namespace Blueprint.Api.Infrastructure.Extensions
                     .SetProperty(r => r.CiteScoringModelId, r => r.CiteScoringModelId ?? pulled.CiteScoringModelId)
                     .SetProperty(r => r.GalleryCollectionId, r => r.GalleryCollectionId ?? pulled.GalleryCollectionId)
                     .SetProperty(r => r.GalleryExhibitId, r => r.GalleryExhibitId ?? pulled.GalleryExhibitId)
-                    .SetProperty(r => r.SteamfitterScenarioId, r => r.SteamfitterScenarioId ?? pulled.SteamfitterScenarioId)
                     .SetProperty(r => r.CasterWorkspaceId, r => r.CasterWorkspaceId ?? pulled.CasterWorkspaceId)
                     .SetProperty(r => r.CasterRunId, r => r.CasterRunId ?? pulled.CasterRunId),
                     ct) > 0;
@@ -244,7 +243,6 @@ namespace Blueprint.Api.Infrastructure.Extensions
             run.CiteScoringModelId = msel.CiteScoringModelId ?? run.CiteScoringModelId;
             run.GalleryCollectionId = msel.GalleryCollectionId ?? run.GalleryCollectionId;
             run.GalleryExhibitId = msel.GalleryExhibitId ?? run.GalleryExhibitId;
-            run.SteamfitterScenarioId = msel.SteamfitterScenarioId ?? run.SteamfitterScenarioId;
             run.CasterWorkspaceId = msel.CasterWorkspaceId ?? run.CasterWorkspaceId;
             run.CasterRunId = msel.CasterRunId ?? run.CasterRunId;
         }

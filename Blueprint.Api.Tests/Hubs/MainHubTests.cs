@@ -287,6 +287,44 @@ public class MainHubTests(DatabaseFixture fixture) : DatabaseTestBase(fixture)
     }
 
     // ---------------------------------------------------------------------------------------------
+    // JoinExerciseView
+    // ---------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// A participant joins the group of the MSEL's Exercise View page, and so does ViewMsels; a member of another MSEL's
+    /// team does not (near miss). The group is the page's only, not the MSEL's, whose broadcasts carry every event.
+    /// </summary>
+    [Theory]
+    [InlineData("participant", true)]
+    [InlineData("viewMsels", true)]
+    [InlineData("otherTeam", false)]
+    public async Task JoinExerciseView_JoinsWhoeverMayReadTheMsel(string who, bool joins)
+    {
+        var msel = TestData.Msel();
+        var team = TestData.Team(msel.Id);
+        var other = TestData.Msel();
+        var otherTeam = TestData.Team(other.Id);
+        await Seed(msel, team, other, otherTeam);
+        var actor = await new TestActorBuilder(Db, Ct).OnTeam(who == "otherTeam" ? otherTeam : team).SeedAsync();
+        var harness = Harness(actor.Id);
+
+        await Hub(harness, who == "viewMsels" ? [SystemPermission.ViewMsels] : []).JoinExerciseView(msel.Id);
+
+        Assert.Equal(joins ? [MainHub.ExerciseViewGroup(msel.Id)] : [], Added(harness));
+    }
+
+    [Fact]
+    public async Task LeaveExerciseView_LeavesTheGroup()
+    {
+        var msel = Guid.NewGuid();
+        var harness = Harness(Guid.NewGuid());
+
+        await Hub(harness).LeaveExerciseView(msel);
+
+        Assert.Equal([MainHub.ExerciseViewGroup(msel)], Removed(harness));
+    }
+
+    // ---------------------------------------------------------------------------------------------
     // JoinAdmin / LeaveAdmin
     // ---------------------------------------------------------------------------------------------
 

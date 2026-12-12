@@ -614,6 +614,33 @@ public class EventHandlerTests(DatabaseFixture fixture) : DatabaseTestBase(fixtu
         Assert.All(_hub.Of(MainHubMethods.ParticipantTasksChanged, participants), x => Assert.Equal(msel.Id, x.Payload));
     }
 
+    /// <summary>
+    /// The Exercise View page's group is told, with the MSEL's id alone, when an event, a value, a column, a move, a card
+    /// or the MSEL changes; a value finds its MSEL through its event, and a value whose event is gone tells nobody.
+    /// </summary>
+    [Fact]
+    public async Task TheExerciseViewPage_IsToldOnlyThatWhatItShowsChanged()
+    {
+        var msel = TestData.Msel();
+        var scenarioEvent = TestData.ScenarioEvent(msel.Id);
+        var dataField = TestData.DataField(msel.Id);
+        await Seed(msel, scenarioEvent, dataField);
+        var view = MainHub.ExerciseViewGroup(msel.Id);
+        int Told() => _hub.Of(MainHubMethods.ExerciseViewChanged, view).Count;
+
+        await Updated(scenarioEvent, "Description");
+        await Created(TestData.DataValue(dataField.Id, scenarioEvent.Id));
+        await Updated(dataField, "Name");
+        await Deleted(TestData.Move(msel.Id));
+        await Created(TestData.Card(msel.Id));
+        await Updated(msel, "CurrentMoveNumber");
+        Assert.Equal(6, Told());
+        Assert.All(_hub.Of(MainHubMethods.ExerciseViewChanged, view), x => Assert.Equal(msel.Id, x.Payload));
+
+        await Deleted(TestData.DataValue(dataField.Id, Guid.NewGuid()));
+        Assert.Equal(6, Told());
+    }
+
     /// <summary>A result whose run is not there is told to nobody.</summary>
     [Fact]
     public async Task AnAutomationResultOfARunThatIsNotThere_TellsNobody()

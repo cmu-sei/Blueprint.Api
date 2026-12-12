@@ -143,10 +143,13 @@ namespace Blueprint.Api.Services
             if (messages.Count == 0)
                 messages.Add("The MSEL uses no integration that follows its moves.");
 
-            // the facilitator's position, and a record of the start in the run history
+            // the facilitator's position, and a record of the start in the run history. Starting the move and group the
+            // MSEL is already at retries a start the integrations refused, so the move and group keep their start time.
+            var retry = msel.CurrentMoveNumber == moveNumber && msel.CurrentGroupNumber == groupNumber && msel.CurrentGroupStartedAt != null;
             msel.CurrentMoveNumber = moveNumber;
             msel.CurrentGroupNumber = groupNumber;
-            msel.CurrentGroupStartedAt = Now;
+            if (!retry)
+                msel.CurrentGroupStartedAt = Now;
             msel.ModifiedBy = UserId;
             var record = new AutomationRunEntity
             {

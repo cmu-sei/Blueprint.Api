@@ -44,6 +44,9 @@ namespace Blueprint.Api.Hubs
         // a MSEL's Tasks page: told only that its tasks changed, so it carries nothing a participant may not read
         public static string ParticipantGroup(Guid mselId) => ParticipantGroup(mselId.ToString());
         public static string ParticipantGroup(string mselId) => mselId + "-participants";
+        // a MSEL's Exercise View on its own page: told only that what it shows may have changed, for the same reason
+        public static string ExerciseViewGroup(Guid mselId) => ExerciseViewGroup(mselId.ToString());
+        public static string ExerciseViewGroup(string mselId) => mselId + "-exercise-view";
 
         public MainHub(
             ITeamService teamService,
@@ -168,6 +171,26 @@ namespace Blueprint.Api.Hubs
         public async Task LeaveParticipantTasks(Guid mselId)
         {
             await Groups.RemoveFromGroupAsync(Context.ConnectionId, ParticipantGroup(mselId));
+        }
+
+        /// <summary>
+        /// Joins a MSEL's Exercise View page, for anyone who may read the MSEL, its participants included. A participant
+        /// may not join the MSEL's own group, whose broadcasts carry every event and cell, so the page is told only that
+        /// something changed and reads what it may show again.
+        /// </summary>
+        public async Task JoinExerciseView(Guid mselId)
+        {
+            var userId = Guid.Parse(Context.User.Identities.First().Claims.First(c => c.Type == "sub").Value);
+            if (await _blueprintAuthorizationService.AuthorizeAsync([SystemPermission.ViewMsels], _ct) ||
+                await MselViewRequirement.IsMet(userId, mselId, _context))
+            {
+                await Groups.AddToGroupAsync(Context.ConnectionId, ExerciseViewGroup(mselId));
+            }
+        }
+
+        public async Task LeaveExerciseView(Guid mselId)
+        {
+            await Groups.RemoveFromGroupAsync(Context.ConnectionId, ExerciseViewGroup(mselId));
         }
 
         public async Task JoinAdmin()
@@ -385,6 +408,8 @@ namespace Blueprint.Api.Hubs
         public const string AutomationResultDeleted = "AutomationResultDeleted";
         // a MSEL's participant tasks or score changed; it carries only the MSEL's id
         public const string ParticipantTasksChanged = "ParticipantTasksChanged";
+        // what a MSEL's Exercise View shows may have changed; it carries only the MSEL's id
+        public const string ExerciseViewChanged = "ExerciseViewChanged";
         public const string TeamCreated = "TeamCreated";
         public const string TeamUpdated = "TeamUpdated";
         public const string TeamDeleted = "TeamDeleted";

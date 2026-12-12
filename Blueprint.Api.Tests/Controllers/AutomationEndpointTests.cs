@@ -1096,7 +1096,6 @@ public class AutomationEndpointTests(DatabaseFixture fixture, BlueprintAppFactor
         await Factory.Cite.DidNotReceive().SetEvaluationCurrentMoveAsync(Arg.Any<Guid>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
-    /// <summary>A failed integration is reported, and the facilitator's position still moves on.</summary>
     /// <summary>
     /// Facilitators starting moves of one MSEL at once each start theirs in turn: none fails waiting on another's hold
     /// of the MSEL, which each then changes.
@@ -1115,6 +1114,7 @@ public class AutomationEndpointTests(DatabaseFixture fixture, BlueprintAppFactor
         Assert.Equal(6, await ReadBack(db => db.AutomationRuns.CountAsync(r => r.MselId == msel.Id && r.Source == AutomationRunSource.GroupStart, Ct)));
     }
 
+    /// <summary>A failed integration is reported, and the facilitator's position still moves on.</summary>
     [Fact]
     public async Task StartMove_WhenCiteRefuses_SaysSo_AndStillMoves()
     {
@@ -1130,6 +1130,40 @@ public class AutomationEndpointTests(DatabaseFixture fixture, BlueprintAppFactor
         Assert.False(result.Succeeded);
         Assert.Contains(result.Messages, m => m.Contains("CITE is down"));
         Assert.Equal(1, result.Execution.CurrentMoveNumber);
+    }
+
+    /// <summary>
+    /// Starting the move the MSEL is at again retries what the integrations refused: CITE is asked again, the start is
+    /// recorded again, and the move keeps the time it first started. The Facilitator View's Retry does this.
+    /// </summary>
+    [Fact]
+    public async Task StartMove_AgainAfterCiteRefused_RetriesIt_AndKeepsTheStartTime()
+    {
+        var (msel, _) = await SeedDeployed(useIntegrations: true);
+        await Seed(TestData.Move(msel.Id, moveNumber: 1));
+        var actor = await Actor().OnMsel(msel, MselRole.Facilitator).SeedAsync();
+        Factory.Cite.SetEvaluationCurrentMoveAsync(Arg.Any<Guid>(), 1, Arg.Any<CancellationToken>()).Returns(
+            _ => throw new HttpRequestException("CITE is down"),
+            _ => System.Threading.Tasks.Task.FromResult(new Cite.Api.Client.Evaluation { CurrentMoveNumber = 1 }));
+        Factory.Gallery.SetExhibitMoveAndInjectAsync(Arg.Any<Guid>(), 1, 0, Arg.Any<CancellationToken>())
+            .Returns(new Gallery.Api.Client.Exhibit { CurrentMove = 1, CurrentInject = 0 });
+        var start = () => Client(actor).PostAsJsonAsync($"/api/msels/{msel.Id}/execution/moves/1/start", new { }, Ct);
+
+        var startedAt = () => ReadBack(db => db.Msels.Where(m => m.Id == msel.Id).Select(m => m.CurrentGroupStartedAt).SingleAsync(Ct));
+
+        var failed = await ReadAsync<MselAdvanceResult>(await start());
+        var firstStarted = await startedAt();
+        var retried = await ReadAsync<MselAdvanceResult>(await start());
+
+        Assert.False(failed.Succeeded);
+        Assert.True(retried.Succeeded);
+        // as stored: the first answer carries the time before the database rounds it to microseconds
+        Assert.NotNull(firstStarted);
+        Assert.Equal(firstStarted, await startedAt());
+        var records = await ReadBack(db => db.AutomationRuns
+            .Where(r => r.MselId == msel.Id && r.Source == AutomationRunSource.GroupStart && r.AutomationTaskId == null)
+            .OrderBy(r => r.DateCreated).Select(r => r.Status).ToListAsync(Ct));
+        Assert.Equal([AutomationStatus.Failed, AutomationStatus.Succeeded], records);
     }
 
     [Theory]

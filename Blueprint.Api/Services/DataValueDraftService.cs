@@ -152,8 +152,11 @@ Answer only by calling the tool.";
                 // any other field's sanitizer allows no pictures, so the model's answer is cleaned with its markers in it,
                 // and the field's own pictures go back after, as only their source and description
                 var safe = SafeImages(images);
-                if (safe.Any(i => i == null))
-                    result.Notes.Add("Removed a picture that is not embedded or an https link.");
+                var unsafeCount = safe.Count(i => i == null);
+                if (unsafeCount > 0)
+                    result.Notes.Add(unsafeCount == 1
+                        ? "Removed a picture that is not embedded or an https link."
+                        : $"Removed {unsafeCount} pictures that are not embedded or https links.");
                 result.Value = RestoreImages(CleanHtml(result.Value), safe, result.Notes, keepAll);
             }
             else
@@ -281,6 +284,7 @@ Answer only by calling the tool.";
         private static readonly Regex _imageMarker = new(@"\[\[IMAGE (\d+)\]\]");
         // a marker in one of these places nothing: the sanitizers remove the element with everything in it
         private static readonly HashSet<string> _galleryDroppedWithContent = new(GalleryArticleHtml.DroppedWithContent, StringComparer.OrdinalIgnoreCase);
+        private static readonly Regex _imageSize = new(@"^\d{1,4}$");
         private static readonly Regex _imageSource = new(@"^(data:image/(png|jpe?g|gif|webp|svg\+xml)[;,]|https://)", RegexOptions.IgnoreCase);
 
         /// <summary>The value with each picture swapped for [[IMAGE n]], and the pictures, first as 1</summary>
@@ -299,7 +303,7 @@ Answer only by calling the tool.";
         }
 
         /// <summary>
-        /// Each picture as only its source and description, for a field whose sanitizer allows no pictures, so they go
+        /// Each picture as only its source, description and plain-number size, for a field whose sanitizer allows no pictures, so they go
         /// back after it runs: null for one whose source is not an embedded picture or an https link, which goes.
         /// </summary>
         public static List<string> SafeImages(List<string> images)
@@ -314,6 +318,10 @@ Answer only by calling the tool.";
                 var image = document.CreateElement("img");
                 image.SetAttribute("src", src);
                 image.SetAttribute("alt", original.GetAttribute("alt") ?? "");
+                // the size the planner gave it in the editor, when it is a plain number
+                foreach (var size in new[] { "width", "height" })
+                    if (_imageSize.IsMatch(original.GetAttribute(size) ?? ""))
+                        image.SetAttribute(size, original.GetAttribute(size));
                 return image.OuterHtml;
             }).ToList();
         }

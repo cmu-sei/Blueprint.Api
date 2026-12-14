@@ -221,8 +221,52 @@ public class DataValueDraftEndpointTests(DatabaseFixture fixture, AiEnabledFacto
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.DoesNotContain("base64", _prompt);
         var result = await Read<DataValueDraftResult>(response);
-        Assert.Equal($"<p><img src=\"{src}\" alt=\"Map\"></p><p>Avalon's port is shut.</p><p></p>", result.Value);
+        Assert.Equal($"<p><img src=\"{src}\" alt=\"Map\" width=\"9\"></p><p>Avalon's port is shut.</p><p></p>", result.Value);
         Assert.Empty(result.Notes);
+    }
+
+    /// <summary>
+    /// A picture that skips the sanitizer must be an embedded image or an https link; any other goes, its marker leaves
+    /// nothing, the other pictures keep their numbers, and its size is kept only as a plain number.
+    /// </summary>
+    [Theory]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("http://example.com/x.png")]
+    [InlineData("data:text/html,<script>alert(1)</script>")]
+    [InlineData("/x.png")]
+    [InlineData("vbscript:msgbox")]
+    public void SafeImages_DropsAPictureThatIsNotEmbeddedOrHttps_AndKeepsTheOthersNumbers(string unsafeSrc)
+    {
+        var (_, images) = DataValueDraftService.MarkImages(
+            $"<img src=\"{System.Net.WebUtility.HtmlEncode(unsafeSrc)}\" alt=\"bad\"><img src=\"  HTTPS://example.com/ok.png\" alt=\"ok\" width=\"300\" height=\"100%\">");
+        var safe = DataValueDraftService.SafeImages(images);
+
+        Assert.Null(safe[0]);
+        Assert.Equal("<img src=\"HTTPS://example.com/ok.png\" alt=\"ok\" width=\"300\">", safe[1]);
+        var notes = new List<string>();
+        Assert.Equal("<p></p><p><img src=\"HTTPS://example.com/ok.png\" alt=\"ok\" width=\"300\"></p>",
+            DataValueDraftService.RestoreImages("<p>[[IMAGE 1]]</p><p>[[IMAGE 2]]</p>", safe, notes, true));
+        Assert.Empty(notes);
+        Assert.Equal("<p>Text</p>", DataValueDraftService.RestoreImages("<p>Text</p>", [safe[0]], notes, true));
+        Assert.Empty(notes);
+    }
+
+    /// <summary>The note on pictures removed for their source counts them.</summary>
+    [Fact]
+    public async Task Rewrite_OfAnHtmlField_CountsThePicturesRemovedForTheirSource()
+    {
+        var (msel, title, body, _) = await SeedMsel();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var request = Request(body, title, "Port closure");
+        request.Action = DataValueDraftAction.Rewrite;
+        request.Values[body.Id] = "<p>Text</p><img src=\"http://a/1.png\"><img src=\"http://a/2.png\">";
+        Answer("""{"value":"<p>New text.</p>[[IMAGE 1]][[IMAGE 2]]","notes":[]}""");
+
+        var result = await Read<DataValueDraftResult>(await Post(actor, msel.Id, request));
+
+        Assert.DoesNotContain("<img", result.Value);
+        Assert.Contains("Removed 2 pictures that are not embedded or https links.", result.Notes);
+        Assert.DoesNotContain(result.Notes, n => n.Contains("left out"));
     }
 
     /// <summary>An ordinary Html field's picture the model left out goes back at the end, after the sanitizer, with a note.</summary>

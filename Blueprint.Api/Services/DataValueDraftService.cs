@@ -119,7 +119,8 @@ Answer only by calling the tool.";
 
             // embedded pictures are base64 the model can't read and mustn't retype, so it sees a marker for each, and the
             // pictures go back where the markers come back
-            var (marked, images) = MarkImages(current);
+            // only an Html field holds pictures; a plain-text one is sent as typed
+            var (marked, images) = field.DataType == DataFieldType.Html ? MarkImages(current) : (current, new List<string>());
             var prompt = BuildPrompt(msel, field, request, others, marked, images.Count);
             // a Gallery article's body is the whole document, laid out for its source type
             var isArticle = ArticleFields.Body(msel)?.Id == field.Id;
@@ -139,9 +140,24 @@ Answer only by calling the tool.";
             var result = input.Deserialize<DataValueDraftResult>(new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
                 ?? new DataValueDraftResult();
             result.Notes = (result.Notes ?? new List<string>()).Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
-            result.Value = RestoreImages(result.Value, images, result.Notes, request.Action != DataValueDraftAction.Draft);
-            result.Value = isArticle ? GalleryArticleHtml.Prepare(result.Value, result.Notes, GalleryArticleHtml.ArticleWidth)
-                : field.DataType == DataFieldType.Html ? CleanHtml(result.Value) : result.Value?.Trim();
+            var keepAll = request.Action != DataValueDraftAction.Draft;
+            if (isArticle)
+            {
+                // an article's sanitizer keeps pictures, so they go back first and are checked with the rest
+                result.Value = RestoreImages(result.Value, images, result.Notes, keepAll);
+                result.Value = GalleryArticleHtml.Prepare(result.Value, result.Notes, GalleryArticleHtml.ArticleWidth);
+            }
+            else if (field.DataType == DataFieldType.Html)
+            {
+                // any other field's sanitizer allows no pictures, so the model's answer is cleaned with its markers in it,
+                // and the field's own pictures go back after, as only their source and description
+                var safe = SafeImages(images);
+                if (safe.Any(i => i == null))
+                    result.Notes.Add("Removed a picture that is not embedded or an https link.");
+                result.Value = RestoreImages(CleanHtml(result.Value), safe, result.Notes, keepAll);
+            }
+            else
+                result.Value = _imageMarker.Replace(result.Value ?? "", "").Trim();
             if (string.IsNullOrWhiteSpace(StripHtml(result.Value)))
                 throw new InvalidOperationException("The model returned an empty value. Try again or add an instruction.");
             if (photos)
@@ -235,7 +251,7 @@ Answer only by calling the tool.";
             if (!string.IsNullOrWhiteSpace(StripHtml(current)))
             {
                 if (edits && current.Length > MaxEditedLength)
-                    throw new BadRequestException($"{Label(field)} is too long to edit with AI ({current.Length:N0} characters; the most is {MaxEditedLength:N0}). Shorten it or split it first.");
+                    throw new BadRequestException($"{Label(field)} is too long to edit with AI ({current.Length:N0} characters, not counting pictures; the most is {MaxEditedLength:N0}). Shorten it or split it first.");
                 sb.AppendLine("Its current value:");
                 sb.AppendLine(edits ? current.Trim() : Excerpt(current, ValueLength * 2));
                 if (imageCount > 0)
@@ -263,9 +279,9 @@ Answer only by calling the tool.";
 
         private static readonly AngleSharp.Html.Parser.HtmlParser _parser = new();
         private static readonly Regex _imageMarker = new(@"\[\[IMAGE (\d+)\]\]");
-        // elements whose text is not shown as text, so a marker in one places nothing
-        private static readonly HashSet<string> _rawTextTags = new(StringComparer.OrdinalIgnoreCase)
-            { "script", "style", "template", "textarea", "title", "noscript", "iframe", "noembed", "noframes", "xmp" };
+        // a marker in one of these places nothing: the sanitizers remove the element with everything in it
+        private static readonly HashSet<string> _galleryDroppedWithContent = new(GalleryArticleHtml.DroppedWithContent, StringComparer.OrdinalIgnoreCase);
+        private static readonly Regex _imageSource = new(@"^(data:image/(png|jpe?g|gif|webp|svg\+xml)[;,]|https://)", RegexOptions.IgnoreCase);
 
         /// <summary>The value with each picture swapped for [[IMAGE n]], and the pictures, first as 1</summary>
         public static (string Marked, List<string> Images) MarkImages(string html)
@@ -283,43 +299,67 @@ Answer only by calling the tool.";
         }
 
         /// <summary>
-        /// Puts each picture back at its marker, before the value is sanitized like any other. With keepAll, as for an edit,
-        /// a picture whose marker the model left out goes at the end, so an edit never loses one; a fresh draft keeps only
-        /// those it placed. A marker the model made up or repeated goes.
+        /// Each picture as only its source and description, for a field whose sanitizer allows no pictures, so they go
+        /// back after it runs: null for one whose source is not an embedded picture or an https link, which goes.
+        /// </summary>
+        public static List<string> SafeImages(List<string> images)
+        {
+            var document = _parser.ParseDocument("");
+            return images.Select(html =>
+            {
+                var original = _parser.ParseDocument($"<body>{html}</body>").Body.QuerySelector("img");
+                var src = original?.GetAttribute("src")?.Trim() ?? "";
+                if (!_imageSource.IsMatch(src))
+                    return null;
+                var image = document.CreateElement("img");
+                image.SetAttribute("src", src);
+                image.SetAttribute("alt", original.GetAttribute("alt") ?? "");
+                return image.OuterHtml;
+            }).ToList();
+        }
+
+        /// <summary>
+        /// Puts each picture back at its marker. With keepAll, as for an edit, a picture whose marker the model left out
+        /// goes at the end, inside the paper when the document is on paper, so an edit never loses one; a fresh draft keeps
+        /// only those it placed. A marker the model made up or repeated goes, and so does one where the picture would not
+        /// survive: in a comment, an attribute, or an element the sanitizers remove with its content. A null picture
+        /// (see <see cref="SafeImages"/>) is dropped wherever its marker is.
         /// </summary>
         public static string RestoreImages(string html, List<string> images, List<string> notes, bool keepAll)
         {
             if (string.IsNullOrEmpty(html))
                 return html;
-            var placed = new HashSet<int>();
             // with no pictures there is nothing to place, and a plain-text value isn't run through the HTML parser
             if (images.Count == 0)
-                html = _imageMarker.Replace(html, "");
-            else if (html.Contains("[[IMAGE", StringComparison.Ordinal))
-            {
-                // only a marker in text the page shows places a picture: one in a comment, an attribute or a script would
-                // be stripped with it, or break the tag, so it goes like a made-up one
-                var body = _parser.ParseDocument($"<body>{html}</body>").Body;
-                var token = $"img{Guid.NewGuid():N}x";
-                foreach (var text in ShownText(body))
-                    text.Data = _imageMarker.Replace(text.Data, m =>
-                        int.TryParse(m.Groups[1].Value, out var n) && n >= 1 && n <= images.Count && placed.Add(n) ? $"{token}{n}x" : "");
-                html = _imageMarker.Replace(body.InnerHtml, "");
-                foreach (var n in placed)
-                    html = html.Replace($"{token}{n}x", images[n - 1]);
-            }
-            var missing = Enumerable.Range(1, images.Count).Where(n => !placed.Contains(n)).ToList();
+                return _imageMarker.Replace(html, "");
+            var placed = new HashSet<int>();
+            var body = _parser.ParseDocument($"<body>{html}</body>").Body;
+            var token = $"img{Guid.NewGuid():N}x";
+            foreach (var text in ShownText(body))
+                text.Data = _imageMarker.Replace(text.Data, m =>
+                    int.TryParse(m.Groups[1].Value, out var n) && n >= 1 && n <= images.Count && placed.Add(n) ? $"{token}{n}x" : "");
+            var missing = Enumerable.Range(1, images.Count).Where(n => !placed.Contains(n) && images[n - 1] != null).ToList();
             if (keepAll && missing.Any())
             {
-                html += string.Concat(missing.Select(n => $"<p>{images[n - 1]}</p>"));
+                var end = GalleryArticleHtml.Ink(body) ?? body;
+                foreach (var n in missing)
+                {
+                    var paragraph = body.Owner.CreateElement("p");
+                    paragraph.TextContent = $"{token}{n}x";
+                    end.AppendChild(paragraph);
+                    placed.Add(n);
+                }
                 notes.Add(missing.Count == 1
                     ? "The model left out a picture, so it was put back at the end."
                     : $"The model left out {missing.Count} pictures, so they were put back at the end.");
             }
+            html = _imageMarker.Replace(body.InnerHtml, "");
+            foreach (var n in placed)
+                html = html.Replace($"{token}{n}x", images[n - 1] ?? "");
             return html;
         }
 
-        // the text nodes under a node, in document order, leaving out those inside a raw-text element such as a script
+        // the text nodes under a node, in document order, leaving out those in an element the sanitizers remove whole
         private static List<AngleSharp.Dom.IText> ShownText(AngleSharp.Dom.INode node)
         {
             var texts = new List<AngleSharp.Dom.IText>();
@@ -327,7 +367,7 @@ Answer only by calling the tool.";
             {
                 if (child is AngleSharp.Dom.IText text)
                     texts.Add(text);
-                else if (child is AngleSharp.Dom.IElement element && !_rawTextTags.Contains(element.LocalName))
+                else if (child is AngleSharp.Dom.IElement element && !_galleryDroppedWithContent.Contains(element.LocalName))
                     texts.AddRange(ShownText(element));
             }
             return texts;

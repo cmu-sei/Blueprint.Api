@@ -185,6 +185,8 @@ public class DataValueDraftEndpointTests(DatabaseFixture fixture, AiEnabledFacto
     [InlineData("<p>Text</p><!-- [[IMAGE 1]] -->")]
     [InlineData("<p title=\"[[IMAGE 1]]\">Text</p>")]
     [InlineData("<p>Text</p><script>[[IMAGE 1]]</script>")]
+    [InlineData("<p>Text</p><object>[[IMAGE 1]]</object>")]
+    [InlineData("<p>Text</p><button>[[IMAGE 1]]</button>")]
     public void RestoreImages_IgnoresAMarkerOutsideShownText_AndAnEditPutsThePictureAtTheEnd(string answer)
     {
         const string image = "<img src=\"data:image/png;base64,AA\" alt=\"x\">";
@@ -197,6 +199,89 @@ public class DataValueDraftEndpointTests(DatabaseFixture fixture, AiEnabledFacto
         Assert.Equal(1, html.Split("<img", StringSplitOptions.None).Length - 1);
         Assert.DoesNotContain("[[IMAGE", html);
         Assert.Contains("The model left out a picture, so it was put back at the end.", notes);
+    }
+
+    /// <summary>
+    /// An ordinary Html field's sanitizer allows no pictures, so its own pictures go back after it runs, as only their
+    /// source and description; a picture the model adds is still stripped.
+    /// </summary>
+    [Fact]
+    public async Task Rewrite_OfAnHtmlFieldWithAPicture_KeepsThePictureAsOnlyItsSourceAndDescription()
+    {
+        var (msel, title, body, _) = await SeedMsel();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        const string src = "data:image/png;base64,QUJD";
+        var request = Request(body, title, "Port closure");
+        request.Action = DataValueDraftAction.Rewrite;
+        request.Values[body.Id] = $"<p>The port is closed.</p><p><img src=\"{src}\" alt=\"Map\" onerror=\"alert(1)\" width=\"9\"></p>";
+        Answer("""{"value":"<p>[[IMAGE 1]]</p><p>Avalon's port is shut.</p><p><img src=\"https://example.com/x.png\"></p>","notes":[]}""");
+
+        var response = await Post(actor, msel.Id, request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.DoesNotContain("base64", _prompt);
+        var result = await Read<DataValueDraftResult>(response);
+        Assert.Equal($"<p><img src=\"{src}\" alt=\"Map\"></p><p>Avalon's port is shut.</p><p></p>", result.Value);
+        Assert.Empty(result.Notes);
+    }
+
+    /// <summary>An ordinary Html field's picture the model left out goes back at the end, after the sanitizer, with a note.</summary>
+    [Fact]
+    public async Task Rewrite_OfAnHtmlField_PutsAPictureTheModelLeftOutAtTheEnd()
+    {
+        var (msel, title, body, _) = await SeedMsel();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        const string src = "data:image/png;base64,QUJD";
+        var request = Request(body, title, "Port closure");
+        request.Action = DataValueDraftAction.Shorten;
+        request.Values[body.Id] = $"<p>The port is closed.</p><p><img src=\"{src}\" alt=\"Map\"></p>";
+        Answer("""{"value":"<p>Port shut.</p>","notes":[]}""");
+
+        var result = await Read<DataValueDraftResult>(await Post(actor, msel.Id, request));
+
+        Assert.Equal($"<p>Port shut.</p><p><img src=\"{src}\" alt=\"Map\"></p>", result.Value);
+        Assert.Contains("The model left out a picture, so it was put back at the end.", result.Notes);
+    }
+
+    /// <summary>
+    /// A picture the model left out of an article on paper goes back inside the paper, so the article isn't wrapped in a
+    /// second sheet.
+    /// </summary>
+    [Fact]
+    public async Task Rewrite_OfAnArticleOnPaper_PutsAPictureTheModelLeftOutInsideThePaper()
+    {
+        var (msel, title, body, _) = await SeedMsel(useGallery: true);
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        const string src = "data:image/png;base64,QUJD";
+        var request = Request(body, title, "Port closure");
+        request.Action = DataValueDraftAction.Shorten;
+        request.Values[body.Id] = GalleryArticleHtml.OnPaper($"<p>The port is closed.</p><p><img src=\"{src}\" alt=\"Map\"></p>", GalleryArticleHtml.ArticleWidth);
+        var answer = GalleryArticleHtml.OnPaper("<p>Port shut.</p>", GalleryArticleHtml.ArticleWidth);
+        Answer(new JsonObject { ["value"] = answer, ["notes"] = new JsonArray() }.ToJsonString());
+
+        var result = await Read<DataValueDraftResult>(await Post(actor, msel.Id, request));
+
+        Assert.Equal(1, result.Value.Split("<table", StringSplitOptions.None).Length - 1);
+        var imageAt = result.Value.IndexOf(src, StringComparison.Ordinal);
+        Assert.True(imageAt > result.Value.IndexOf("Port shut.", StringComparison.Ordinal) && imageAt < result.Value.IndexOf("</table>", StringComparison.Ordinal));
+        Assert.Contains("The model left out a picture, so it was put back at the end.", result.Notes);
+    }
+
+    /// <summary>A plain-text field that mentions a tag is sent and returned as typed, not parsed as HTML.</summary>
+    [Fact]
+    public async Task Rewrite_OfAPlainTextField_SendsAndReturnsItAsTyped()
+    {
+        var (msel, title, body, _) = await SeedMsel();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var request = Request(title, body, "<p>Body</p>");
+        request.Action = DataValueDraftAction.Rewrite;
+        request.Values[title.Id] = "Use the <img> tag; fish & chips";
+        Answer("""{"value":"Fish & chips: the <img> tag","notes":[]}""");
+
+        var result = await Read<DataValueDraftResult>(await Post(actor, msel.Id, request));
+
+        Assert.Contains("Use the <img> tag; fish & chips", _prompt);
+        Assert.Equal("Fish & chips: the <img> tag", result.Value);
     }
 
     /// <summary>A plain-text value with no pictures loses a made-up marker and is not rewritten as HTML.</summary>

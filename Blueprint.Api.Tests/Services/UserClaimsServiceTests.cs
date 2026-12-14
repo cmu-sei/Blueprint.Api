@@ -72,7 +72,7 @@ public class UserClaimsServiceTests(DatabaseFixture fixture) : DatabaseTestBase(
     }
 
     [Fact]
-    public async Task AddUserClaims_ForTheSeededContentDeveloperRole_AddsItsFourPermissions()
+    public async Task AddUserClaims_ForTheSeededContentDeveloperRole_AddsItsFivePermissions()
     {
         var actor = await Actor().WithRole(SystemRoleDefaults.ContentDeveloperRoleId).SeedAsync();
 
@@ -83,6 +83,7 @@ public class UserClaimsServiceTests(DatabaseFixture fixture) : DatabaseTestBase(
                 SystemPermission.CreateMsels.ToString(),
                 SystemPermission.EditMsels.ToString(),
                 SystemPermission.ManageMsels.ToString(),
+                SystemPermission.UseAi.ToString(),
                 SystemPermission.ViewMsels.ToString()
             ],
             Permissions(principal).Order());

@@ -151,7 +151,7 @@ namespace Blueprint.Api.Infrastructure.Extensions
             return result;
         }
 
-        private static bool TryParseNetwork(string cidr, out IPNetwork network)
+        public static bool TryParseNetwork(string cidr, out IPNetwork network)
         {
             network = default;
             var slash = cidr.IndexOf('/');

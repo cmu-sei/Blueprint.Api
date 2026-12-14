@@ -20,13 +20,13 @@ namespace Blueprint.Api.Tests.Support;
 public static class AuthorizationHarness
 {
     /// <summary>
-    /// The framework authorization service with the app's handlers registered, built once and shared by every
-    /// caller: the framework service and the handlers keep no state between calls, and production registers the
-    /// handlers as singletons too.
+    /// The framework authorization service with the app's one handler (<c>SystemPermissionHandler</c>) registered,
+    /// built once and shared by every caller: neither keeps state between calls, and production registers the
+    /// handler as a singleton too.
     /// </summary>
-    public static IAuthorizationService CreateFrameworkAuthorizationService() => FrameworkAuthorizationService.Value;
+    public static IAuthorizationService FrameworkAuthorizationService => SharedFrameworkAuthorizationService.Value;
 
-    private static readonly Lazy<IAuthorizationService> FrameworkAuthorizationService = new(() =>
+    private static readonly Lazy<IAuthorizationService> SharedFrameworkAuthorizationService = new(() =>
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -43,7 +43,7 @@ public static class AuthorizationHarness
     public static BlueprintAuthorizationService CreateBlueprintAuthorizationService(
         IUserClaimsService userClaims,
         IIdentityResolver identity) =>
-        new(CreateFrameworkAuthorizationService(), userClaims, identity);
+        new(FrameworkAuthorizationService, userClaims, identity);
 
     /// <summary>
     /// Runs a requirement through a handler directly and returns the resulting context.

@@ -88,7 +88,7 @@
     <!-- The shared API test harness (cmu-sei/crucible-common-dotnet). Brings Microsoft.AspNetCore.Mvc.Testing,
          Microsoft.AspNetCore.SignalR.Client and Testcontainers.PostgreSql at the versions it was built
          and tested with. -->
-    <PackageVersion Include="Crucible.Common.Testing" Version="0.1.0-local.6" />
+    <PackageVersion Include="Crucible.Common.Testing" Version="0.1.0-local.9" />
     <PackageVersion Include="NSubstitute" Version="6.0.0" />
     <!-- Coverage collection, and inert until it is asked for: it is the Microsoft.Testing.Platform
          form of coverlet and only instruments a run that asks for it, so a plain `dotnet test`

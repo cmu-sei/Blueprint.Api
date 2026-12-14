@@ -100,13 +100,18 @@ public class DataValueDraftEndpointTests(DatabaseFixture fixture, AiEnabledFacto
         var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
         var request = Request(body, title, "Port closure");
         request.Action = DataValueDraftAction.Rewrite;
-        request.Values[body.Id] = "<p>" + new string('a', 6000) + " The last line.</p>";
+        // exactly the most it reads, well past the old 12,000
+        const string last = " The last line.";
+        request.Values[body.Id] = "<p>" + new string('a', DataValueDraftService.MaxEditedLength - "<p></p>".Length - last.Length) + last + "</p>";
+        Assert.Equal(DataValueDraftService.MaxEditedLength, request.Values[body.Id].Length);
 
-        await Post(actor, msel.Id, request);
+        var accepted = await Post(actor, msel.Id, request);
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
         Assert.Contains("The last line.", _prompt);
 
+        // one character more is refused
         _prompt = null;
-        request.Values[body.Id] = "<p>" + new string('a', DataValueDraftService.MaxEditedLength) + "</p>";
+        request.Values[body.Id] = "<p>" + new string('a', DataValueDraftService.MaxEditedLength - "<p></p>".Length + 1) + "</p>";
         var response = await Post(actor, msel.Id, request);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -156,6 +161,51 @@ public class DataValueDraftEndpointTests(DatabaseFixture fixture, AiEnabledFacto
             DataValueDraftService.RestoreImages("<p>[[IMAGE 1]]</p><p>[[IMAGE 1]]</p><p>[[IMAGE 7]]</p>", images, notes, true));
         Assert.Empty(notes);
         Assert.Equal("<p>b</p>", DataValueDraftService.RestoreImages("<p>b</p>", images, notes, false));
+        Assert.Empty(notes);
+    }
+
+    /// <summary>A marker number too big for an int is dropped like any made-up marker, not an error.</summary>
+    [Fact]
+    public void RestoreImages_DropsAMarkerNumberTooBigForAnInt()
+    {
+        var (_, images) = DataValueDraftService.MarkImages("<img src=\"data:image/png;base64,AA\" alt=\"x\">");
+        var notes = new List<string>();
+
+        var html = DataValueDraftService.RestoreImages("<p>[[IMAGE 1]]</p><p>[[IMAGE 2147483648]]</p>", images, notes, true);
+
+        Assert.Equal("<p><img src=\"data:image/png;base64,AA\" alt=\"x\"></p><p></p>", html);
+        Assert.Empty(notes);
+    }
+
+    /// <summary>
+    /// A marker in a comment, an attribute or a script places nothing, as sanitizing would strip the picture with it or
+    /// it would break the tag: an edit puts that picture back at the end with a note.
+    /// </summary>
+    [Theory]
+    [InlineData("<p>Text</p><!-- [[IMAGE 1]] -->")]
+    [InlineData("<p title=\"[[IMAGE 1]]\">Text</p>")]
+    [InlineData("<p>Text</p><script>[[IMAGE 1]]</script>")]
+    public void RestoreImages_IgnoresAMarkerOutsideShownText_AndAnEditPutsThePictureAtTheEnd(string answer)
+    {
+        const string image = "<img src=\"data:image/png;base64,AA\" alt=\"x\">";
+        var (_, images) = DataValueDraftService.MarkImages(image);
+        var notes = new List<string>();
+
+        var html = DataValueDraftService.RestoreImages(answer, images, notes, true);
+
+        Assert.EndsWith($"<p>{image}</p>", html);
+        Assert.Equal(1, html.Split("<img", StringSplitOptions.None).Length - 1);
+        Assert.DoesNotContain("[[IMAGE", html);
+        Assert.Contains("The model left out a picture, so it was put back at the end.", notes);
+    }
+
+    /// <summary>A plain-text value with no pictures loses a made-up marker and is not rewritten as HTML.</summary>
+    [Fact]
+    public void RestoreImages_OfPlainTextWithNoPictures_OnlyDropsMarkers()
+    {
+        var notes = new List<string>();
+
+        Assert.Equal("Fish & chips < 5", DataValueDraftService.RestoreImages("Fish & chips[[IMAGE 1]] < 5", new List<string>(), notes, true));
         Assert.Empty(notes);
     }
 

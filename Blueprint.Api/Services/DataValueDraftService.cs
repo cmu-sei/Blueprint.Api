@@ -263,6 +263,9 @@ Answer only by calling the tool.";
 
         private static readonly AngleSharp.Html.Parser.HtmlParser _parser = new();
         private static readonly Regex _imageMarker = new(@"\[\[IMAGE (\d+)\]\]");
+        // elements whose text is not shown as text, so a marker in one places nothing
+        private static readonly HashSet<string> _rawTextTags = new(StringComparer.OrdinalIgnoreCase)
+            { "script", "style", "template", "textarea", "title", "noscript", "iframe", "noembed", "noframes", "xmp" };
 
         /// <summary>The value with each picture swapped for [[IMAGE n]], and the pictures, first as 1</summary>
         public static (string Marked, List<string> Images) MarkImages(string html)
@@ -289,11 +292,22 @@ Answer only by calling the tool.";
             if (string.IsNullOrEmpty(html))
                 return html;
             var placed = new HashSet<int>();
-            html = _imageMarker.Replace(html, m =>
+            // with no pictures there is nothing to place, and a plain-text value isn't run through the HTML parser
+            if (images.Count == 0)
+                html = _imageMarker.Replace(html, "");
+            else if (html.Contains("[[IMAGE", StringComparison.Ordinal))
             {
-                var n = int.Parse(m.Groups[1].Value);
-                return n >= 1 && n <= images.Count && placed.Add(n) ? images[n - 1] : "";
-            });
+                // only a marker in text the page shows places a picture: one in a comment, an attribute or a script would
+                // be stripped with it, or break the tag, so it goes like a made-up one
+                var body = _parser.ParseDocument($"<body>{html}</body>").Body;
+                var token = $"img{Guid.NewGuid():N}x";
+                foreach (var text in ShownText(body))
+                    text.Data = _imageMarker.Replace(text.Data, m =>
+                        int.TryParse(m.Groups[1].Value, out var n) && n >= 1 && n <= images.Count && placed.Add(n) ? $"{token}{n}x" : "");
+                html = _imageMarker.Replace(body.InnerHtml, "");
+                foreach (var n in placed)
+                    html = html.Replace($"{token}{n}x", images[n - 1]);
+            }
             var missing = Enumerable.Range(1, images.Count).Where(n => !placed.Contains(n)).ToList();
             if (keepAll && missing.Any())
             {
@@ -303,6 +317,20 @@ Answer only by calling the tool.";
                     : $"The model left out {missing.Count} pictures, so they were put back at the end.");
             }
             return html;
+        }
+
+        // the text nodes under a node, in document order, leaving out those inside a raw-text element such as a script
+        private static List<AngleSharp.Dom.IText> ShownText(AngleSharp.Dom.INode node)
+        {
+            var texts = new List<AngleSharp.Dom.IText>();
+            foreach (var child in node.ChildNodes)
+            {
+                if (child is AngleSharp.Dom.IText text)
+                    texts.Add(text);
+                else if (child is AngleSharp.Dom.IElement element && !_rawTextTags.Contains(element.LocalName))
+                    texts.AddRange(ShownText(element));
+            }
+            return texts;
         }
 
         // a Gallery source type, as the kind of text it is

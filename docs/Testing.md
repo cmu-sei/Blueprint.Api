@@ -104,7 +104,7 @@ Both fixtures arrive by constructor injection: `DatabaseFixture` from `[assembly
 | Real | Substituted or removed |
 | --- | --- |
 | `Startup`, the MVC pipeline, routing, model binding, both global filters | The sibling API clients: CITE, Gallery, Player, Steamfitter, Caster, and `IXApiService` (except in `XApiEnabledFactory`) |
-| Authorization, `AuthorizationClaimsTransformer`, `UserClaimsService` | `IHostedService`: the four background workers are removed |
+| Authorization, `AuthorizationClaimsTransformer`, `UserClaimsService` | `IHostedService`: every hosted service (the five background workers) is removed |
 | PostgreSQL, EF Core, the real migrations, both interceptors | `IHubContext<MainHub>`, replaced by the package's `HubRecorder<MainHub>` (which records a `Clients.Groups(...)` send for each group) |
 | The Mapperly mappers, MediatR and the 24 event handlers | Outbound HTTP, over the package's `StubHttpClientFactory` (`Factory.OutboundHttp`) |
 | The three singleton queues | Token validation, replaced by the package's `TestAuthHandler` |

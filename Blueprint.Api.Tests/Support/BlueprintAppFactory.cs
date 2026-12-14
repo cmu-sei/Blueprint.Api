@@ -6,6 +6,7 @@
 // test; outside a request the context falls back to the host's own database, also after start-up, because
 // CompositionTests resolve every service off Factory.Services.
 
+using System;
 using System.Threading.Tasks;
 using Blueprint.Api.Data;
 using Blueprint.Api.Hubs;
@@ -126,6 +127,14 @@ public class BlueprintAppFactory(DatabaseFixture database, IMessageSink diagnost
     /// question reads (<see cref="MainHubBroadcasts.AlwaysRead"/>) would carry the class's earlier tests.
     /// </summary>
     public HubRecorder<MainHub> HubRecording { get; private set; } = new();
+
+    /// <summary>
+    /// Refused: the base's recorders are not wired into this host, so one would record nothing and a test
+    /// asserting that nothing was broadcast would pass without checking. Read <see cref="HubRecording"/>.
+    /// </summary>
+    public new HubRecorder<THub> Hub<THub>() where THub : Hub =>
+        throw new InvalidOperationException(
+            $"BlueprintAppFactory records MainHub in {nameof(HubRecording)}, renewed per test; the base's Hub<T>() is not wired into this host.");
 
     /// <summary>The database the host itself owns, for the harness's own tests.</summary>
     internal string HostDatabaseName => _hostSession.DatabaseName;

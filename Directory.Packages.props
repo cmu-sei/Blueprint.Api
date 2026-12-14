@@ -3,7 +3,8 @@
   file, so a package that two projects share cannot drift between them.
 
   Microsoft.AspNetCore.Mvc.Testing, which hosts Blueprint.Api in process for Blueprint.Api.Tests,
-  comes through Crucible.Common.Testing, at the ASP.NET Core version that package was released with.
+  comes through Crucible.Common.Testing, at the version that package was released with. That can be a
+  later 10.0 patch than the ASP.NET Core packages Blueprint.Api references.
 
   When this file was introduced every entry was the version the project files already carried, so
   adopting central management changed no dependency. Versions have moved since only to clear the
@@ -88,7 +89,7 @@
     <!-- The shared API test harness (cmu-sei/crucible-common-dotnet). Brings Microsoft.AspNetCore.Mvc.Testing,
          Microsoft.AspNetCore.SignalR.Client and Testcontainers.PostgreSql at the versions it was built
          and tested with. -->
-    <PackageVersion Include="Crucible.Common.Testing" Version="0.1.0-local.9" />
+    <PackageVersion Include="Crucible.Common.Testing" Version="0.1.0" />
     <PackageVersion Include="NSubstitute" Version="6.0.0" />
     <!-- Coverage collection, and inert until it is asked for: it is the Microsoft.Testing.Platform
          form of coverlet and only instruments a run that asks for it, so a plain `dotnet test`

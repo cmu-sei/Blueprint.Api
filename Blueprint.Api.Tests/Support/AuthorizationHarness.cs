@@ -5,6 +5,7 @@
 // BlueprintAuthorizationService. The MSEL, unit, team and catalog checks are static requirement helpers
 // over BlueprintContext, tested against a database rather than through this harness.
 
+using System;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using Blueprint.Api.Infrastructure.Authorization;
@@ -18,8 +19,14 @@ namespace Blueprint.Api.Tests.Support;
 /// <summary>The authorization stack wired as production wires it, for testing handlers directly.</summary>
 public static class AuthorizationHarness
 {
-    /// <summary>The framework authorization service with the app's handler registered.</summary>
-    public static IAuthorizationService CreateFrameworkAuthorizationService()
+    /// <summary>
+    /// The framework authorization service with the app's handlers registered, built once and shared by every
+    /// caller: the framework service and the handlers keep no state between calls, and production registers the
+    /// handlers as singletons too.
+    /// </summary>
+    public static IAuthorizationService CreateFrameworkAuthorizationService() => FrameworkAuthorizationService.Value;
+
+    private static readonly Lazy<IAuthorizationService> FrameworkAuthorizationService = new(() =>
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -27,7 +34,7 @@ public static class AuthorizationHarness
         services.AddSingleton<IAuthorizationHandler, SystemPermissionHandler>();
 
         return services.BuildServiceProvider().GetRequiredService<IAuthorizationService>();
-    }
+    });
 
     /// <summary>
     /// <see cref="BlueprintAuthorizationService"/> over the real framework service and handler, with the two

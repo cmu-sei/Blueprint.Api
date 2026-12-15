@@ -220,6 +220,143 @@ public class AutomationEngineTests(DatabaseFixture fixture) : DatabaseTestBase(f
     }
 
     // ---------------------------------------------------------------------------------------------
+    // moving on to the groups that run on their own
+    // ---------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// A MSEL deployed ten minutes ago at move 1, group 0, as a push leaves it, with move 1 at its start, an event at
+    /// each of <paramref name="eventSeconds"/>, and an At Event Time task on each event whose trigger <paramref
+    /// name="triggers"/> does not say otherwise ("manual", or "none" for no task). Two moves when <paramref
+    /// name="moveTwoSeconds"/> is given.
+    /// </summary>
+    private async Task<(MselEntity Msel, ScenarioEventEntity[] Events)> DeployedInGroups(int[] eventSeconds, string[] triggers = null,
+        int? moveTwoSeconds = null)
+    {
+        var (msel, first) = await Deployed(eventSeconds[0]);
+        await Db.Msels.Where(m => m.Id == msel.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(m => m.CurrentMoveNumber, 1)
+            .SetProperty(m => m.CurrentGroupNumber, 0)
+            .SetProperty(m => m.CurrentGroupStartedAt, msel.StartTime), Ct);
+        await Seed(TestData.Move(msel.Id, moveNumber: 1, deltaSeconds: 0));
+        if (moveTwoSeconds is int two)
+            await Seed(TestData.Move(msel.Id, moveNumber: 2, deltaSeconds: two));
+        var events = new List<ScenarioEventEntity> { first };
+        foreach (var seconds in eventSeconds.Skip(1))
+        {
+            var scenarioEvent = TestData.ScenarioEvent(msel.Id, seconds);
+            await Seed(scenarioEvent);
+            events.Add(scenarioEvent);
+        }
+        for (var i = 0; i < events.Count; i++)
+        {
+            var trigger = triggers?[i] ?? "timed";
+            if (trigger != "none")
+                await Seed(TestData.AutomationTask(msel.Id, events[i].Id,
+                    trigger: trigger == "manual" ? AutomationTrigger.Manual : AutomationTrigger.AtEventTime));
+        }
+        // the scheduler reads the MSEL as it is now, as production's fresh scope does
+        Db.ChangeTracker.Clear();
+        return (msel, events.ToArray());
+    }
+
+    private Task<MselEntity> StoredMsel(MselEntity msel) => ReadBack(db => db.Msels.SingleAsync(m => m.Id == msel.Id, Ct));
+
+    private async Task AssertAt(MselEntity msel, int move, int group)
+    {
+        var stored = await StoredMsel(msel);
+        Assert.Equal(move, stored.CurrentMoveNumber);
+        Assert.Equal(group, stored.CurrentGroupNumber);
+    }
+
+    /// <summary>Its timed tasks start the group, so the MSEL is at the latest group whose time has come; not one still to come.</summary>
+    [Fact]
+    public async Task Schedule_MovesTheMselOn_ToTheLatestGroupThatRunsOnItsOwn()
+    {
+        var (msel, _) = await DeployedInGroups([0, 120, 300, 900]);
+
+        await Scheduler().ScheduleAsync(Ct);
+
+        await AssertAt(msel, 1, 2);
+        Assert.Equal(_clock.UtcNow, (await StoredMsel(msel)).CurrentGroupStartedAt);
+    }
+
+    /// <summary>A group with no tasks has nothing to start, so it is passed over.</summary>
+    [Fact]
+    public async Task Schedule_PassesOverAGroupWithNoTasks()
+    {
+        var (msel, _) = await DeployedInGroups([0, 120, 300], ["timed", "none", "timed"]);
+
+        await Scheduler().ScheduleAsync(Ct);
+
+        await AssertAt(msel, 1, 2);
+    }
+
+    /// <summary>A group with a manual task waits for its start, which runs it, and so does every group after it.</summary>
+    [Fact]
+    public async Task Schedule_StopsAtAGroupAFacilitatorStarts()
+    {
+        var (msel, _) = await DeployedInGroups([0, 120, 300, 400], ["timed", "timed", "manual", "timed"]);
+
+        await Scheduler().ScheduleAsync(Ct);
+
+        await AssertAt(msel, 1, 1);
+    }
+
+    /// <summary>A start moves the Gallery exhibit to its group, which a group running on its own would not.</summary>
+    [Fact]
+    public async Task Schedule_DoesNotMoveAMselWhoseGalleryFollowsItsGroups()
+    {
+        var (msel, _) = await DeployedInGroups([0, 120]);
+        await Db.Msels.Where(m => m.Id == msel.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(m => m.UseGallery, true)
+            .SetProperty(m => m.GalleryExhibitId, Guid.NewGuid()), Ct);
+
+        await Scheduler().ScheduleAsync(Ct);
+
+        await AssertAt(msel, 1, 0);
+    }
+
+    /// <summary>Starting a move moves the CITE evaluation, so with CITE a new move waits for its start; without, it runs on its own.</summary>
+    [Theory]
+    [InlineData(false, 2, 0)]
+    [InlineData(true, 1, 1)]
+    public async Task Schedule_MovesOnToANewMove_OnlyWhenCiteDoesNotFollowTheMoves(bool cite, int move, int group)
+    {
+        var (msel, _) = await DeployedInGroups([0, 120, 300], moveTwoSeconds: 300);
+        if (cite)
+            await Db.Msels.Where(m => m.Id == msel.Id).ExecuteUpdateAsync(s => s
+                .SetProperty(m => m.UseCite, true)
+                .SetProperty(m => m.CiteEvaluationId, Guid.NewGuid()), Ct);
+
+        await Scheduler().ScheduleAsync(Ct);
+
+        await AssertAt(msel, move, group);
+    }
+
+    /// <summary>A facilitator who started a later group keeps the MSEL there when an earlier group's tasks come due.</summary>
+    [Fact]
+    public async Task Schedule_NeverMovesTheMselBack()
+    {
+        var (msel, _) = await DeployedInGroups([0, 120, 300]);
+        await Db.Msels.Where(m => m.Id == msel.Id).ExecuteUpdateAsync(s => s.SetProperty(m => m.CurrentGroupNumber, 2), Ct);
+
+        await Scheduler().ScheduleAsync(Ct);
+
+        await AssertAt(msel, 1, 2);
+    }
+
+    /// <summary>The position moves when tasks are scheduled: with none due, as before the first group's time, it stays.</summary>
+    [Fact]
+    public async Task Schedule_LeavesTheMsel_WhenNoTaskIsDue()
+    {
+        var (msel, _) = await DeployedInGroups([0, 900], ["none", "timed"]);
+
+        Assert.Equal(0, await Scheduler().ScheduleAsync(Ct));
+
+        await AssertAt(msel, 1, 0);
+    }
+
+    // ---------------------------------------------------------------------------------------------
     // claiming and recovering
     // ---------------------------------------------------------------------------------------------
 

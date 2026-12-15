@@ -100,6 +100,7 @@ namespace Blueprint.Api.Automation
         /// <summary>
         /// Makes a run for each enabled At Event Time task of a deployed, unpaused MSEL whose time has come and that has no
         /// scheduled run in its current MSEL run. One that is later than the grace period is recorded as skipped instead.
+        /// A MSEL given a run moves on to the group it is in, when its groups run on their own (AutomationDeployment.AdvanceAsync).
         /// </summary>
         public async Task<int> ScheduleAsync(CancellationToken ct)
         {
@@ -128,6 +129,7 @@ namespace Blueprint.Api.Automation
                 .ToListAsync(ct);
             var grace = TimeSpan.FromSeconds(Math.Max(0, _options.CurrentValue.MissedScheduleGraceSeconds));
             var made = 0;
+            var scheduled = new HashSet<(Guid MselId, Guid MselRunId)>();
             foreach (var item in due)
             {
                 var at = DateTime.SpecifyKind(item.StartTime, DateTimeKind.Utc).AddSeconds(item.DeltaSeconds);
@@ -157,11 +159,24 @@ namespace Blueprint.Api.Automation
                     await _db.SaveChangesAsync(ct);
                     await transaction.CommitAsync(ct);
                     made++;
+                    scheduled.Add((item.Task.MselId, item.MselRunId.Value));
                 }
                 catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
                 {
                     // another instance scheduled it first
                     _db.Entry(run).State = EntityState.Detached;
+                }
+            }
+            // the groups these tasks are in have begun: a MSEL whose groups run on their own moves on to them
+            foreach (var (mselId, mselRunId) in scheduled)
+            {
+                try
+                {
+                    await AutomationDeployment.AdvanceAsync(_db, mselId, mselRunId, now, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogError(ex, "Moving MSEL {MselId} on to the group its scheduled tasks are in failed", mselId);
                 }
             }
             return made;

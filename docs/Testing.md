@@ -165,7 +165,9 @@ Blueprint's extras in `Support/`:
 - `SiblingApiHandler` - The transport for the `Integration*Extensions` classes, which build their own clients from `IHttpClientFactory`: the package's `StubHttpMessageHandler` with `RefusesUnmatched()`, whose route rules (`Answers`, `AnswersOnce`, `AnswersJson`, `Throws`) and `Sent` record it forwards, behind a `DelegatingHandler` that adds the concurrency controls only these tests need (`Yields`, `Holds`, `HoldsUntil`, `MaxInFlight`). `AsFactory()` hands out the package's `StubHttpClientFactory` over it.
 - `CasterArrangements` - What `Factory.Caster` answers `CasterService`, which calls Caster with the caller's own token: a directory Caster shows the caller (`ShowsDirectory`), one it refuses (`RefusesDirectory`), and the client's exception for a status (`Answering`). `ServiceCollectionExtensionsTests` pins that the production registration forwards that token.
 - `IntegrationServiceHarness`, `QueueWorkerHarness` - Construct a background worker with its dependencies and drive it through its real queue.
-- `XApiEnabledFactory` - The one factory subclass, for the xAPI options `Startup` binds at construction.
+- `XApiEnabledFactory` - A factory subclass for the xAPI options `Startup` binds at construction.
+- `AiEnabledFactory` - A factory subclass with AI drafting on and substitutes for the model, image, speech and Caster topology clients. `ResetForTest` does not clear them; the test class does. `LiveBedrockFactory` (in `MselBuildLiveTests`) turns AI on with the real client for the opt-in live run.
+- `ClaimsCachingFactory` - A factory subclass with the claims cache on, as Blueprint ships it.
 - `CompositionFactory` - Snapshots the service collection before the harness substitutes into it.
 - `MselGraph`, `Tokens`, `Workbooks`, `Frameworks` - A whole exercise's rows, a real bearer token, an Open XML workbook and competency framework documents.
 

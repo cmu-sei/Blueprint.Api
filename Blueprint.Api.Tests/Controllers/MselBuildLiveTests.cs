@@ -19,6 +19,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Xunit;
+using Xunit.Sdk;
 
 namespace Blueprint.Api.Tests.Controllers;
 
@@ -26,7 +27,7 @@ namespace Blueprint.Api.Tests.Controllers;
 /// A host with AI drafting on and the real model client, for the live run below. The model and region come from
 /// BLUEPRINT_LIVE_BEDROCK_MODEL and BLUEPRINT_LIVE_BEDROCK_REGION; credentials from the default AWS chain.
 /// </summary>
-public class LiveBedrockFactory(DatabaseFixture database) : BlueprintAppFactory(database)
+public class LiveBedrockFactory(DatabaseFixture database, IMessageSink diagnostics) : BlueprintAppFactory(database, diagnostics)
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {

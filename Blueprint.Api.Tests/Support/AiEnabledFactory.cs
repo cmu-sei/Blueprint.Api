@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using NSubstitute;
+using Xunit.Sdk;
 
 namespace Blueprint.Api.Tests.Support;
 
@@ -19,7 +20,7 @@ namespace Blueprint.Api.Tests.Support;
 /// <c>UseSetting</c>, as in <see cref="XApiEnabledFactory"/>. The substitute is not cleared by
 /// <c>ResetForTest</c>; the test class clears it.
 /// </remarks>
-public class AiEnabledFactory(DatabaseFixture database) : BlueprintAppFactory(database)
+public class AiEnabledFactory(DatabaseFixture database, IMessageSink diagnostics) : BlueprintAppFactory(database, diagnostics)
 {
     public IAiModelClient Model { get; } = Substitute.For<IAiModelClient>();
 

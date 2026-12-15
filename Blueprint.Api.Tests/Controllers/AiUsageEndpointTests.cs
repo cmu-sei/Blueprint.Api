@@ -57,7 +57,7 @@ public class AiUsageEndpointTests(DatabaseFixture fixture, AiEnabledFactory fact
         // the recorder runs inside a request, whose test database the session header names
         var accessor = Factory.Services.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>();
         var request = new Microsoft.AspNetCore.Http.DefaultHttpContext();
-        request.Request.Headers[TestDatabaseScope.HeaderName] = SessionId;
+        request.Request.Headers[TestSessions.HeaderName] = SessionId;
         accessor.HttpContext = request;
         using (var scope = Factory.Services.CreateScope())
         {
@@ -85,7 +85,7 @@ public class AiUsageEndpointTests(DatabaseFixture fixture, AiEnabledFactory fact
         await Seed(msel);
         var accessor = Factory.Services.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>();
         var request = new Microsoft.AspNetCore.Http.DefaultHttpContext();
-        request.Request.Headers[TestDatabaseScope.HeaderName] = SessionId;
+        request.Request.Headers[TestSessions.HeaderName] = SessionId;
         accessor.HttpContext = request;
         using (var scope = Factory.Services.CreateScope())
         {

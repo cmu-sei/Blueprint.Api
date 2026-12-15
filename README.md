@@ -92,7 +92,7 @@ Higher concurrency improves MSEL push performance but consumes more database con
 
 **Administrator** - Full system access, all permissions enabled
 
-**Content Developer** - Can create and manage MSELs:
+**Content Developer** - Can create MSELs, and view, edit, manage, and push any MSEL:
 * CreateMsels
 * ViewMsels
 * EditMsels
@@ -103,7 +103,9 @@ Higher concurrency improves MSEL push performance but consumes more database con
 * ViewInjectTypes, ViewCatalogs, ViewGalleryCards
 * ViewCiteActions, ViewCiteDuties
 * ViewUsers, ViewRoles, ViewGroups
-* ViewCompetencyFrameworks
+* ViewCompetencyFrameworks, ViewPlayerApplications
+
+The seed gives Observer every Permission whose name starts with `View`.
 
 ## MSEL-Specific Roles
 

@@ -62,7 +62,7 @@ namespace Blueprint.Api.Data.Models
                         SystemPermission.ManageMsels,
                         SystemPermission.UseAi
                     },
-                    Description = "Can create and manage their own MSELs."
+                    Description = "Can create, view, edit, and manage all MSELs."
                 },
                 new SystemRoleEntity
                 {

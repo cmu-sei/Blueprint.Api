@@ -19,6 +19,7 @@ using Blueprint.Api.Infrastructure.Mappings;
 using Blueprint.Api.ViewModels;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Blueprint.Api.Services
 {
@@ -43,11 +44,13 @@ namespace Blueprint.Api.Services
         private readonly IAutomationClientFactory _clients;
         private readonly AutomationRunRegistry _registry;
         private readonly TimeProvider _time;
+        private readonly IOptionsMonitor<AutomationOptions> _options;
         private readonly ILogger<MselExecutionService> _logger;
 
         public MselExecutionService(BlueprintContext context, IPrincipal user, IAutomationClientFactory clients,
-            AutomationRunRegistry registry, TimeProvider time, ILogger<MselExecutionService> logger)
+            AutomationRunRegistry registry, TimeProvider time, IOptionsMonitor<AutomationOptions> options, ILogger<MselExecutionService> logger)
         {
+            _options = options;
             _context = context;
             _user = user as ClaimsPrincipal;
             _clients = clients;
@@ -242,6 +245,7 @@ namespace Blueprint.Api.Services
                 CurrentGroupNumber = msel.CurrentGroupNumber,
                 CurrentGroupStartedAt = msel.CurrentGroupStartedAt,
                 AutomationPaused = msel.AutomationPaused,
+                MissedScheduleGraceSeconds = Math.Max(0, _options.CurrentValue.MissedScheduleGraceSeconds),
                 Positions = MselTimeline.Positions(events, moves)
                     .Select(p => new ScenarioEventPosition { ScenarioEventId = p.Key, MoveNumber = p.Value[0], GroupNumber = p.Value[1] })
                     .ToList(),

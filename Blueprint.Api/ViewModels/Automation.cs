@@ -180,6 +180,11 @@ namespace Blueprint.Api.ViewModels
         public int? CurrentGroupNumber { get; set; }
         public DateTime? CurrentGroupStartedAt { get; set; }
         public bool AutomationPaused { get; set; }
+        /// <summary>
+        /// How late a task due at its event time may start (Automation:MissedScheduleGraceSeconds): one whose time passed
+        /// longer ago than this, as it may have during a pause, is recorded as skipped instead of run.
+        /// </summary>
+        public int MissedScheduleGraceSeconds { get; set; }
         /// <summary>Each scenario event's move and group: the numbers Gallery articles are pushed with.</summary>
         public List<ScenarioEventPosition> Positions { get; set; } = new();
     }

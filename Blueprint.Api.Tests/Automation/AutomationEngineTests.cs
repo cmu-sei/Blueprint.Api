@@ -203,6 +203,47 @@ public class AutomationEngineTests(DatabaseFixture fixture) : DatabaseTestBase(f
         Assert.Equal(1, await Scheduler().ScheduleAsync(Ct));
     }
 
+    /// <summary>
+    /// A task a facilitator ran by hand since its time, as they may for one past its time while automation is paused,
+    /// has had its run: resuming neither runs it again nor records it skipped, which would hide how it went.
+    /// </summary>
+    [Theory]
+    [InlineData(AutomationStatus.Succeeded)]
+    [InlineData(AutomationStatus.Failed)]
+    public async Task Schedule_MakesNothing_ForATaskRunByHandSinceItsTime(AutomationStatus status)
+    {
+        var (msel, scenarioEvent) = await Deployed(deltaSeconds: 0);
+        var task = TestData.AutomationTask(msel.Id, scenarioEvent.Id, trigger: AutomationTrigger.AtEventTime);
+        task.Repeatable = true;
+        await Seed(task);
+        var byHand = await Run(task, msel);
+        await Db.AutomationRuns.Where(r => r.Id == byHand.Id).ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, status), Ct);
+
+        Assert.Equal(0, await Scheduler().ScheduleAsync(Ct));
+
+        Assert.Equal(1, await ReadBack(db => db.AutomationRuns.CountAsync(r => r.AutomationTaskId == task.Id, Ct)));
+    }
+
+    /// <summary>A run by hand before the task's time, or in an earlier deployment, leaves its run at its time.</summary>
+    [Theory]
+    [InlineData("before its time")]
+    [InlineData("earlier deployment")]
+    public async Task Schedule_StillRuns_ATaskRunByHandOnlyBeforeItsTime(string when)
+    {
+        var (msel, scenarioEvent) = await Deployed(deltaSeconds: 300);
+        var task = TestData.AutomationTask(msel.Id, scenarioEvent.Id, trigger: AutomationTrigger.AtEventTime);
+        task.Repeatable = true;
+        await Seed(task);
+        var byHand = await Run(task, msel);
+        await Db.AutomationRuns.Where(r => r.Id == byHand.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(r => r.Status, AutomationStatus.Succeeded)
+            .SetProperty(r => r.DueAt, when == "before its time" ? msel.StartTime.AddSeconds(200) : _clock.UtcNow), Ct);
+        if (when == "earlier deployment")
+            await NewDeployment(msel);
+
+        Assert.Equal(1, await Scheduler().ScheduleAsync(Ct));
+    }
+
     [Fact]
     public async Task Schedule_ForATaskPastTheGracePeriod_RecordsItSkipped()
     {
@@ -1032,7 +1073,7 @@ public class AutomationEngineTests(DatabaseFixture fixture) : DatabaseTestBase(f
     }
 
     /// <summary>
-    /// A task due at its event time is scheduled as a run by hand is admitted: one that is already going at that time, or
+    /// A task due at its event time is scheduled as a run by hand is admitted: one run by hand before then that is still going, or
     /// that runs only once and has succeeded, is recorded as skipped, once, rather than run again.
     /// </summary>
     [Theory]
@@ -1045,8 +1086,11 @@ public class AutomationEngineTests(DatabaseFixture fixture) : DatabaseTestBase(f
         var task = TestData.AutomationTask(msel.Id, scenarioEvent.Id, trigger: AutomationTrigger.AtEventTime);
         task.Name = "at its time";
         await Seed(task);
+        // run by hand before its time: one since its time would be its run (Schedule_MakesNothing_ForATaskRunByHandSinceItsTime)
         var byHand = await Run(task, msel);
-        await Db.AutomationRuns.Where(r => r.Id == byHand.Id).ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, earlier), Ct);
+        await Db.AutomationRuns.Where(r => r.Id == byHand.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(r => r.Status, earlier)
+            .SetProperty(r => r.DueAt, msel.StartTime.AddSeconds(8 * 60)), Ct);
 
         Assert.Equal(1, await Scheduler().ScheduleAsync(Ct));
 

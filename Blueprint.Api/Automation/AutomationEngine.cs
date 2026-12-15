@@ -100,6 +100,8 @@ namespace Blueprint.Api.Automation
         /// <summary>
         /// Makes a run for each enabled At Event Time task of a deployed, unpaused MSEL whose time has come and that has no
         /// scheduled run in its current MSEL run. One that is later than the grace period is recorded as skipped instead.
+        /// One run by hand since its time (a run due then), as a facilitator may while automation is paused, has had its run,
+        /// and gets none.
         /// A MSEL given a run moves on to the group it is in, when its groups run on their own (AutomationDeployment.AdvanceAsync).
         /// </summary>
         public async Task<int> ScheduleAsync(CancellationToken ct)
@@ -125,7 +127,9 @@ namespace Blueprint.Api.Automation
                     t.ScenarioEvent.DeltaSeconds,
                 })
                 .Where(x => x.MselRunId != null)
-                .Where(x => !_db.AutomationRuns.Any(r => r.AutomationTaskId == x.Task.Id && r.Source == AutomationRunSource.Schedule && r.MselRunId == x.MselRunId))
+                .Where(x => !_db.AutomationRuns.Any(r => r.AutomationTaskId == x.Task.Id && r.MselRunId == x.MselRunId &&
+                    (r.Source == AutomationRunSource.Schedule ||
+                     (r.Kind == AutomationRunKind.Exercise && r.DueAt >= x.StartTime.AddSeconds(x.DeltaSeconds)))))
                 .ToListAsync(ct);
             var grace = TimeSpan.FromSeconds(Math.Max(0, _options.CurrentValue.MissedScheduleGraceSeconds));
             var made = 0;

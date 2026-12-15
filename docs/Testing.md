@@ -2,7 +2,7 @@ Blueprint.Api has an automated test suite in the `Blueprint.Api.Tests` project, 
 
 # Testing
 
-The suite is built on xUnit v3 and NSubstitute, and runs against a real PostgreSQL instance started in a container. It is on the Crucible API test standard in `agent-docs/api-testing/` of the workspace (shared by every Crucible API): the harness files under `Blueprint.Api.Tests/Support/Shared/` are copied from there and are not edited here, and the test-project `Directory.Build.props` and `xunit.runner.json` are the standard's copies too. CI is the shared `dotnet-test.yaml` workflow in cmu-sei/Crucible-Github-Actions, called from `.github/workflows/build-and-test.yml`. These are not isolated unit tests. A typical test sends an HTTP request to the application hosted in process, through the real `Startup`, routing, model binding, authorization, claims transformer, mappings, MediatR event handlers and a real database with the real migrations, then asserts on the response, on what changed in the database and on what was broadcast. Collaborators that leave the process are substituted, and so is one in-process service: `BlueprintAppFactory` substitutes `IXApiService`. `XApiEndpointTests` drives the four xAPI routes against that substitute, for what the controller passes on (the permission verdicts, the query and the cancellation token). `XApiLiveEndpointTests` drives the same four routes, and `DataValueXApiTests` (which shares `DataValueTestsBase` with `DataValueEndpointTests`) the checkbox statements, over `XApiEnabledFactory`, which runs the real `XApiService` and lets a test read the queued row (`XApiQueuedStatements`). Its LRS endpoint is an address nothing listens on, so `GET xapi/statements`, the one route that calls the LRS, fails at once rather than leaving the machine.
+The suite is built on xUnit v3 and NSubstitute, and runs against a real PostgreSQL instance started in a container. It is on the Crucible API test standard in `agent-docs/api-testing/` of the workspace (shared by every Crucible API): the app-neutral half of the harness is the `Crucible.Common.Testing` package from cmu-sei/crucible-common-dotnet, which the Crucible APIs reference rather than copy, and the test-project `Directory.Build.props` and `xunit.runner.json` are the standard's copies. CI is the shared `dotnet-test.yaml` workflow in cmu-sei/Crucible-Github-Actions, called from `.github/workflows/build-and-test.yml`. These are not isolated unit tests. A typical test sends an HTTP request to the application hosted in process, through the real `Startup`, routing, model binding, authorization, claims transformer, mappings, MediatR event handlers and a real database with the real migrations, then asserts on the response, on what changed in the database and on what was broadcast. Collaborators that leave the process are substituted, and so is one in-process service: `BlueprintAppFactory` substitutes `IXApiService`. `XApiEndpointTests` drives the four xAPI routes against that substitute, for what the controller passes on (the permission verdicts, the query and the cancellation token). `XApiLiveEndpointTests` drives the same four routes, and `DataValueXApiTests` (which shares `DataValueTestsBase` with `DataValueEndpointTests`) the checkbox statements, over `XApiEnabledFactory`, which runs the real `XApiService` and lets a test read the queued row (`XApiQueuedStatements`). Its LRS endpoint is an address nothing listens on, so `GET xapi/statements`, the one route that calls the LRS, fails at once rather than leaving the machine.
 
 # Running the tests
 
@@ -61,11 +61,11 @@ The root `Directory.Build.props` sets `TreatWarningsAsErrors` for every project,
 
 Restore-time warnings stay warnings, through `WarningsNotAsErrors`: NU1901 to NU1904 are the NuGet audit (MediatR 12 is pinned deliberately, and the rest is transitive), and NU1510 names three `PackageReference`s of `Blueprint.Api` the framework already provides.
 
-Package versions live in `Directory.Packages.props` (central package management); the test packages are pinned by the standard (`agent-docs/api-testing/test-packages.props`) and `sync.sh` checks them. The suite runs on Microsoft.Testing.Platform: `global.json` selects it for `dotnet test`, and `UseMicrosoftTestingPlatformRunner` in the project file builds the test app for it. Coverage comes from `coverlet.MTP`; `xunit.runner.visualstudio` and `Microsoft.NET.Test.Sdk` are not referenced (both VSTest only). `Microsoft.AspNetCore.SignalR.Client` is the standard's optional pin (10.0.1): `MainHubConnectionTests` dials the hub over a real connection, as an `Actor()`, over WebSockets.
+Package versions live in `Directory.Packages.props` (central package management). `Microsoft.AspNetCore.Mvc.Testing`, `Microsoft.AspNetCore.SignalR.Client` and `Testcontainers.PostgreSql` are not referenced here: they come through `Crucible.Common.Testing`, at the versions its release was built and tested with, which can be a later 10.0 patch than the application's own ASP.NET Core packages. Its EF Core and Npgsql dependencies are floors, so the test project resolves the versions `Blueprint.Api` references. The suite runs on Microsoft.Testing.Platform: `global.json` selects it for `dotnet test`, and `UseMicrosoftTestingPlatformRunner` in the project file builds the test app for it. Coverage comes from `coverlet.MTP`; `xunit.runner.visualstudio` and `Microsoft.NET.Test.Sdk` are not referenced (both VSTest only). `MainHubConnectionTests` dials the hub over a real connection, as an `Actor()`, over WebSockets, with the SignalR client the package brings.
 
 # How the harness works
 
-The application is hosted in process over `TestServer`, through `BlueprintAppFactory`, a `WebApplicationFactory<Program>`. Two base classes cover almost every test.
+The application is hosted in process over `TestServer`, through `BlueprintAppFactory`, a `CrucibleApiFactory<Startup>` (the package's `WebApplicationFactory`, which registers the test sessions and the outbound HTTP stub, removes the hosted services, builds the host once, and sends the host's log lines to the output of the test whose request wrote them). Two base classes cover almost every test.
 
 ## DatabaseTestBase
 
@@ -73,21 +73,23 @@ For tests that need a database but not the application:
 
 - `Db` - A `BlueprintContext` over a database no other test can see.
 - `NewContext()` - Another context over the same database, for re-reading through a cold change tracker after a save. The caller owns it.
-- `ReadBack(rb => rb.Teams.SingleAsync(...))` - the shared `DatabaseTestBase` helper (promoted from this repo): runs one query on a fresh `NewContext()` and disposes it, for a cold re-read inside an assertion.
+- `ReadBack(rb => rb.Teams.SingleAsync(...))` - the package's `DatabaseTestBase` helper (promoted from this repo): runs one query on a fresh `NewContext()` and disposes it, for a cold re-read inside an assertion.
 - `Seed(params object[])` - Adds entities through `Db` and saves.
 - `Ct` - The cancellation token of the running test.
 - `WaitUntil(condition, what)` - Polls for an effect that arrives on a thread the test does not own.
+- `Mediator` - Blueprint's own: the substituted mediator this test's contexts publish their entity events to, from the session's services.
+- `Fixture` - Blueprint's own: the run-wide `DatabaseFixture`.
 
-These come from the shared `DatabaseTestBase<BlueprintContext>`. `BlueprintContextFactory` builds the context the way production does: both interceptors (`SanitizerInterceptor` and the entity-event interceptor), `MultipleCollectionIncludeWarning` configured to throw, and the HTML sanitizer.
+The others come from the package's `DatabaseTestBase<BlueprintContext>`. `BlueprintContextFactory` builds the context the way production does: both interceptors (`SanitizerInterceptor` and the entity-event interceptor), `MultipleCollectionIncludeWarning` configured to throw, and the HTML sanitizer.
 
 ## ApiTestBase
 
-Extends `DatabaseTestBase` for tests that drive the application over HTTP:
+Extends the package's `ApiTestBase<BlueprintContext>`, which extends its `DatabaseTestBase<BlueprintContext>`, so it has the members above except Blueprint's `Mediator`; a request's entity events reach the real handlers. Blueprint's `ApiTestBase` declares its own `Fixture`. For tests that drive the application over HTTP:
 
 - `Root` and `RootClient` - An actor holding every system permission, seeded before every test, and a client acting as them.
 - `Actor()` - Starts describing another actor: `await Actor().WithSystemPermissions(SystemPermission.EditMsels).OnMsel(msel, MselRole.Owner).SeedAsync()`.
 - `Client(actor)` - A client acting as a seeded actor. `Client()` carries no identity, so a request to an `/api/` route is a 401.
-- `Hub` - The `HubRecorder<MainHub>` of this test's host. `MainHubBroadcasts` reads it by group.
+- `Hub` - The `HubRecorder<MainHub>` of this test's host (`Factory.HubRecording`), renewed for every test. `MainHubBroadcasts` reads it by group.
 - `Factory` - The class's host, with the substituted sibling clients (`Factory.Cite`, `.Gallery`, `.PlayerApi`, `.Steamfitter`, `.Caster`, `.XApi`) and `OutboundHttp`.
 - `ReadAsync<T>`, `AssertStatus`, `AssertProblem` - From the shared base, with the host's own JSON options.
 
@@ -102,15 +104,15 @@ Both fixtures arrive by constructor injection: `DatabaseFixture` from `[assembly
 | Real | Substituted or removed |
 | --- | --- |
 | `Startup`, the MVC pipeline, routing, model binding, both global filters | The sibling API clients: CITE, Gallery, Player, Steamfitter, Caster, and `IXApiService` (except in `XApiEnabledFactory`) |
-| Authorization, `AuthorizationClaimsTransformer`, `UserClaimsService` | `IHostedService`: the four background workers are removed |
-| PostgreSQL, EF Core, the real migrations, both interceptors | `IHubContext<MainHub>`, replaced by the shared `HubRecorder<MainHub>` (which records a `Clients.Groups(...)` send for each group) |
-| The Mapperly mappers, MediatR and the 24 event handlers | Outbound HTTP, over the shared `StubHttpClientFactory` (`Factory.OutboundHttp`) |
-| The three singleton queues | Token validation, replaced by the shared `TestAuthHandler` |
+| Authorization, `AuthorizationClaimsTransformer`, `UserClaimsService` | `IHostedService`: every hosted service (the five background workers) is removed |
+| PostgreSQL, EF Core, the real migrations, both interceptors | `IHubContext<MainHub>`, replaced by the package's `HubRecorder<MainHub>` (which records a `Clients.Groups(...)` send for each group) |
+| The Mapperly mappers, MediatR and the 24 event handlers | Outbound HTTP, over the package's `StubHttpClientFactory` (`Factory.OutboundHttp`) |
+| The three singleton queues | Token validation, replaced by the package's `TestAuthHandler` |
 
-- **Token validation.** The shared `TestAuthHandler` mints the identity a validated token would have produced, from `X-Test-User`. Blueprint registers it under the scheme name `Bearer` rather than the standard's `Test`, because `MainHub` carries `[Authorize(AuthenticationSchemes = "Bearer")]`: under any other name every hub request is unauthenticated. The factory removes the application's `IConfigureOptions<AuthenticationOptions>` first, since `AddJwtBearer` already claims the name. `TestConfiguration` switches on two of the shared handler's opt-ins: `TestAuthentication:UserFromBearer`, which reads the user from an `Authorization: Bearer <user id>` header when `X-Test-User` is absent, so `Startup`'s `?bearer=` query-string promotion is observable (`MiddlewareTests`), and `TestAuthentication:Issuer`, the `iss` claim a Keycloak token carries and `XApiService` reads. The `email` claim the invitation endpoints read comes from the shared `X-Test-Email` header (`ClientWithEmail`).
+- **Token validation.** The package's `TestAuthHandler` mints the identity a validated token would have produced, from `X-Test-User`. `AddTestAuthentication` installs it as the handler of `Startup`'s `Bearer` scheme, its only one, rather than under the package's `Test`, because `MainHub` carries `[Authorize(AuthenticationSchemes = "Bearer")]`: under any other name every hub request is unauthenticated. `Bearer` stays the default scheme. The factory turns on two of the handler's options: `UserFromBearer`, which reads the user from an `Authorization: Bearer <user id>` header when `X-Test-User` is absent, so `Startup`'s `?bearer=` query-string promotion is observable (`MiddlewareTests`), and `Issuer` (`TestConfiguration.Issuer`), the `iss` claim a Keycloak token carries and `XApiService` reads. The `email` claim the invitation endpoints read comes from the `X-Test-Email` header (`ClientWithEmail`), and `AuthorizationScopeTests` sends `X-Test-Scope`. The claim headers stay off, since no test sends one.
 - **Permissions come from rows.** `TestActor` seeds a user, a system role with exactly the permissions named, and the MSEL, unit, team and group rows the requirement helpers read, so the real claims transformer and the real `*Requirement` helpers (`Infrastructure/Authorization/`) decide every request.
-- **The database.** A request resolves the database of the test that sent it, by the `X-Test-Session` header through the shared `TestDatabaseScope`. A hub invocation over a real connection does too: `MainHubConnectionTests` connects over WebSockets (`Factory.Server.CreateWebSocketClient()`, negotiate skipped), so the invocation runs inside the upgrade request and its headers. A context resolved outside any request (`Program.Main`'s initialization, `CompositionTests` resolving services off `Factory.Services`, a hub invocation under long polling) uses the host's own session.
-- **Configuration.** The content root is `Blueprint.Api/`, so its `appsettings.json` is loaded; `TestConfiguration` overrides only the keys that break or weaken a test run (claims caching, and the shared handler's `UserFromBearer` and `Issuer` opt-ins), and the factory supplies the database through `TestDatabaseScope`. The environment is `Development`, so a 500 carries its message.
+- **The database.** A request resolves the database of the test that sent it, by the `X-Test-Session` header (`AddTestDatabase<BlueprintContext>`, over the base factory's `TestSessions`). A hub invocation over a real connection does too: `MainHubConnectionTests` connects with the package's `HubConnectionFor` (a `TestServer` WebSocket client carrying the actor's and the session's headers, negotiate skipped, disposed at teardown), so the invocation runs inside the upgrade request and its headers. A context resolved outside any request (`Program.Main`'s initialization, `CompositionTests` resolving services off `Factory.Services`, a hub invocation under long polling) uses the host's own session.
+- **Configuration.** The content root is `Blueprint.Api/`, so its `appsettings.json` is loaded; `TestConfiguration` overrides only the keys that break or weaken a test run (claims caching), and the factory supplies the database through `AddTestDatabase`. The environment is `Development`, so a 500 carries its message.
 
 ## The host database (step 1B)
 
@@ -118,7 +120,7 @@ Both fixtures arrive by constructor injection: `DatabaseFixture` from `[assembly
 
 ## Isolation
 
-Migrations are applied once, to a template database, by the shared `PostgresTestDatabase<BlueprintContext>` that `DatabaseFixture` wraps (migrations assembly `Blueprint.Api.Migrations.PostgreSQL`). Each test gets its own database created from that template, a file-level copy. It is real isolation rather than a rolled-back transaction, which matters here: `EntityEventInterceptor` publishes on `SavedChanges` only when there is no ambient transaction, so a test wrapped in one would silence every notification the application sends.
+Migrations are applied once, to a template database, by the package's `PostgresTestDatabase<BlueprintContext>` that `DatabaseFixture` wraps (migrations assembly `Blueprint.Api.Migrations.PostgreSQL`). Each test gets its own database created from that template, a file-level copy. It is real isolation rather than a rolled-back transaction, which matters here: `EntityEventInterceptor` publishes on `SavedChanges` only when there is no ambient transaction, so a test wrapped in one would silence every notification the application sends.
 
 The host is shared by every test in a class, and the tests of a class run in order. Everything registered as a singleton (the queues, `PresenceTracker`, `CompetencyFrameworkImportProgressService`) is shared within the class, so key what a test arranges and asserts on to ids it owns.
 
@@ -145,14 +147,14 @@ Blueprint.Api.Tests/
   Infrastructure/    Authorization, EventHandlers, Extensions, Filters, Identity, JsonConverters, Mappings
   Hubs/              MainHub by direct invocation (HubHarness) and over a real HubConnection
   CompositionTests.cs, MiddlewareTests.cs, AuthorizationScopeTests.cs   Startup's composition, pipeline and required token scopes (X-Test-Scope)
-  Support/           the harness: Blueprint's own files, the self-tests and the extras
-    Shared/          the standard's shared files, copied by sync.sh and never edited here
+  Support/           the harness: Blueprint's own files, the self-tests and the extras; the rest is
+                     the Crucible.Common.Testing package
 ```
 
-The shared files of the standard (namespace `Crucible.Api.Testing`) are described in `agent-docs/api-testing/README.md`. Blueprint's own files, built from the standard's templates:
+The app-neutral parts are the `Crucible.Common.Testing` package (namespace `Crucible.Common.Testing`, imported by the project file): `CrucibleApiFactory`, the base classes, `PostgresTestDatabase`, `TestSessions` and `AddTestDatabase`, `TestAuthHandler` and `AddTestAuthentication`, `HubRecorder`, `HubHarness`, `RecordingLogger` and `StubHttpMessageHandler`. Its README describes them, and the standard's README (`agent-docs/api-testing/README.md`) the recorder rule and the isolation model. Blueprint's own files, built from the standard's templates:
 
 - `DatabaseFixture`, `BlueprintContextFactory`, `DatabaseTestBase`, `ApiTestBase`, `TestConfiguration` - As described above.
-- `BlueprintAppFactory` - The per-class host (step 1B), with the substituted sibling clients, `Hub` and `OutboundHttp`.
+- `BlueprintAppFactory` - The per-class host (step 1B), with the substituted sibling clients, `HubRecording` and the base's `OutboundHttp`.
 - `TestActor` - `WithSystemPermissions`, `WithAllSystemPermissions`, `WithRole`, `OnMsel(msel, role)`, `OnTeam(team)`, and the near-miss steps `OnNewMsel(role)` (a role on a MSEL someone else created), `OnNewTeam()`, `InUnit(unit)`, `InUnitOf(msel)` (a unit on the MSEL with no role) and `InGroup(group)`.
 - `TestData` - Object mothers, and the seeded roles (`TestData.Roles`).
 - `ClaimsPrincipalBuilder`, `AuthorizationHarness` - For the tests of the authorization stack itself.
@@ -160,10 +162,12 @@ The shared files of the standard (namespace `Crucible.Api.Testing`) are describe
 Blueprint's extras in `Support/`:
 
 - `MainHubBroadcasts` - Reads the recorder by group and method, and names the always-joined groups.
-- `SiblingApiHandler` - The transport for the `Integration*Extensions` classes, which build their own clients from `IHttpClientFactory`: the shared `StubHttpMessageHandler` with `RefusesUnmatched()`, whose route rules (`Answers`, `AnswersOnce`, `AnswersJson`, `Throws`) and `Sent` record it forwards, behind a `DelegatingHandler` that adds the concurrency controls only these tests need (`Yields`, `Holds`, `HoldsUntil`, `MaxInFlight`). `AsFactory()` hands out the shared `StubHttpClientFactory` over it.
+- `SiblingApiHandler` - The transport for the `Integration*Extensions` classes, which build their own clients from `IHttpClientFactory`: the package's `StubHttpMessageHandler` with `RefusesUnmatched()`, whose route rules (`Answers`, `AnswersOnce`, `AnswersJson`, `Throws`) and `Sent` record it forwards, behind a `DelegatingHandler` that adds the concurrency controls only these tests need (`Yields`, `Holds`, `HoldsUntil`, `MaxInFlight`). `AsFactory()` hands out the package's `StubHttpClientFactory` over it.
 - `CasterArrangements` - What `Factory.Caster` answers `CasterService`, which calls Caster with the caller's own token: a directory Caster shows the caller (`ShowsDirectory`), one it refuses (`RefusesDirectory`), and the client's exception for a status (`Answering`). `ServiceCollectionExtensionsTests` pins that the production registration forwards that token.
 - `IntegrationServiceHarness`, `QueueWorkerHarness` - Construct a background worker with its dependencies and drive it through its real queue.
-- `XApiEnabledFactory` - The one factory subclass, for the xAPI options `Startup` binds at construction.
+- `XApiEnabledFactory` - A factory subclass for the xAPI options `Startup` binds at construction.
+- `AiEnabledFactory` - A factory subclass with AI drafting on and substitutes for the model, image, speech and Caster topology clients. `ResetForTest` does not clear them; the test class does. `LiveBedrockFactory` (in `MselBuildLiveTests`) turns AI on with the real client for the opt-in live run.
+- `ClaimsCachingFactory` - A factory subclass with the claims cache on, as Blueprint ships it.
 - `CompositionFactory` - Snapshots the service collection before the harness substitutes into it.
 - `MselGraph`, `Tokens`, `Workbooks`, `Frameworks` - A whole exercise's rows, a real bearer token, an Open XML workbook and competency framework documents.
 

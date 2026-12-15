@@ -1,14 +1,12 @@
 // Copyright 2026 Carnegie Mellon University. All Rights Reserved.
 // Released under a MIT (SEI)-style license. See LICENSE.md in the project root for license information.
 
-// The per-class factory variant (PerClassAppFactory.template.cs). App-specific: the five sibling API
-// clients and IXApiService substituted; Development rather than Production; the shared test scheme
-// registered as Bearer; the hub recorder renewed per test; outside a request the context falls back to the
-// host's own database, also after start-up, because CompositionTests resolve every service off
-// Factory.Services.
+// The per-class factory variant. App-specific: the five sibling API clients and IXApiService substituted;
+// Development rather than Production; the test handler installed as Bearer; the hub recording renewed per
+// test; outside a request the context falls back to the host's own database, also after start-up, because
+// CompositionTests resolve every service off Factory.Services.
 
 using System;
-using System.Net.Http;
 using System.Threading.Tasks;
 using Blueprint.Api.Data;
 using Blueprint.Api.Hubs;
@@ -16,21 +14,17 @@ using Blueprint.Api.Services;
 using Caster.Api.Client;
 using Cite.Api.Client;
 using Gallery.Api.Client;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Options;
 using NSubstitute.ClearExtensions;
 using Player.Api.Client;
 using Steamfitter.Api.Client;
+using Xunit.Sdk;
 
 namespace Blueprint.Api.Tests.Support;
 
@@ -48,7 +42,7 @@ namespace Blueprint.Api.Tests.Support;
 /// <see cref="Caster"/> and <see cref="XApi"/>. NSubstitute keeps its assertion state per thread, so substitutes shared by test classes
 /// running in parallel would lose calls; one class's tests run one after another, so a class fixture is safe.
 /// <see cref="ResetForTest"/>, called by <see cref="ApiTestBase"/> before each test, clears them and renews
-/// <see cref="Hub"/>. Each test class declares
+/// <see cref="HubRecording"/>. Each test class declares
 /// <c>XTests(DatabaseFixture fixture, BlueprintAppFactory factory) : ApiTestBase(fixture, factory), IClassFixture&lt;BlueprintAppFactory&gt;</c>.
 /// </para>
 /// <para>
@@ -62,29 +56,32 @@ namespace Blueprint.Api.Tests.Support;
 /// <b>The database gate (step 1B).</b> <c>Program.Main</c> has no switch that skips
 /// <c>InitializeDatabase</c>, so the host gets a throwaway database of its own, cloned from the migrated
 /// template, for <c>Main</c> to migrate (a no-op) and seed, on a background thread, while tests run. Requests
-/// reach the database of the test that sent them through <see cref="TestDatabaseScope"/>. A context resolved
-/// outside any request (that seeding, and the composition tests, which resolve every service off
-/// <c>Factory.Services</c>) gets the host's database rather than the shared registration's exception, and
-/// publishes its entity events to the host session's own substituted mediator, so the seed never reaches a
-/// test's hub recording. No request ever reaches the host's database, which <c>HttpHarnessTests</c> pins.
+/// reach the database of the test that sent them (<c>AddTestDatabase</c>). A context resolved outside any
+/// request (that seeding, and the composition tests, which resolve every service off <c>Factory.Services</c>)
+/// gets the host's database rather than an exception, and publishes its entity events to the host session's
+/// own substituted mediator, so the seed never reaches a test's hub recording. No request ever reaches the
+/// host's database, which <c>HttpHarnessTests</c> pins.
 /// </para>
 /// <para>
 /// <b>Development</b>, not Production: <c>JsonExceptionFilter</c> answers controller exceptions in either,
 /// and in Development it puts the exception message in the 500 body, which is what a test reads.
 /// </para>
 /// <para>
-/// <b>The Bearer scheme.</b> <c>MainHub</c> carries <c>[Authorize(AuthenticationSchemes = "Bearer")]</c>,
-/// so the shared <see cref="TestAuthHandler"/> is registered under the name <c>Bearer</c>, after the JWT
-/// registration is unpicked, because <c>AddScheme</c> throws on a duplicate. Its <c>iss</c> claim and the
-/// user read from <c>Authorization: Bearer &lt;id&gt;</c> are switched on in <see cref="TestConfiguration"/>.
+/// <b>The Bearer scheme.</b> <c>MainHub</c> carries <c>[Authorize(AuthenticationSchemes = "Bearer")]</c>, and
+/// Bearer is <c>Startup</c>'s only scheme, so the test handler takes over that scheme and stays the default.
+/// It mints the <c>iss</c> claim (<see cref="TestConfiguration.Issuer"/>) and reads the user from
+/// <c>Authorization: Bearer &lt;id&gt;</c> too.
 /// </para>
 /// <para>
-/// Removed: every <see cref="IHostedService"/>. <c>XApiBackgroundService</c>, <c>IntegrationService</c>,
-/// <c>JoinService</c> and <c>AddApplicationService</c> each start a loop over a blocking queue and dial the
-/// identity provider and the sibling APIs, and <c>SteamfitterStartService</c> polls the database and dials
-/// Steamfitter; <c>SteamfitterStartServiceTests</c> drives it directly. The singleton queues behind them stay real, so a request-path test
-/// asserts that work was enqueued; the workers are driven directly by <c>IntegrationServiceHarness</c> and
-/// <c>QueueWorkerHarness</c>.
+/// The base, <see cref="CrucibleApiFactory{TEntryPoint}"/>, removes every hosted service:
+/// <c>XApiBackgroundService</c>, <c>IntegrationService</c>, <c>JoinService</c> and
+/// <c>AddApplicationService</c> each start a loop over a blocking queue and dial the identity provider and
+/// the sibling APIs, and <c>SteamfitterStartService</c> polls the database and dials Steamfitter;
+/// <c>SteamfitterStartServiceTests</c> drives it directly. The singleton queues behind them stay real, so a
+/// request-path test asserts that work was enqueued; the workers are driven directly by
+/// <c>IntegrationServiceHarness</c> and <c>QueueWorkerHarness</c>. It also answers every outbound request
+/// from <c>OutboundHttp</c>, builds the host once, and sends the host's log lines to the output of the test
+/// whose request wrote them.
 /// </para>
 /// <para>
 /// One limitation of a host per class: <c>CurrentHttpContext</c> holds a process-wide static
@@ -93,8 +90,8 @@ namespace Blueprint.Api.Tests.Support;
 /// key those tests on an id no other test uses.
 /// </para>
 /// </remarks>
-public class BlueprintAppFactory(DatabaseFixture database)
-    : WebApplicationFactory<Startup>, ITestHttpHost, IAsyncLifetime
+public class BlueprintAppFactory(DatabaseFixture database, IMessageSink diagnostics)
+    : CrucibleApiFactory<Startup>(diagnostics), IAsyncLifetime
 {
     private ITestDatabaseSession<BlueprintContext> _hostSession;
 
@@ -114,7 +111,7 @@ public class BlueprintAppFactory(DatabaseFixture database)
 
     /// <summary>
     /// Caster, as <c>CasterService</c> and <c>IntegrationNameService</c> consume it with the caller's own token.
-    /// The push and pull build their own client as the service account, over <see cref="OutboundHttp"/>.
+    /// The push and pull build their own client as the service account, over <c>OutboundHttp</c>.
     /// </summary>
     public ICasterApiClient Caster { get; } = Substitute.For<ICasterApiClient>();
 
@@ -125,12 +122,19 @@ public class BlueprintAppFactory(DatabaseFixture database)
     /// What the application broadcast through <c>MainHub</c> during the current test, per audience.
     /// Blueprint's notifications flow SaveChanges, EntityEventInterceptor, MediatR, an <c>EventHandlers</c>
     /// handler, <c>IHubContext&lt;MainHub&gt;</c>, so this records the far end of the real pipeline. Renewed
-    /// by <see cref="ResetForTest"/>.
+    /// by <see cref="ResetForTest"/>, which is why it is this factory's own rather than the base's
+    /// <c>Hub&lt;MainHub&gt;()</c>: the base keeps one recording for the host's life, and the groups every
+    /// question reads (<see cref="MainHubBroadcasts.AlwaysRead"/>) would carry the class's earlier tests.
     /// </summary>
-    public HubRecorder<MainHub> Hub { get; private set; } = new();
+    public HubRecorder<MainHub> HubRecording { get; private set; } = new();
 
-    /// <summary>Answers every request the application makes through <see cref="IHttpClientFactory"/>.</summary>
-    public StubHttpMessageHandler OutboundHttp { get; } = new();
+    /// <summary>
+    /// Refused: the base's recorders are not wired into this host, so one would record nothing and a test
+    /// asserting that nothing was broadcast would pass without checking. Read <see cref="HubRecording"/>.
+    /// </summary>
+    public new HubRecorder<THub> Hub<THub>() where THub : Hub =>
+        throw new InvalidOperationException(
+            $"BlueprintAppFactory records MainHub in {nameof(HubRecording)}, renewed per test; the base's Hub<T>() is not wired into this host.");
 
     /// <summary>The database the host itself owns, for the harness's own tests.</summary>
     internal string HostDatabaseName => _hostSession.DatabaseName;
@@ -148,7 +152,7 @@ public class BlueprintAppFactory(DatabaseFixture database)
     /// </summary>
     internal void ResetForTest()
     {
-        Hub = new();
+        HubRecording = new();
         Cite.ClearSubstitute();
         Gallery.ClearSubstitute();
         PlayerApi.ClearSubstitute();
@@ -159,6 +163,9 @@ public class BlueprintAppFactory(DatabaseFixture database)
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        // First: registers the test sessions, the outbound HTTP stub and removes the hosted services.
+        base.ConfigureWebHost(builder);
+
         builder.UseEnvironment("Development");
         builder.UseSetting("Database:Provider", "PostgreSQL");
         builder.UseSetting("ConnectionStrings:PostgreSQL", _hostSession.ConnectionString);
@@ -168,21 +175,27 @@ public class BlueprintAppFactory(DatabaseFixture database)
 
         builder.ConfigureTestServices(services =>
         {
-            services.RemoveAll<IHostedService>();
+            services.AddTestAuthentication(options =>
+            {
+                options.Schemes.Clear();
+                options.Schemes.Add(JwtBearerDefaults.AuthenticationScheme);
 
-            // Every registration that configures AuthenticationOptions is one IConfigureOptions, so dropping
-            // them drops Startup's default scheme and JWT bearer's claim on the name "Bearer".
-            services.RemoveAll<IConfigureOptions<AuthenticationOptions>>();
-            services
-                .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-                .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(JwtBearerDefaults.AuthenticationScheme, null);
+                // XApiService.EnsureAgentInitialized reads the caller's iss claim with First, so an
+                // xAPI-enabled host needs it on every authenticated request.
+                options.Issuer = TestConfiguration.Issuer;
+
+                // Startup.Configure promotes a ?bearer= query parameter into Authorization: Bearer <token>;
+                // reading the user from that header is what lets MiddlewareTests observe the promotion.
+                // Every other test addresses itself with X-Test-User, which wins.
+                options.UserFromBearer = true;
+            });
 
             // Outside a request, the host's own database, over the host session's own services: Main's
             // InitializeDatabase seeds it on a background thread, and its entity events then go to that
             // session's substituted mediator rather than to the real handlers and a test's hub recording.
-            // Also after start-up, unlike the template: CompositionTests resolve every service off
+            // Also after start-up, unlike a run-wide factory: CompositionTests resolve every service off
             // Factory.Services, outside any request.
-            TestDatabaseScope.ReplaceRegistration<BlueprintContext>(services, () => _hostSession);
+            services.AddTestDatabase<BlueprintContext>(() => _hostSession);
 
             services.Replace(ServiceDescriptor.Singleton(Cite));
             services.Replace(ServiceDescriptor.Singleton(Gallery));
@@ -193,10 +206,7 @@ public class BlueprintAppFactory(DatabaseFixture database)
 
             // Transient over the current recording, so ResetForTest takes effect for every handler resolved
             // afterwards. SignalR's own registration is an open generic, which a closed one outranks.
-            services.AddTransient<IHubContext<MainHub>>(_ => Hub);
-
-            services.RemoveAll<IHttpClientFactory>();
-            services.AddSingleton<IHttpClientFactory>(new StubHttpClientFactory(OutboundHttp));
+            services.AddTransient<IHubContext<MainHub>>(_ => HubRecording);
         });
     }
 

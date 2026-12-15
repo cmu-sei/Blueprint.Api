@@ -471,11 +471,11 @@ public class EventHandlerTests(DatabaseFixture fixture) : DatabaseTestBase(fixtu
     }
 
     /// <summary>
-    /// Thirty eight of the sixty two entities raise events no handler receives. The range's five (networks, hosts,
+    /// Thirty nine of the sixty three entities raise events no handler receives. The range's five (networks, hosts,
     /// their interfaces and links) are among them: the Networks tab reads them when it opens.
     /// </summary>
     [Fact]
-    public void ThirtyEightOfTheSixtyTwoEntities_RaiseEventsNoHandlerReceives()
+    public void ThirtyNineOfTheSixtyThreeEntities_RaiseEventsNoHandlerReceives()
     {
         var tracked = typeof(BlueprintContext).GetProperties()
             .Where(x => x.PropertyType.IsGenericType
@@ -487,10 +487,11 @@ public class EventHandlerTests(DatabaseFixture fixture) : DatabaseTestBase(fixtu
             .OrderBy(x => x, StringComparer.Ordinal)
             .ToList();
 
-        Assert.Equal(62, tracked.Count);
+        Assert.Equal(63, tracked.Count);
         Assert.Equal(
             new[]
             {
+                "AiUsageEntity",
                 "CatalogInjectEntity",
                 "CatalogUnitEntity",
                 "CompetencyEntity",

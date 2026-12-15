@@ -5,6 +5,7 @@
 // BlueprintAuthorizationService. The MSEL, unit, team and catalog checks are static requirement helpers
 // over BlueprintContext, tested against a database rather than through this harness.
 
+using System;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using Blueprint.Api.Infrastructure.Authorization;
@@ -18,8 +19,14 @@ namespace Blueprint.Api.Tests.Support;
 /// <summary>The authorization stack wired as production wires it, for testing handlers directly.</summary>
 public static class AuthorizationHarness
 {
-    /// <summary>The framework authorization service with the app's handler registered.</summary>
-    public static IAuthorizationService CreateFrameworkAuthorizationService()
+    /// <summary>
+    /// The framework authorization service with the app's one handler (<c>SystemPermissionHandler</c>) registered,
+    /// built once and shared by every caller: neither keeps state between calls, and production registers the
+    /// handler as a singleton too.
+    /// </summary>
+    public static IAuthorizationService FrameworkAuthorizationService => SharedFrameworkAuthorizationService.Value;
+
+    private static readonly Lazy<IAuthorizationService> SharedFrameworkAuthorizationService = new(() =>
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -27,7 +34,7 @@ public static class AuthorizationHarness
         services.AddSingleton<IAuthorizationHandler, SystemPermissionHandler>();
 
         return services.BuildServiceProvider().GetRequiredService<IAuthorizationService>();
-    }
+    });
 
     /// <summary>
     /// <see cref="BlueprintAuthorizationService"/> over the real framework service and handler, with the two
@@ -36,7 +43,7 @@ public static class AuthorizationHarness
     public static BlueprintAuthorizationService CreateBlueprintAuthorizationService(
         IUserClaimsService userClaims,
         IIdentityResolver identity) =>
-        new(CreateFrameworkAuthorizationService(), userClaims, identity);
+        new(FrameworkAuthorizationService, userClaims, identity);
 
     /// <summary>
     /// Runs a requirement through a handler directly and returns the resulting context.

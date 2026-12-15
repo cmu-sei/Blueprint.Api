@@ -353,7 +353,7 @@ public class MainHubPresenceTests(DatabaseFixture fixture) : DatabaseTestBase(fi
         identity.GetClaimsPrincipal().Returns(principal.Build());
         var authorization = AuthorizationHarness.CreateBlueprintAuthorizationService(userClaims, identity);
 
-        var hub = harness.Attach(new MainHub(null, null, Db, null, authorization, _presence, NullLogger<MainHub>.Instance));
+        var hub = harness.Attach(new MainHub(null, null, Db, null, authorization, _presence, NullLogger<MainHub>.Instance, new MselBuildClaims()));
 
         return new Connection(hub, harness);
     }

@@ -4,6 +4,7 @@
 using System.Collections.Generic;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
+using Xunit.Sdk;
 
 namespace Blueprint.Api.Tests.Support;
 
@@ -16,7 +17,7 @@ namespace Blueprint.Api.Tests.Support;
 /// user id alone and one host serves a whole test class. That is safe here: every test seeds its own
 /// users, so no two tests share a cache entry. The source is added after the base factory's, so it wins.
 /// </remarks>
-public class ClaimsCachingFactory(DatabaseFixture database) : BlueprintAppFactory(database)
+public class ClaimsCachingFactory(DatabaseFixture database, IMessageSink diagnostics) : BlueprintAppFactory(database, diagnostics)
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {

@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Xunit.Sdk;
 
 namespace Blueprint.Api.Tests.Support;
 
@@ -38,7 +39,7 @@ namespace Blueprint.Api.Tests.Support;
 /// nothing resolves it.
 /// </para>
 /// </remarks>
-public class XApiEnabledFactory(DatabaseFixture database) : BlueprintAppFactory(database)
+public class XApiEnabledFactory(DatabaseFixture database, IMessageSink diagnostics) : BlueprintAppFactory(database, diagnostics)
 {
     /// <summary>An LRS address nothing is listening on.</summary>
     public const string UnreachableLrs = "http://127.0.0.1:1/xapi";

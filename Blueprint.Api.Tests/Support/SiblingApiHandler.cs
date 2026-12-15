@@ -8,9 +8,9 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 
-// App extra: the shared StubHttpMessageHandler, refusing anything unarranged, behind a DelegatingHandler
+// App extra: the package's StubHttpMessageHandler, refusing anything unarranged, behind a DelegatingHandler
 // that adds what only blueprint's concurrency tests need: Yields, Holds and HoldsUntil, and MaxInFlight.
-// The route rules (Answers, AnswersOnce, AnswersJson, Throws) and the request record are the shared
+// The route rules (Answers, AnswersOnce, AnswersJson, Throws) and the request record are the package
 // handler's; this class forwards them so the tests keep one object to arrange and read.
 
 namespace Blueprint.Api.Tests.Support;
@@ -28,7 +28,7 @@ namespace Blueprint.Api.Tests.Support;
 /// the same way. So the factory's primary handler is the one seam that reaches all five.
 /// </para>
 /// <para>
-/// A request nothing arranged throws rather than answering 404 (the shared handler's
+/// A request nothing arranged throws rather than answering 404 (the package handler's
 /// <c>RefusesUnmatched</c>), because an unexpected request is an arrangement that has drifted from the route
 /// the client builds, and a 404 would be swallowed by the error handling several of these tests are about.
 /// </para>
@@ -126,7 +126,7 @@ public sealed class SiblingApiHandler : DelegatingHandler
 
         try
         {
-            // The shared handler records the request before anything is held, as the tests read it.
+            // The package handler records the request before anything is held, as the tests read it.
             var answer = base.SendAsync(request, cancellationToken);
 
             if (_gate is not null)

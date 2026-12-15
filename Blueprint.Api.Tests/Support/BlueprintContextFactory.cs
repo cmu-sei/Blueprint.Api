@@ -36,26 +36,25 @@ namespace Blueprint.Api.Tests.Support;
 internal static class BlueprintContextFactory
 {
     /// <summary>
-    /// The provider a session shares across its contexts, and the substituted mediator tests assert on.
-    /// A substitute is right here: each session gets its own, and only its own test reads it.
+    /// The provider a session shares across its contexts, holding the substituted mediator tests assert on
+    /// (<see cref="DatabaseTestBase.Mediator"/>). A substitute is right here: each session gets its own, and
+    /// only its own test reads it.
     /// </summary>
     /// <remarks>
     /// <c>AddHtmlSanitizer</c> gets an empty configuration, so the sanitizer runs on its defaults; the
     /// application's <c>HtmlSanitizer</c> section only widens the allow-list. A test that needs the configured
     /// allow-list drives a request.
     /// </remarks>
-    public static (IServiceProvider Services, IMediator Mediator) CreateServices()
+    public static IServiceProvider CreateServices()
     {
-        var mediator = Substitute.For<IMediator>();
-
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddSingleton(mediator);
+        services.AddSingleton(Substitute.For<IMediator>());
         services.AddEntityEventInterceptor();
         services.AddTransient<SanitizerInterceptor>();
         services.AddHtmlSanitizer(new ConfigurationBuilder().Build());
 
-        return (services.BuildServiceProvider(), mediator);
+        return services.BuildServiceProvider();
     }
 
     /// <summary>

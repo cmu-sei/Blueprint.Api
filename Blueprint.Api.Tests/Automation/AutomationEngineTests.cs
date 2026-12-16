@@ -401,6 +401,28 @@ public class AutomationEngineTests(DatabaseFixture fixture) : DatabaseTestBase(f
     }
 
     /// <summary>
+    /// A MSEL given no runs on a tick is looked at again only every sweep, so the scheduler doesn't read every deployed
+    /// MSEL's timeline on each tick; the sweep still moves it on.
+    /// </summary>
+    [Fact]
+    public async Task Schedule_MovesOnAMselItGaveNoRuns_OnlyAtTheNextSweep()
+    {
+        var (msel, _) = await DeployedInGroups([0, 120, 300]);
+        foreach (var task in await ReadBack(db => db.AutomationTasks.Where(t => t.MselId == msel.Id).ToListAsync(Ct)))
+            await Run(task, msel, source: AutomationRunSource.Schedule);
+        Db.ChangeTracker.Clear();
+        // an earlier tick swept
+        Assert.True(_registry.SweepDue(_clock.UtcNow, AutomationScheduler.AdvanceSweepInterval));
+
+        await Scheduler().ScheduleAsync(Ct);
+        await AssertAt(msel, 1, 0);
+
+        _clock.Advance(AutomationScheduler.AdvanceSweepInterval);
+        await Scheduler().ScheduleAsync(Ct);
+        await AssertAt(msel, 1, 2);
+    }
+
+    /// <summary>
     /// A start the integrations refused holds the MSEL at its group until it is retried, so its Retry stays on that
     /// group. One refused before the MSEL's position began is not that group's, and holds nothing.
     /// </summary>

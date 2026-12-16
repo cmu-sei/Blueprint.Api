@@ -1189,6 +1189,80 @@ public class AutomationEndpointTests(DatabaseFixture fixture, BlueprintAppFactor
         Assert.True(startedAt > pushedAt.AddMinutes(5), $"the move kept the push's time, {startedAt:O}");
     }
 
+    /// <summary>
+    /// Starts that overlap are decided and timed in the order they take the MSEL's lock: a refused Start Move 1 that
+    /// waits on the lock while a Start Move 2 saves leaves the MSEL at move 1 with the newest start record, the refused
+    /// one, so the MSEL is held there for a retry.
+    /// </summary>
+    [Fact]
+    public async Task StartMove_ThatSavesAfterAnotherStart_IsTheCurrentStart()
+    {
+        var (msel, _) = await SeedDeployed(useIntegrations: true);
+        await Seed(TestData.Move(msel.Id, moveNumber: 1));
+        await Seed(TestData.Move(msel.Id, moveNumber: 2, deltaSeconds: 600));
+        var actor = await Actor().OnMsel(msel, MselRole.Facilitator).SeedAsync();
+        Factory.Cite.SetEvaluationCurrentMoveAsync(Arg.Any<Guid>(), 1, Arg.Any<CancellationToken>()).Throws(new HttpRequestException("CITE is down"));
+        Factory.Gallery.SetExhibitMoveAndInjectAsync(Arg.Any<Guid>(), 1, 0, Arg.Any<CancellationToken>())
+            .Returns(new Gallery.Api.Client.Exhibit { CurrentMove = 1, CurrentInject = 0 });
+
+        // the other start: it holds the MSEL while the refused one is sent, and saves move 2 after it was
+        await using var other = NewContext();
+        await using var transaction = await other.Database.BeginTransactionAsync(Ct);
+        await other.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM msels WHERE id = {msel.Id} FOR NO KEY UPDATE", Ct);
+        var sent = Client(actor).PostAsJsonAsync($"/api/msels/{msel.Id}/execution/moves/1/start", new { }, Ct);
+        var committed = false;
+        try
+        {
+            await WaitUntil(async () => sent.IsCompleted || await AStartIsWaitingOnALock(), "the refused start to wait on the MSEL");
+            var at = DateTime.UtcNow;
+            await other.Msels.Where(m => m.Id == msel.Id).ExecuteUpdateAsync(u => u
+                .SetProperty(m => m.CurrentMoveNumber, 2)
+                .SetProperty(m => m.CurrentGroupNumber, 0)
+                .SetProperty(m => m.CurrentGroupStartedAt, at), Ct);
+            other.AutomationRuns.Add(new AutomationRunEntity
+            {
+                Id = Guid.NewGuid(),
+                MselId = msel.Id,
+                TaskName = "Start Move 2",
+                Action = AutomationAction.cite_move_set,
+                Kind = AutomationRunKind.Exercise,
+                Source = AutomationRunSource.GroupStart,
+                MselRunId = _runOf[msel.Id],
+                Status = AutomationStatus.Succeeded,
+                CurrentIteration = 1,
+                DueAt = at,
+                StartedAt = at,
+                EndedAt = at,
+            });
+            await other.SaveChangesAsync(Ct);
+            await transaction.CommitAsync(Ct);
+            committed = true;
+        }
+        finally
+        {
+            if (!committed)
+            {
+                await transaction.RollbackAsync(CancellationToken.None);
+                try { await sent; } catch { }
+            }
+        }
+
+        var result = await ReadAsync<MselAdvanceResult>(await sent);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(1, result.Execution.CurrentMoveNumber);
+        Assert.True(await ReadBack(db => AutomationRuns.CurrentStartFailedAsync(db, msel.Id, _runOf[msel.Id], Ct)),
+            "the refused start, saved last, is not the MSEL's current start");
+    }
+
+    private async Task<bool> AStartIsWaitingOnALock()
+    {
+        await using var context = NewContext();
+        return await context.Database
+            .SqlQueryRaw<int>("SELECT count(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")
+            .SingleAsync(Ct) > 0;
+    }
+
     [Theory]
     [InlineData(MselRole.Editor)]
     [InlineData(MselRole.Approver)]

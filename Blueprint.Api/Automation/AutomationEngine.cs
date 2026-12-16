@@ -41,6 +41,24 @@ namespace Blueprint.Api.Automation
 
         public void Unregister(Guid runId) => _running.TryRemove(runId, out _);
 
+        private readonly object _sweepLock = new();
+        private DateTime _nextSweep = DateTime.MinValue;
+
+        /// <summary>
+        /// True on the first ask, then once each <paramref name="every"/>: when the scheduler looks at every deployed MSEL
+        /// to move on, not only those it gave runs on that tick.
+        /// </summary>
+        public bool SweepDue(DateTime now, TimeSpan every)
+        {
+            lock (_sweepLock)
+            {
+                if (now < _nextSweep)
+                    return false;
+                _nextSweep = now + every;
+                return true;
+            }
+        }
+
         /// <summary>Cancels a run this instance is working; false when it is not working it.</summary>
         public bool TryCancel(Guid runId)
         {
@@ -97,18 +115,23 @@ namespace Blueprint.Api.Automation
 
         private DateTime Now => _time.GetUtcNow().UtcDateTime;
 
+        /// <summary>How often the scheduler looks at every deployed MSEL to move on.</summary>
+        public static readonly TimeSpan AdvanceSweepInterval = TimeSpan.FromSeconds(30);
+
         /// <summary>
         /// Makes a run for each enabled At Event Time task of a deployed, unpaused MSEL whose time has come and that has no
         /// scheduled run in its current MSEL run. One that is later than the grace period is recorded as skipped instead.
         /// One run by hand since its time (a run due then), as a facilitator may while automation is paused, has had its run,
         /// and gets none.
         /// A MSEL with scheduled runs moves on to the groups they are in, when its groups run on their own
-        /// (AutomationDeployment.AdvanceAsync); every such MSEL is looked at on each tick, so a move a failure or a restart
-        /// missed is made on a later one.
+        /// (AutomationDeployment.AdvanceAsync). Those given runs on a tick are looked at on that tick, and every such MSEL
+        /// on the first tick and every <see cref="AdvanceSweepInterval"/> after, so a move a failure, a restart, a hand
+        /// start or a resume left to make is made then, without reading every deployed MSEL's timeline on each tick.
         /// </summary>
         public async Task<int> ScheduleAsync(CancellationToken ct)
         {
             var now = Now;
+            var scheduled = new HashSet<Guid>();
             var due = await _db.AutomationTasks
                 .AsNoTracking()
                 .Where(t => t.Enabled && t.TriggerCondition == AutomationTrigger.AtEventTime)
@@ -168,17 +191,23 @@ namespace Blueprint.Api.Automation
                     await _db.SaveChangesAsync(ct);
                     await transaction.CommitAsync(ct);
                     made++;
+                    scheduled.Add(item.Task.MselId);
                 }
                 catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
                 {
                     // another instance scheduled it first
                     _db.Entry(run).State = EntityState.Detached;
+                    scheduled.Add(item.Task.MselId);
                 }
             }
             // the groups whose tasks are scheduled have begun: a MSEL whose groups run on their own moves on to them
+            var sweep = _registry.SweepDue(now, AdvanceSweepInterval);
+            if (!sweep && scheduled.Count == 0)
+                return made;
             var advancing = await _db.Msels
                 .AsNoTracking()
                 .Where(m => m.Status == MselItemStatus.Deployed && !m.AutomationPaused)
+                .Where(m => sweep || scheduled.Contains(m.Id))
                 .Select(m => new
                 {
                     m.Id,

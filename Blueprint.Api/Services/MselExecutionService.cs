@@ -146,16 +146,7 @@ namespace Blueprint.Api.Services
             if (messages.Count == 0)
                 messages.Add("The MSEL uses no integration that follows its moves.");
 
-            // the facilitator's position, and a record of the start in the run history. Starting the move and group the
-            // MSEL is at, when the integrations refused their start, retries it, so the move and group keep their start
-            // time; the first start after a push, which put the MSEL at its first move, starts it now.
-            var retry = msel.CurrentMoveNumber == moveNumber && msel.CurrentGroupNumber == groupNumber &&
-                await AutomationRuns.CurrentStartFailedAsync(_context, mselId, mselRunId, ct);
-            msel.CurrentMoveNumber = moveNumber;
-            msel.CurrentGroupNumber = groupNumber;
-            if (!retry)
-                msel.CurrentGroupStartedAt = Now;
-            msel.ModifiedBy = UserId;
+            // a record of the start in the run history; its time is set under the MSEL's lock, below
             var record = new AutomationRunEntity
             {
                 Id = Guid.NewGuid(),
@@ -171,12 +162,8 @@ namespace Blueprint.Api.Services
                 Status = succeeded ? AutomationStatus.Succeeded : AutomationStatus.Failed,
                 StatusDetail = string.Join(" ", messages),
                 CurrentIteration = 1,
-                DueAt = Now,
-                StartedAt = Now,
-                EndedAt = Now,
                 CreatedBy = UserId,
             };
-            _context.AutomationRuns.Add(record);
 
             // the chosen manual tasks, one after another, in the order given; a task that is already running, or runs once
             // per MSEL run and has succeeded in this one, is left out, as a run by hand would refuse it. The tasks are
@@ -188,6 +175,24 @@ namespace Blueprint.Api.Services
                 // the MSEL's position changes in this transaction
                 if (!await AutomationRuns.HoldMselRunAsync(_context, mselId, mselRunId, ct, forChange: true))
                     throw new ConflictException("The MSEL is not deployed.");
+
+                // the facilitator's position, read again under the lock, so starts that overlap are decided and timed in
+                // the order they take it, and the last to save holds the newest start record. Starting the move and group
+                // the MSEL is at, when the integrations refused their start, retries it, so the move and group keep their
+                // start time; the first start after a push, which put the MSEL at its first move, starts it now.
+                await _context.Entry(msel).ReloadAsync(ct);
+                var retry = msel.CurrentMoveNumber == moveNumber && msel.CurrentGroupNumber == groupNumber &&
+                    await AutomationRuns.CurrentStartFailedAsync(_context, mselId, mselRunId, ct);
+                var at = Now;
+                msel.CurrentMoveNumber = moveNumber;
+                msel.CurrentGroupNumber = groupNumber;
+                if (!retry)
+                    msel.CurrentGroupStartedAt = at;
+                msel.ModifiedBy = UserId;
+                record.DueAt = at;
+                record.StartedAt = record.EndedAt = at;
+                _context.AutomationRuns.Add(record);
+
                 var ordered = new List<AutomationTaskEntity>();
                 foreach (var task in taskIds.Select(id => tasks.Single(t => t.Id == id)))
                 {
@@ -201,7 +206,7 @@ namespace Blueprint.Api.Services
                 if (ordered.Count > 0)
                 {
                     first = AutomationRuns.New(ordered[0], mselId, AutomationRunKind.Exercise, AutomationRunSource.GroupStart,
-                        Now.AddSeconds(Math.Max(0, ordered[0].DelaySeconds)), mselRunId, msel.PlayerViewId, UserId,
+                        at.AddSeconds(Math.Max(0, ordered[0].DelaySeconds)), mselRunId, msel.PlayerViewId, UserId,
                         parentRunId: record.Id, triggerChain: true, followOnTaskIds: ordered.Skip(1).Select(t => t.Id));
                     _context.AutomationRuns.Add(first);
                 }

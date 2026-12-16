@@ -386,6 +386,53 @@ public class AutomationEngineTests(DatabaseFixture fixture) : DatabaseTestBase(f
         await AssertAt(msel, 1, 2);
     }
 
+    /// <summary>A tick that made the runs but stopped before moving the MSEL, as at a restart, is made good by a later one.</summary>
+    [Fact]
+    public async Task Schedule_MovesTheMselOn_ForRunsAnEarlierTickMade()
+    {
+        var (msel, _) = await DeployedInGroups([0, 120, 300]);
+        foreach (var task in await ReadBack(db => db.AutomationTasks.Where(t => t.MselId == msel.Id).ToListAsync(Ct)))
+            await Run(task, msel, source: AutomationRunSource.Schedule);
+        Db.ChangeTracker.Clear();
+
+        Assert.Equal(0, await Scheduler().ScheduleAsync(Ct));
+
+        await AssertAt(msel, 1, 2);
+    }
+
+    /// <summary>
+    /// A start the integrations refused holds the MSEL at its group until it is retried, so its Retry stays on that
+    /// group. One refused before the MSEL's position began is not that group's, and holds nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(-60, 1)]
+    public async Task Schedule_HoldsTheMsel_AtAStartTheIntegrationsRefused(int secondsFromThePositionsStart, int group)
+    {
+        var (msel, _) = await DeployedInGroups([0, 120]);
+        var at = msel.StartTime.AddSeconds(secondsFromThePositionsStart);
+        await Seed(new AutomationRunEntity
+        {
+            Id = Guid.NewGuid(),
+            MselId = msel.Id,
+            TaskName = "Start Move 1",
+            Action = AutomationAction.cite_move_set,
+            Kind = AutomationRunKind.Exercise,
+            Source = AutomationRunSource.GroupStart,
+            MselRunId = RunOf(msel),
+            Status = AutomationStatus.Failed,
+            CurrentIteration = 1,
+            DueAt = at,
+            StartedAt = at,
+            EndedAt = at,
+        });
+        Db.ChangeTracker.Clear();
+
+        await Scheduler().ScheduleAsync(Ct);
+
+        await AssertAt(msel, 1, group);
+    }
+
     /// <summary>The position moves when tasks are scheduled: with none due, as before the first group's time, it stays.</summary>
     [Fact]
     public async Task Schedule_LeavesTheMsel_WhenNoTaskIsDue()

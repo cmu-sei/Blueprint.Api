@@ -49,17 +49,37 @@ namespace Blueprint.Api.Automation
         /// view shows, follows a run with no one starting its groups. A group runs on its own when it has an enabled At
         /// Event Time task and no enabled manual task, which only a start runs, and its start would move nothing: no
         /// Gallery exhibit follows the groups, and no CITE evaluation the moves, if it starts a move. The MSEL never
-        /// moves back, nor past a group a facilitator has to start; a group with no tasks is passed over.
+        /// moves back, nor past a group a facilitator has to start; a group with no tasks is passed over. Nor does it move
+        /// on from a start the integrations refused, so that start's Retry stays where the facilitator sees it.
         /// </summary>
         public static async Task AdvanceAsync(BlueprintContext db, Guid mselId, Guid mselRunId, DateTime now, CancellationToken ct)
         {
+            // read first without holding the MSEL, as the scheduler asks on every tick; held only to move it
+            if (await TargetAsync(db, mselId, mselRunId, now, ct) == null)
+                return;
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             // as a start: the position changes only while this run is the MSEL's, and not while a start changes it
             if (!await AutomationRuns.HoldMselRunAsync(db, mselId, mselRunId, ct, forChange: true))
                 return;
-            var msel = await db.Msels.SingleAsync(m => m.Id == mselId, ct);
-            if (msel.AutomationPaused || (msel.UseGallery && msel.GalleryExhibitId != null))
+            if (await TargetAsync(db, mselId, mselRunId, now, ct) is not { } target)
                 return;
+            var msel = await db.Msels.SingleAsync(m => m.Id == mselId, ct);
+            msel.CurrentMoveNumber = target.Move;
+            msel.CurrentGroupNumber = target.Group;
+            msel.CurrentGroupStartedAt = now;
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+
+        /// <summary>The group <see cref="AdvanceAsync"/> moves the MSEL on to, if any, as the MSEL is now.</summary>
+        private static async Task<(int Move, int Group)?> TargetAsync(BlueprintContext db, Guid mselId, Guid mselRunId, DateTime now,
+            CancellationToken ct)
+        {
+            var msel = await db.Msels.AsNoTracking().SingleAsync(m => m.Id == mselId, ct);
+            if (msel.AutomationPaused || (msel.UseGallery && msel.GalleryExhibitId != null))
+                return null;
+            if (await AutomationRuns.CurrentStartFailedAsync(db, mselId, mselRunId, ct))
+                return null;
             var movesCite = msel.UseCite && msel.CiteEvaluationId != null;
             var events = await db.ScenarioEvents.AsNoTracking().Where(e => e.MselId == mselId).ToListAsync(ct);
             var moves = await db.Moves.AsNoTracking().Where(m => m.MselId == mselId).ToListAsync(ct);
@@ -92,7 +112,7 @@ namespace Blueprint.Api.Automation
             if (msel.CurrentMoveNumber is int currentMove)
             {
                 if (MoveIndex(currentMove) < 0)
-                    return;
+                    return null;
                 at = (MoveIndex(currentMove), msel.CurrentGroupNumber ?? 0);
             }
             var move = msel.CurrentMoveNumber;
@@ -107,13 +127,7 @@ namespace Blueprint.Api.Automation
                 if (g.Tasks.Contains(AutomationTrigger.AtEventTime))
                     (toMove, toGroup) = (g.Move, g.Group);
             }
-            if (toMove == null)
-                return;
-            msel.CurrentMoveNumber = toMove;
-            msel.CurrentGroupNumber = toGroup;
-            msel.CurrentGroupStartedAt = now;
-            await db.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
+            return toMove is int toMoveNumber && toGroup is int toGroupNumber ? (toMoveNumber, toGroupNumber) : null;
         }
     }
 }

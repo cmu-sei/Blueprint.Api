@@ -1166,6 +1166,29 @@ public class AutomationEndpointTests(DatabaseFixture fixture, BlueprintAppFactor
         Assert.Equal([AutomationStatus.Failed, AutomationStatus.Succeeded], records);
     }
 
+    /// <summary>
+    /// The first Start Move after a push starts the move now. The push put the MSEL at its first move without a start
+    /// the integrations refused, so this is no retry, and the move's start time is not the push's.
+    /// </summary>
+    [Fact]
+    public async Task StartMove_TheFirstAfterAPush_StartsTheMoveNow()
+    {
+        var (msel, _) = await SeedDeployed();
+        await Seed(TestData.Move(msel.Id, moveNumber: 1));
+        var pushedAt = DateTime.UtcNow.AddMinutes(-10);
+        await ReadBack(db => db.Msels.Where(m => m.Id == msel.Id).ExecuteUpdateAsync(u => u
+            .SetProperty(m => m.CurrentMoveNumber, 1)
+            .SetProperty(m => m.CurrentGroupNumber, 0)
+            .SetProperty(m => m.CurrentGroupStartedAt, pushedAt), Ct));
+        var actor = await Actor().OnMsel(msel, MselRole.Facilitator).SeedAsync();
+
+        var result = await ReadAsync<MselAdvanceResult>(await Client(actor).PostAsJsonAsync($"/api/msels/{msel.Id}/execution/moves/1/start", new { }, Ct));
+
+        Assert.True(result.Succeeded);
+        var startedAt = await ReadBack(db => db.Msels.Where(m => m.Id == msel.Id).Select(m => m.CurrentGroupStartedAt).SingleAsync(Ct));
+        Assert.True(startedAt > pushedAt.AddMinutes(5), $"the move kept the push's time, {startedAt:O}");
+    }
+
     [Theory]
     [InlineData(MselRole.Editor)]
     [InlineData(MselRole.Approver)]

@@ -102,7 +102,9 @@ namespace Blueprint.Api.Automation
         /// scheduled run in its current MSEL run. One that is later than the grace period is recorded as skipped instead.
         /// One run by hand since its time (a run due then), as a facilitator may while automation is paused, has had its run,
         /// and gets none.
-        /// A MSEL given a run moves on to the group it is in, when its groups run on their own (AutomationDeployment.AdvanceAsync).
+        /// A MSEL with scheduled runs moves on to the groups they are in, when its groups run on their own
+        /// (AutomationDeployment.AdvanceAsync); every such MSEL is looked at on each tick, so a move a failure or a restart
+        /// missed is made on a later one.
         /// </summary>
         public async Task<int> ScheduleAsync(CancellationToken ct)
         {
@@ -133,7 +135,6 @@ namespace Blueprint.Api.Automation
                 .ToListAsync(ct);
             var grace = TimeSpan.FromSeconds(Math.Max(0, _options.CurrentValue.MissedScheduleGraceSeconds));
             var made = 0;
-            var scheduled = new HashSet<(Guid MselId, Guid MselRunId)>();
             foreach (var item in due)
             {
                 var at = DateTime.SpecifyKind(item.StartTime, DateTimeKind.Utc).AddSeconds(item.DeltaSeconds);
@@ -144,6 +145,10 @@ namespace Blueprint.Api.Automation
                 await using var transaction = await _db.Database.BeginTransactionAsync(ct);
                 // as every path that runs a task: not while it is already going, nor again once a run-once task succeeded
                 await AutomationRuns.LockTasksAsync(_db, new[] { item.Task.Id }, ct);
+                // a run by hand since its time is its run, even one made after the list was read: the task's lock orders them
+                if (await _db.AutomationRuns.AnyAsync(r => r.AutomationTaskId == item.Task.Id && r.MselRunId == item.MselRunId &&
+                        r.Kind == AutomationRunKind.Exercise && r.DueAt >= at, ct))
+                    continue;
                 var why = await AutomationRuns.WhyNotRunAsync(_db, item.Task, item.MselRunId, ct);
                 if (now - at > grace)
                 {
@@ -163,7 +168,6 @@ namespace Blueprint.Api.Automation
                     await _db.SaveChangesAsync(ct);
                     await transaction.CommitAsync(ct);
                     made++;
-                    scheduled.Add((item.Task.MselId, item.MselRunId.Value));
                 }
                 catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
                 {
@@ -171,12 +175,28 @@ namespace Blueprint.Api.Automation
                     _db.Entry(run).State = EntityState.Detached;
                 }
             }
-            // the groups these tasks are in have begun: a MSEL whose groups run on their own moves on to them
-            foreach (var (mselId, mselRunId) in scheduled)
+            // the groups whose tasks are scheduled have begun: a MSEL whose groups run on their own moves on to them
+            var advancing = await _db.Msels
+                .AsNoTracking()
+                .Where(m => m.Status == MselItemStatus.Deployed && !m.AutomationPaused)
+                .Select(m => new
+                {
+                    m.Id,
+                    MselRunId = _db.MselRuns
+                        .Where(r => r.MselId == m.Id && r.Status == MselRunStatus.Active)
+                        .OrderByDescending(r => r.DateCreated)
+                        .Select(r => (Guid?)r.Id)
+                        .FirstOrDefault(),
+                })
+                .Where(x => x.MselRunId != null &&
+                    _db.AutomationRuns.Any(r => r.MselRunId == x.MselRunId && r.Source == AutomationRunSource.Schedule))
+                .ToListAsync(ct);
+            foreach (var x in advancing)
             {
+                var mselId = x.Id;
                 try
                 {
-                    await AutomationDeployment.AdvanceAsync(_db, mselId, mselRunId, now, ct);
+                    await AutomationDeployment.AdvanceAsync(_db, mselId, x.MselRunId.Value, now, ct);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

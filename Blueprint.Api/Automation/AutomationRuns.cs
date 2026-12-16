@@ -137,6 +137,21 @@ namespace Blueprint.Api.Automation
             CurrentRunIds(db, mselId).FirstOrDefaultAsync(ct);
 
         /// <summary>The query behind <see cref="CurrentRunIdAsync"/>, for use inside another.</summary>
+        /// <summary>
+        /// Whether the MSEL's current move and group began with a start the integrations refused: the MSEL run's newest
+        /// start is a failed one made since the position's start time. Its retry keeps that time, so it counts too. A
+        /// start before that time, as after a push or once the MSEL moved on by itself, is not the current group's.
+        /// </summary>
+        public static Task<bool> CurrentStartFailedAsync(BlueprintContext db, Guid mselId, Guid mselRunId, CancellationToken ct) =>
+            db.AutomationRuns.AsNoTracking()
+                .Where(r => r.MselId == mselId && r.MselRunId == mselRunId && r.Source == AutomationRunSource.GroupStart &&
+                    r.AutomationTaskId == null)
+                .OrderByDescending(r => r.StartedAt)
+                .Take(1)
+                .Where(r => r.Status == AutomationStatus.Failed &&
+                    db.Msels.Any(m => m.Id == mselId && m.CurrentGroupStartedAt != null && r.StartedAt >= m.CurrentGroupStartedAt))
+                .AnyAsync(ct);
+
         public static IQueryable<Guid?> CurrentRunIds(BlueprintContext db, Guid mselId) =>
             db.MselRuns
                 .Where(r => r.MselId == mselId && r.Status == MselRunStatus.Active)

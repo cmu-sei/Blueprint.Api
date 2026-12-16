@@ -24,6 +24,10 @@ namespace Blueprint.Api.Services
         Task<MselImageEntity> GetAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
         Task<ViewModels.Msel> SetAsync(Guid mselId, IFormFile file, bool hasSystemPermission, CancellationToken ct);
         Task<ViewModels.Msel> DeleteAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
+        /// <summary>Makes the MSEL's image with the image model, from its scenario and what the planner asks for, replacing the one it has</summary>
+        Task<ViewModels.Msel> GenerateAsync(Guid mselId, string prompt, bool hasSystemPermission, CancellationToken ct);
+        /// <summary>A new picture for the MSEL, made as GenerateAsync makes it, but not saved: the planner sees it first</summary>
+        Task<ViewModels.MselImagePreview> PreviewAsync(Guid mselId, string prompt, bool hasSystemPermission, CancellationToken ct);
     }
 
     public class MselImageService : IMselImageService
@@ -33,12 +37,65 @@ namespace Blueprint.Api.Services
         private readonly BlueprintContext _context;
         private readonly ClaimsPrincipal _user;
         private readonly IMselService _mselService;
+        private readonly IAiImageClient _imageClient;
+        private readonly IAiUsageContext _usageContext;
 
-        public MselImageService(BlueprintContext context, IPrincipal user, IMselService mselService)
+        public MselImageService(BlueprintContext context, IPrincipal user, IMselService mselService, IAiImageClient imageClient, IAiUsageContext usageContext)
         {
             _context = context;
             _user = user as ClaimsPrincipal;
             _mselService = mselService;
+            _imageClient = imageClient;
+            _usageContext = usageContext;
+        }
+
+        // the picture the image model makes for the MSEL, with the planner's direction leading
+        private async Task<(byte[] Data, string ContentType)> MakeAsync(MselEntity msel, string prompt, CancellationToken ct)
+        {
+            var mselId = msel.Id;
+            if (!_imageClient.IsConfigured)
+                throw new BadRequestException("This server has no image model, so it cannot make a picture. Upload one instead.");
+
+            // the scene the draft described, where the MSEL was drafted; otherwise what the MSEL says of itself
+            var draft = MselBuildState.Deserialize(msel.AiDraft)?.Draft;
+            var scene = string.Join(" ", new[] { draft?.Scenario?.Problem, draft?.Scenario?.Environment }.Where(t => !string.IsNullOrWhiteSpace(t)));
+            if (string.IsNullOrWhiteSpace(scene))
+                scene = string.IsNullOrWhiteSpace(msel.Description) ? msel.Name : msel.Description;
+            if (string.IsNullOrWhiteSpace(scene))
+                throw new BadRequestException("Give the MSEL a description first; the picture is made from it.");
+
+            // an image model weights the start of its prompt and all but ignores the end of a long one, so the planner's
+            // direction leads, and the scene follows as a short setting
+            var subject = string.IsNullOrWhiteSpace(prompt)
+                ? Shorten(scene, MaxScene * 2)
+                : prompt.Trim().TrimEnd('.') + ". Setting: " + Shorten(scene, MaxScene);
+            _usageContext.Use("image", mselId);
+            var dataUri = await _imageClient.PhotoAsync("An establishing shot for a cyber exercise: " + subject, ct);
+            var comma = dataUri?.IndexOf(',') ?? -1;
+            if (comma < 0 || !dataUri.StartsWith("data:", StringComparison.Ordinal))
+                throw new InvalidOperationException("The image model returned nothing usable. Try again.");
+            var data = Convert.FromBase64String(dataUri[(comma + 1)..]);
+            var contentType = DetectContentType(data) ?? GalleryArticleHtml.DataUriType(dataUri);
+            return (data, contentType);
+        }
+
+        public async Task<ViewModels.MselImagePreview> PreviewAsync(Guid mselId, string prompt, bool hasSystemPermission, CancellationToken ct)
+        {
+            var msel = await GetEditableMselAsync(mselId, hasSystemPermission, ct);
+            var (data, contentType) = await MakeAsync(msel, prompt, ct);
+            return new ViewModels.MselImagePreview { Image = $"data:{contentType};base64,{Convert.ToBase64String(data)}" };
+        }
+
+        public async Task<ViewModels.Msel> GenerateAsync(Guid mselId, string prompt, bool hasSystemPermission, CancellationToken ct)
+        {
+            var msel = await GetEditableMselAsync(mselId, hasSystemPermission, ct);
+            var (data, contentType) = await MakeAsync(msel, prompt, ct);
+            if (!await ReplaceImageAsync(mselId, data, contentType, ct))
+                _context.MselImages.Add(new MselImageEntity { MselId = mselId, Data = data, ContentType = contentType });
+            msel.ImageDateModified = DateTime.UtcNow;
+            msel.ModifiedBy = _user.GetId();
+            await _context.SaveChangesAsync(ct);
+            return await _mselService.GetAsync(mselId, true, ct);
         }
 
         public async Task<MselImageEntity> GetAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct)
@@ -156,6 +213,23 @@ namespace Blueprint.Api.Services
         private static bool StartsWith(byte[] data, params byte[] signature)
         {
             return data.Length >= signature.Length && signature.Select((b, i) => data[i] == b).All(match => match);
+        }
+
+        // the scene a picture is set in, kept short enough that the image model reads all of it
+        private const int MaxScene = 300;
+
+        // the text cut at the last sentence end within length, else at the last space
+        public static string Shorten(string text, int length)
+        {
+            text = System.Text.RegularExpressions.Regex.Replace(text ?? "", @"\s+", " ").Trim();
+            if (text.Length <= length)
+                return text;
+            var cut = text[..length];
+            var end = cut.LastIndexOfAny(['.', '!', '?']);
+            if (end > length / 3)
+                return cut[..(end + 1)];
+            var space = cut.LastIndexOf(' ');
+            return (space > 0 ? cut[..space] : cut).TrimEnd(',', ';', ':');
         }
     }
 }

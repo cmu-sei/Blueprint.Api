@@ -22,17 +22,41 @@ namespace Blueprint.Api.Controllers
     public class MselController : BaseController
     {
         private readonly IMselService _mselService;
+        private readonly IMselDraftService _mselDraftService;
+        private readonly IDataValueDraftService _dataValueDraftService;
+        private readonly IMselAssistantService _mselAssistantService;
+        private readonly IPageDraftService _pageDraftService;
+        private readonly IMoveDraftService _moveDraftService;
+        private readonly IAudioDraftService _audioDraftService;
+        private readonly IArticleDraftService _articleDraftService;
+        private readonly IProfileDraftService _profileDraftService;
         private readonly IIntegrationNameService _integrationNameService;
         private readonly IBlueprintAuthorizationService _authorizationService;
 
         public MselController(
             IMselService mselService,
+            IMselDraftService mselDraftService,
+            IDataValueDraftService dataValueDraftService,
+            IMselAssistantService mselAssistantService,
+            IPageDraftService pageDraftService,
+            IMoveDraftService moveDraftService,
+            IAudioDraftService audioDraftService,
+            IArticleDraftService articleDraftService,
+            IProfileDraftService profileDraftService,
             ICiteService citeService,
             IPlayerService playerService,
             IIntegrationNameService integrationNameService,
             IBlueprintAuthorizationService authorizationService)
         {
             _mselService = mselService;
+            _mselDraftService = mselDraftService;
+            _dataValueDraftService = dataValueDraftService;
+            _mselAssistantService = mselAssistantService;
+            _pageDraftService = pageDraftService;
+            _moveDraftService = moveDraftService;
+            _audioDraftService = audioDraftService;
+            _articleDraftService = articleDraftService;
+            _profileDraftService = profileDraftService;
             _integrationNameService = integrationNameService;
             _authorizationService = authorizationService;
         }
@@ -362,6 +386,216 @@ namespace Blueprint.Api.Controllers
             var result = await _mselService.ImportJsonAsync(form, ct);
             return Ok(result);
         }
+
+        /// <summary> Draft a MSEL with AI from a template and a description </summary>
+        /// <remarks>
+        /// Nothing is saved. The planner reviews and edits the draft, then creates the MSEL with importMselDraft.
+        /// </remarks>
+        /// <param name="request"> The template and the planner's description of the exercise </param>
+        /// <param name="ct"></param>
+        [HttpPost("msels/ai-draft")]
+        [ProducesResponseType(typeof(MselDraftResult), (int)HttpStatusCode.OK)]
+        [SwaggerOperation(OperationId = "draftMsel")]
+        public async Task<IActionResult> DraftAsync([FromBody] MselDraftRequest request, CancellationToken ct)
+        {
+            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            if (!await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct))
+                throw new ForbiddenException();
+
+            var result = await _mselDraftService.DraftAsync(request, ct);
+            return Ok(result);
+        }
+
+        /// <summary> Write one of a draft's Gallery articles as a document of its source type </summary>
+        /// <remarks>
+        /// Nothing is saved. The article comes back as HTML Gallery shows as written, for the planner to review before
+        /// creating the MSEL. Each graphic is an SVG data URI image.
+        /// </remarks>
+        /// <param name="request"> The template, the reviewed draft, and which inject is the article </param>
+        /// <param name="ct"></param>
+        [HttpPost("msels/ai-draft/article")]
+        [ProducesResponseType(typeof(ArticleDraftResult), (int)HttpStatusCode.OK)]
+        [SwaggerOperation(OperationId = "draftMselArticle")]
+        public async Task<IActionResult> DraftArticleAsync([FromBody] ArticleDraftRequest request, CancellationToken ct)
+        {
+            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            if (!await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct))
+                throw new ForbiddenException();
+
+            var result = await _articleDraftService.DraftAsync(request, ct);
+            return Ok(result);
+        }
+
+        /// <summary> Write a team's or organization's profile with AI </summary>
+        /// <remarks>
+        /// Nothing is saved. For a MSEL's team or organization, the same roles that may edit it may have it written; for
+        /// a draft that is not a MSEL yet, the planner needs CreateMsels. The logo comes back as an SVG data URI image.
+        /// </remarks>
+        /// <param name="request"> The team or organization, and the MSEL or draft it belongs to </param>
+        /// <param name="ct"></param>
+        [HttpPost("msels/ai-draft/profile")]
+        [ProducesResponseType(typeof(ProfileDraftResult), (int)HttpStatusCode.OK)]
+        [SwaggerOperation(OperationId = "draftProfile")]
+        public async Task<IActionResult> DraftProfileAsync([FromBody] ProfileDraftRequest request, CancellationToken ct)
+        {
+            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            var permissions = new ProfileDraftPermissions(
+                EditMsels: await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct),
+                CreateMsels: await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct));
+            var result = await _profileDraftService.DraftAsync(request, permissions, ct);
+            return Ok(result);
+        }
+
+        /// <summary> Create a MSEL from a reviewed draft and report what was imported, changed and skipped </summary>
+        /// <param name="draftImport"> The template and the reviewed draft </param>
+        /// <param name="ct"></param>
+        [HttpPost("msels/ai-draft/import")]
+        [ProducesResponseType(typeof(MselImportResult), (int)HttpStatusCode.OK)]
+        [SwaggerOperation(OperationId = "importMselDraft")]
+        public async Task<IActionResult> ImportDraftAsync([FromBody] MselDraftImport draftImport, CancellationToken ct)
+        {
+            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            if (!await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct))
+                throw new ForbiddenException();
+
+            var hasEditMselsPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
+            var result = await _mselService.ImportDraftAsync(draftImport, hasEditMselsPermission, ct);
+            return Ok(result);
+        }
+
+        /// <summary> Write one text field of an inject with AI </summary>
+        /// <remarks>
+        /// Nothing is saved. The model sees the MSEL's scenario, moves and other injects, and the inject's
+        /// current values from the request, and the planner decides whether to use what it writes.
+        /// </remarks>
+        /// <param name="mselId"> The id of the MSEL the inject belongs to </param>
+        /// <param name="request"> The field, the inject's current values, and what to do </param>
+        /// <param name="ct"></param>
+        [HttpPost("msels/{mselId}/ai-draft/value")]
+        [ProducesResponseType(typeof(DataValueDraftResult), (int)HttpStatusCode.OK)]
+        [SwaggerOperation(OperationId = "draftDataValue")]
+        public async Task<IActionResult> DraftDataValueAsync([FromRoute] Guid mselId, [FromBody] DataValueDraftRequest request, CancellationToken ct)
+        {
+            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
+            var result = await _dataValueDraftService.DraftAsync(mselId, request, hasSystemPermission, ct);
+            return Ok(result);
+        }
+
+        /// <summary> Write a MSEL page with AI </summary>
+        /// <remarks>
+        /// Nothing is saved. The model sees the MSEL's scenario, moves, teams, organizations and other pages, and the page as the
+        /// editor holds it, and the planner decides whether to use what it writes.
+        /// </remarks>
+        /// <param name="mselId"> The id of the MSEL the page belongs to </param>
+        /// <param name="request"> The page's name and current content, and what to do </param>
+        /// <param name="ct"></param>
+        [HttpPost("msels/{mselId}/ai-draft/page")]
+        [ProducesResponseType(typeof(PageDraftResult), (int)HttpStatusCode.OK)]
+        [SwaggerOperation(OperationId = "draftMselPage")]
+        public async Task<IActionResult> DraftPageAsync([FromRoute] Guid mselId, [FromBody] PageDraftRequest request, CancellationToken ct)
+        {
+            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
+            return Ok(await _pageDraftService.DraftAsync(mselId, request, hasSystemPermission, ct));
+        }
+
+        /// <summary> Write a move's situation briefing with AI </summary>
+        /// <remarks>
+        /// Nothing is saved. The model sees the MSEL's scenario, its moves, the injects before the move and those of the move, and
+        /// the move as the edit dialog holds it, and the planner decides whether to use what it writes.
+        /// </remarks>
+        /// <param name="mselId"> The id of the MSEL the move belongs to </param>
+        /// <param name="request"> The move's number, title, scenario time and current briefing, and what to do </param>
+        /// <param name="ct"></param>
+        [HttpPost("msels/{mselId}/ai-draft/move")]
+        [ProducesResponseType(typeof(MoveDraftResult), (int)HttpStatusCode.OK)]
+        [SwaggerOperation(OperationId = "draftMoveSituation")]
+        public async Task<IActionResult> DraftMoveAsync([FromRoute] Guid mselId, [FromBody] MoveDraftRequest request, CancellationToken ct)
+        {
+            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
+            return Ok(await _moveDraftService.DraftAsync(mselId, request, hasSystemPermission, ct));
+        }
+
+        /// <summary> Which audio and video this server can make for a MSEL's injects </summary>
+        /// <remarks>
+        /// Available when a speech provider is configured (Ai:Speech); Scripts when a text model is too, for voicemails, calls,
+        /// broadcasts and reels; Photos when an image model can make a reel's picture.
+        /// </remarks>
+        /// <param name="mselId"> The id of the MSEL </param>
+        /// <param name="ct"></param>
+        [HttpGet("msels/{mselId}/ai-draft/audio/available")]
+        [ProducesResponseType(typeof(AudioDraftAvailability), (int)HttpStatusCode.OK)]
+        [SwaggerOperation(OperationId = "getAudioDraftAvailability")]
+        public async Task<IActionResult> GetAudioDraftAvailabilityAsync([FromRoute] Guid mselId, CancellationToken ct)
+        {
+            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
+            return Ok(await _audioDraftService.GetAvailabilityAsync(mselId, hasSystemPermission, ct));
+        }
+
+        /// <summary> Voice an inject: its article read aloud, or a voicemail, call, broadcast or news reel written with AI </summary>
+        /// <remarks>
+        /// Nothing is saved. Listen reads the field's article as written, in its outlet's voice, with no text model. The other kinds
+        /// have the model write a short script from the inject first. Each line comes back as an MP3 data URI with when its
+        /// sentences and words start, for the planner's browser to join into audio or video. 400 when no speech provider is configured.
+        /// </remarks>
+        /// <param name="mselId"> The id of the MSEL the inject belongs to </param>
+        /// <param name="request"> The field, the inject's current values, and the kind of clip </param>
+        /// <param name="ct"></param>
+        [HttpPost("msels/{mselId}/ai-draft/audio")]
+        [ProducesResponseType(typeof(AudioDraftResult), (int)HttpStatusCode.OK)]
+        [SwaggerOperation(OperationId = "draftAudio")]
+        public async Task<IActionResult> DraftAudioAsync([FromRoute] Guid mselId, [FromBody] AudioDraftRequest request, CancellationToken ct)
+        {
+            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
+            return Ok(await _audioDraftService.DraftAsync(mselId, request, hasSystemPermission, ct));
+        }
+
+        /// <summary> Ask AI for changes to a MSEL </summary>
+        /// <remarks>
+        /// Nothing is saved. The model sees the MSEL's teams, organizations, Gallery cards, competencies, moves, columns and
+        /// injects, and proposes changes the planner may make for them to review, or asks one question.
+        /// </remarks>
+        /// <param name="mselId"> The id of the MSEL to change </param>
+        /// <param name="request"> What to change, and the conversation so far </param>
+        /// <param name="ct"></param>
+        [HttpPost("msels/{mselId}/ai-assist")]
+        [ProducesResponseType(typeof(MselAssistResult), (int)HttpStatusCode.OK)]
+        [SwaggerOperation(OperationId = "askMselAssistant")]
+        public async Task<IActionResult> AskAssistantAsync([FromRoute] Guid mselId, [FromBody] MselAssistRequest request, CancellationToken ct)
+        {
+            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            var result = await _mselAssistantService.AskAsync(mselId, request, await AssistPermissionsAsync(ct), ct);
+            return Ok(result);
+        }
+
+        /// <summary> Apply the AI changes the planner kept </summary>
+        /// <remarks>
+        /// Each change is checked again against the MSEL as it is now and made through the same rules as the matching
+        /// team, organization, card, competency, move, scenario event or data field endpoint. Returns whether each one was applied.
+        /// </remarks>
+        /// <param name="mselId"> The id of the MSEL to change </param>
+        /// <param name="apply"> The changes to make </param>
+        /// <param name="ct"></param>
+        [HttpPost("msels/{mselId}/ai-assist/apply")]
+        [ProducesResponseType(typeof(MselAssistApplyResult), (int)HttpStatusCode.OK)]
+        [SwaggerOperation(OperationId = "applyMselAssistantChanges")]
+        public async Task<IActionResult> ApplyAssistantAsync([FromRoute] Guid mselId, [FromBody] MselAssistApply apply, CancellationToken ct)
+        {
+            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            var result = await _mselAssistantService.ApplyAsync(mselId, apply, await AssistPermissionsAsync(ct), ct);
+            return Ok(result);
+        }
+
+        // the permissions the team, organization, card, competency, move and scenario event endpoints check
+        private async Task<MselAssistPermissions> AssistPermissionsAsync(CancellationToken ct) => new(
+            EditMsels: await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct),
+            ManageMsels: await _authorizationService.AuthorizeAsync([SystemPermission.ManageMsels], ct),
+            ManageOrganizations: await _authorizationService.AuthorizeAsync([SystemPermission.ManageOrganizations], ct),
+            ManageGalleryCards: await _authorizationService.AuthorizeAsync([SystemPermission.ManageGalleryCards], ct));
 
         /// <summary> Download a msel by id as json file </summary>
         /// <param name="id"> The id of the msel </param>

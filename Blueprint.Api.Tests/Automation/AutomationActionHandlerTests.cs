@@ -11,7 +11,6 @@ using Blueprint.Api.Automation;
 using Blueprint.Api.Automation.Handlers;
 using Blueprint.Api.Data.Enumerations;
 using Blueprint.Api.Tests.Support;
-using Crucible.Api.Testing;
 using Gallery.Api.Client;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;

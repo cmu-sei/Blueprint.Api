@@ -31,7 +31,8 @@ namespace Blueprint.Api.Data.Enumerations
     public enum IntegrationType
     {
         Deploy = 10,
-        // Clone = 20,  add this when cloning is implemented
+        // the Player view is a clone of the MSEL's view template
+        Clone = 20,
         Connect = 30
     }
 

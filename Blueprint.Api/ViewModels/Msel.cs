@@ -23,6 +23,14 @@ namespace Blueprint.Api.ViewModels
         public bool UsePlayer { get; set; }
         public Guid? PlayerViewId { get; set; }
         public IntegrationType PlayerIntegrationType { get; set; }
+        /// <summary>The Player view template a push clones; while one is linked, the MSEL's own applications and files are not pushed.</summary>
+        public Guid? PlayerViewTemplateId { get; set; }
+        /// <summary>The linked template's name, as Player gave it when the template was linked.</summary>
+        public string PlayerViewTemplateName { get; set; }
+        /// <summary>The view template the MSEL's Player applications, team roles and files were last stored from, when and by whom.</summary>
+        public string PlayerViewStoredFromName { get; set; }
+        public DateTime? PlayerViewStoredDate { get; set; }
+        public Guid? PlayerViewStoredBy { get; set; }
         public bool UseGallery { get; set; }
         public Guid? GalleryCollectionId { get; set; }
         public Guid? GalleryExhibitId { get; set; }

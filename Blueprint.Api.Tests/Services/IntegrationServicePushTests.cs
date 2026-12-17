@@ -687,6 +687,162 @@ public class IntegrationServicePushTests(DatabaseFixture fixture) : DatabaseTest
     // ---------------------------------------------------------------------------------------------
     // Helpers
     // ---------------------------------------------------------------------------------------------
+    // A Player view template, and the MSEL's Player files and roles
+    // ---------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// A MSEL that links a view template has Player clone it instead of building a view: the clone's id becomes
+    /// the MSEL's view, the MSEL's member joins the cloned team of its team's name, and the MSEL's own applications
+    /// and files stay in Blueprint, since the clone has the template's.
+    /// </summary>
+    [Fact]
+    public async Task Push_OfAMselWithATemplate_ClonesItAndJoinsTheClonesTeams()
+    {
+        var templateId = Guid.NewGuid();
+        var cloneId = Guid.NewGuid();
+        var clonedTeamId = Guid.NewGuid();
+        var msel = await SeedPushableMsel(m => m.PlayerViewTemplateId = templateId);
+        var team = await ReadBack(db => db.Teams.Include(t => t.TeamUsers).SingleAsync(t => t.MselId == msel.Id, Ct));
+        await Seed(File(msel.Id, team.Id));
+        var harness = Harness(x => Clones(x, cloneId, (clonedTeamId, $" {team.Name.ToUpperInvariant()} ")));
+
+        await harness.PushAsync(msel.Id);
+        var deployed = await harness.WaitForDeployment(msel.Id, Ct);
+
+        Assert.Equal((cloneId, IntegrationType.Clone), (deployed.PlayerViewId, deployed.PlayerIntegrationType));
+        var clone = Body(harness.Handler.Sent.Single(x => x.Path == $"player/api/views/{templateId}/clone").Body);
+        Assert.Equal((msel.Name, false), (clone["name"].GetString(), clone["isTemplate"].GetBoolean()));
+        Assert.Contains($"player/api/teams/{clonedTeamId}/users/{Assert.Single(team.TeamUsers).UserId}", harness.Handler.Paths);
+        Assert.DoesNotContain(harness.Handler.Sent, x => x.Method == HttpMethod.Post && x.Path.StartsWith("player/api/views") && !x.Path.EndsWith("/clone"));
+        Assert.DoesNotContain(harness.Handler.Paths, p => p.EndsWith("/applications") || p.EndsWith("/application-instances") || p == "player/api/files");
+        Assert.Equal(["Cloning the Player View Template", "Pushing Teams to Player"], Statuses(harness, msel.Id).Take(2));
+        Assert.Equal(cloneId, (await Runs(msel.Id)).Single().PlayerViewId);
+    }
+
+    /// <summary>A MSEL team the template lacks is created in the clone under its own id, and its members join it.</summary>
+    [Fact]
+    public async Task Push_OfAMselWithATemplate_CreatesTheMselTeamTheCloneLacks()
+    {
+        var cloneId = Guid.NewGuid();
+        var msel = await SeedPushableMsel(m => m.PlayerViewTemplateId = Guid.NewGuid());
+        var team = await ReadBack(db => db.Teams.Include(t => t.TeamUsers).SingleAsync(t => t.MselId == msel.Id, Ct));
+        var harness = Harness(x => Clones(x, cloneId, (Guid.NewGuid(), "Some Other Team")));
+
+        await harness.PushAsync(msel.Id);
+        await harness.WaitForDeployment(msel.Id, Ct);
+
+        var created = Body(harness.Handler.Sent.Single(x => x.Method == HttpMethod.Post && x.Path == $"player/api/views/{cloneId}/teams").Body);
+        Assert.Equal((team.Id.ToString(), team.Name), (created["id"].GetString(), created["name"].GetString()));
+        Assert.Contains($"player/api/teams/{team.Id}/users/{Assert.Single(team.TeamUsers).UserId}", harness.Handler.Paths);
+    }
+
+    /// <summary>
+    /// A push with no template uploads the MSEL's files to the Player teams of their MSEL teams, one at a time, and an
+    /// application whose url names a MSEL file is sent naming the Player file instead.
+    /// </summary>
+    [Fact]
+    public async Task Push_UploadsTheMselsFiles_AndPointsTheApplicationsAtThem()
+    {
+        var playerFileId = Guid.NewGuid();
+        var msel = await SeedPushableMsel();
+        var team = await ReadBack(db => db.Teams.SingleAsync(t => t.MselId == msel.Id, Ct));
+        var file = File(msel.Id, team.Id);
+        await Seed(file, TestData.PlayerApplication(msel.Id, "Briefing", $"http://player.example/file?id={file.Id}&name=briefing.pdf"));
+        var harness = Harness(x => x.AnswersJson($"GET player/api/teams/{team.Id}/files", () =>
+            x.Sent.Any(s => s.Path == "player/api/files")
+                ? $$"""[{"id":"{{playerFileId}}","name":"briefing.pdf","teamIds":["{{team.Id}}"]}]"""
+                : "[]")
+            .Answers("POST player/api/files", HttpStatusCode.OK));
+
+        await harness.PushAsync(msel.Id);
+        await harness.WaitForDeployment(msel.Id, Ct);
+
+        var upload = harness.Handler.Sent.Single(x => x.Path == "player/api/files");
+        Assert.Contains("briefing.pdf", upload.Body);
+        Assert.Contains(team.Id.ToString(), upload.Body);
+        Assert.Contains("%PDF-", upload.Body);
+        var briefing = harness.Handler.Sent
+            .Where(x => x.Path.EndsWith("/applications"))
+            .Select(x => Body(x.Body))
+            .Single(x => x["name"].GetString() == "Briefing");
+        Assert.Equal($"http://player.example/file?id={playerFileId}&name=briefing.pdf", briefing["url"].GetString());
+        Assert.Contains("Pushing Files to Player", Statuses(harness, msel.Id));
+    }
+
+    /// <summary>A file whose teams are all gone reaches no one in Player, so it is not uploaded.</summary>
+    [Fact]
+    public async Task Push_SkipsAFileWithNoTeam()
+    {
+        var msel = await SeedPushableMsel();
+        await Seed(File(msel.Id));
+        var harness = Harness();
+
+        await harness.PushAsync(msel.Id);
+        await harness.WaitForDeployment(msel.Id, Ct);
+
+        Assert.DoesNotContain("player/api/files", harness.Handler.Paths);
+    }
+
+    /// <summary>A team's Player role is sent with the team, and a member's is set on their membership once they join.</summary>
+    [Fact]
+    public async Task Push_GivesTheTeamAndItsMemberTheirPlayerRoles()
+    {
+        var observer = Guid.NewGuid();
+        var admin = Guid.NewGuid();
+        var membershipId = Guid.NewGuid();
+        var msel = await SeedPushableMsel();
+        var team = await ReadBack(db => db.Teams.Include(t => t.TeamUsers).SingleAsync(t => t.MselId == msel.Id, Ct));
+        var userId = Assert.Single(team.TeamUsers).UserId;
+        await ReadBack(db => db.Teams.Where(t => t.Id == team.Id).ExecuteUpdateAsync(s => s.SetProperty(t => t.PlayerTeamRoleName, "observer"), Ct));
+        await ReadBack(db => db.TeamUsers.Where(t => t.TeamId == team.Id).ExecuteUpdateAsync(s => s.SetProperty(t => t.PlayerTeamRoleName, "View Admin"), Ct));
+        var harness = Harness(x => x
+            .AnswersJson("player/api/team-roles", $$"""[{"id":"{{observer}}","name":"Observer"},{"id":"{{admin}}","name":"View Admin"}]""")
+            .AnswersJson($"GET player/api/users/{userId}/views/*/team-memberships",
+                $$"""[{"id":"{{membershipId}}","teamId":"{{team.Id}}","userId":"{{userId}}"}]""")
+            .AnswersJson($"PUT player/api/team-memberships/{membershipId}", $$"""{"id":"{{membershipId}}"}"""));
+
+        await harness.PushAsync(msel.Id);
+        await harness.WaitForDeployment(msel.Id, Ct);
+
+        var created = Body(harness.Handler.Sent.Single(x => x.Method == HttpMethod.Post && x.Path.StartsWith("player/api/views/") && x.Path.EndsWith("/teams")).Body);
+        Assert.Equal(observer.ToString(), created["roleId"].GetString());
+        var membership = Body(harness.Handler.Sent.Single(x => x.Path == $"player/api/team-memberships/{membershipId}").Body);
+        Assert.Equal(admin.ToString(), membership["roleId"].GetString());
+    }
+
+    /// <summary>A role Player does not have stops the push before a view is created.</summary>
+    [Fact]
+    public async Task Push_OfATeamWithARolePlayerLacks_CreatesNoView()
+    {
+        var msel = await SeedPushableMsel();
+        var team = await ReadBack(db => db.Teams.SingleAsync(t => t.MselId == msel.Id, Ct));
+        await ReadBack(db => db.Teams.Where(t => t.Id == team.Id).ExecuteUpdateAsync(s => s.SetProperty(t => t.PlayerTeamRoleName, "Referee"), Ct));
+        var harness = Harness(x => x.AnswersJson("player/api/team-roles", $$"""[{"id":"{{Guid.NewGuid()}}","name":"Observer"}]"""));
+
+        await harness.PushAsync(msel.Id);
+        var failed = await harness.WaitForError(msel.Id, Ct);
+
+        Assert.Contains($"Player has no \"Referee\" team role to give the team {team.Name}.", failed.IntegrationStatus);
+        Assert.DoesNotContain("player/api/views", harness.Handler.Paths);
+    }
+
+    /// <summary>Player clones the template and answers its clone and the clone's teams.</summary>
+    private static SiblingApiHandler Clones(SiblingApiHandler handler, Guid cloneId, params (Guid Id, string Name)[] teams) =>
+        handler
+            .AnswersJson("POST player/api/views/*/clone", $$"""{"id":"{{cloneId}}","name":"clone","isTemplate":false}""", HttpStatusCode.Created)
+            .AnswersJson($"GET player/api/views/{cloneId}/teams",
+                "[" + string.Join(",", teams.Select(t => $$"""{"id":"{{t.Id}}","name":"{{t.Name}}","viewId":"{{cloneId}}"}""")) + "]");
+
+    private static PlayerFileEntity File(Guid mselId, params Guid[] teamIds)
+    {
+        var file = PlayerFileService.NewFile(mselId, "briefing.pdf", "%PDF-"u8.ToArray(), Guid.NewGuid());
+        file.Id = Guid.NewGuid();
+        foreach (var teamId in teamIds)
+            file.PlayerFileTeams.Add(new PlayerFileTeamEntity { Id = Guid.NewGuid(), TeamId = teamId });
+        return file;
+    }
+
+    // ---------------------------------------------------------------------------------------------
 
     private static readonly Guid StubId = Guid.Parse("99999999-9999-9999-9999-999999999999");
 

@@ -21,6 +21,14 @@ namespace Blueprint.Api.Data.Models
         public bool UsePlayer { get; set; }
         public Guid? PlayerViewId { get; set; }
         public IntegrationType PlayerIntegrationType { get; set; }
+        // the Player view template a push clones instead of building a view from the MSEL's own
+        // applications and files; its name is kept so the MSEL can show it without asking Player
+        public Guid? PlayerViewTemplateId { get; set; }
+        public string PlayerViewTemplateName { get; set; }
+        // the view template the MSEL's Player applications, team roles and files were last stored from
+        public string PlayerViewStoredFromName { get; set; }
+        public DateTime? PlayerViewStoredDate { get; set; }
+        public Guid? PlayerViewStoredBy { get; set; }
         public bool UseGallery { get; set; }
         public Guid? GalleryCollectionId { get; set; }
         public Guid? GalleryExhibitId { get; set; }
@@ -102,6 +110,7 @@ namespace Blueprint.Api.Data.Models
         public virtual ICollection<CiteDutyEntity> CiteDuties { get; set; } = new HashSet<CiteDutyEntity>();
         public virtual ICollection<CiteActionEntity> CiteActions { get; set; } = new HashSet<CiteActionEntity>();
         public virtual ICollection<PlayerApplicationEntity> PlayerApplications { get; set; } = new HashSet<PlayerApplicationEntity>();
+        public virtual ICollection<PlayerFileEntity> PlayerFiles { get; set; } = new HashSet<PlayerFileEntity>();
         public virtual ICollection<MselPageEntity> Pages { get; set; } = new HashSet<MselPageEntity>();
         public virtual ICollection<InvitationEntity> Invitations { get; set; } = new HashSet<InvitationEntity>();
         public virtual ICollection<MselCompetencyEntity> MselCompetencies { get; set; } = new HashSet<MselCompetencyEntity>();

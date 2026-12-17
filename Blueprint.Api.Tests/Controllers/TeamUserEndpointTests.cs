@@ -18,7 +18,7 @@ using Xunit;
 
 namespace Blueprint.Api.Tests.Controllers;
 
-/// <summary><c>TeamUserService</c> / <c>TeamUserController</c> - the six routes behind the join row that
+/// <summary><c>TeamUserService</c> / <c>TeamUserController</c> - the seven routes behind the join row that
 /// puts a user on a team, and the membership every <c>MselViewRequirement</c> and
 /// <c>MselUserRequirement</c> check falls back on.</summary>
 public class TeamUserEndpointTests(DatabaseFixture fixture, BlueprintAppFactory factory)
@@ -673,6 +673,106 @@ public class TeamUserEndpointTests(DatabaseFixture fixture, BlueprintAppFactory 
     }
 
     // ---------------------------------------------------------------------------------------------
+    // PUT teamusers/{id}/playerrole
+    // ---------------------------------------------------------------------------------------------
+
+    /// <summary>The member's Player role is stored by name, trimmed; a push gives it to their membership.</summary>
+    [Fact]
+    public async Task SetPlayerRole_StoresTheRoleName()
+    {
+        var team = await SeedTeam(await SeedMsel());
+        var member = await Actor().SeedAsync();
+        var row = TestData.TeamUser(member.Id, team.Id);
+        await Seed(row);
+
+        var response = await RootClient.PutAsJsonAsync(PlayerRoleRoute(row.Id),
+            new ViewModels.TeamUserPlayerRole { PlayerTeamRoleName = " View Admin " }, JsonOptions, Ct);
+
+        Assert.Equal("View Admin", (await Read<ViewModels.TeamUser>(response)).PlayerTeamRoleName);
+        Assert.Equal("View Admin", (await StoredFor(member.Id, team.Id)).PlayerTeamRoleName);
+    }
+
+    /// <summary>An empty name clears the role, so the member gets Player's default.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    [InlineData(null)]
+    public async Task SetPlayerRole_ToNoName_ClearsTheRole(string name)
+    {
+        var team = await SeedTeam(await SeedMsel());
+        var member = await Actor().SeedAsync();
+        var row = TestData.TeamUser(member.Id, team.Id);
+        row.PlayerTeamRoleName = "Observer";
+        await Seed(row);
+
+        var response = await RootClient.PutAsJsonAsync(PlayerRoleRoute(row.Id),
+            new ViewModels.TeamUserPlayerRole { PlayerTeamRoleName = name }, JsonOptions, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Null((await StoredFor(member.Id, team.Id)).PlayerTeamRoleName);
+    }
+
+    [Fact]
+    public async Task SetPlayerRole_WithManageUsersAndNoRoleOnTheMsel_Is200()
+    {
+        var team = await SeedTeam(await SeedMsel());
+        var member = await Actor().SeedAsync();
+        var row = TestData.TeamUser(member.Id, team.Id);
+        await Seed(row);
+        var actor = await Actor().WithSystemPermissions(SystemPermission.ManageUsers).SeedAsync();
+
+        var response = await Client(actor).PutAsJsonAsync(PlayerRoleRoute(row.Id),
+            new ViewModels.TeamUserPlayerRole { PlayerTeamRoleName = "Observer" }, JsonOptions, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    /// <remarks>The same rule as putting a user on a team: the MSEL's creator or <c>Owner</c>, not its <c>Editor</c>.</remarks>
+    [Theory]
+    [InlineData(MselRole.Owner, HttpStatusCode.OK)]
+    [InlineData(MselRole.Editor, HttpStatusCode.Forbidden)]
+    [InlineData(MselRole.Viewer, HttpStatusCode.Forbidden)]
+    public async Task SetPlayerRole_ForEachMselRole(MselRole role, HttpStatusCode expected)
+    {
+        var msel = await SeedMsel();
+        var team = await SeedTeam(msel);
+        var member = await Actor().SeedAsync();
+        var row = TestData.TeamUser(member.Id, team.Id);
+        await Seed(row);
+        var actor = await Actor().OnMsel(msel, role).SeedAsync();
+
+        var response = await Client(actor).PutAsJsonAsync(PlayerRoleRoute(row.Id),
+            new ViewModels.TeamUserPlayerRole { PlayerTeamRoleName = "Observer" }, JsonOptions, Ct);
+
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Equal(expected == HttpStatusCode.OK ? "Observer" : null, (await StoredFor(member.Id, team.Id)).PlayerTeamRoleName);
+    }
+
+    [Fact]
+    public async Task SetPlayerRole_ForAnOwnerOfAnotherMsel_Is403()
+    {
+        var team = await SeedTeam(await SeedMsel());
+        var member = await Actor().SeedAsync();
+        var row = TestData.TeamUser(member.Id, team.Id);
+        await Seed(row);
+        var actor = await Actor().OnNewMsel(MselRole.Owner).SeedAsync();
+
+        var response = await Client(actor).PutAsJsonAsync(PlayerRoleRoute(row.Id),
+            new ViewModels.TeamUserPlayerRole { PlayerTeamRoleName = "Observer" }, JsonOptions, Ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task SetPlayerRole_ForAnIdThatIsNotThere_Is404()
+    {
+        var response = await RootClient.PutAsJsonAsync(PlayerRoleRoute(Guid.NewGuid()),
+            new ViewModels.TeamUserPlayerRole { PlayerTeamRoleName = "Observer" }, JsonOptions, Ct);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    // ---------------------------------------------------------------------------------------------
     // Authentication
     // ---------------------------------------------------------------------------------------------
 
@@ -682,6 +782,7 @@ public class TeamUserEndpointTests(DatabaseFixture fixture, BlueprintAppFactory 
     [InlineData("GET", "teamusers/00000000-0000-0000-0000-000000000001")]
     [InlineData("POST", "teamusers")]
     [InlineData("DELETE", "teamusers/00000000-0000-0000-0000-000000000001")]
+    [InlineData("PUT", "teamusers/00000000-0000-0000-0000-000000000001/playerrole")]
     [InlineData("DELETE", "teams/00000000-0000-0000-0000-000000000001/users/00000000-0000-0000-0000-000000000002")]
     public async Task EveryRouteRefusesAnUnauthenticatedRequest(string method, string route)
     {
@@ -702,6 +803,8 @@ public class TeamUserEndpointTests(DatabaseFixture fixture, BlueprintAppFactory 
     private const string TeamUsers = "/api/teamusers";
 
     private static string TeamUserRoute(Guid id) => $"{TeamUsers}/{id}";
+
+    private static string PlayerRoleRoute(Guid id) => $"{TeamUsers}/{id}/playerrole";
 
     private static string TeamUsersOf(Guid mselId) => $"/api/msels/{mselId}/teamusers";
 

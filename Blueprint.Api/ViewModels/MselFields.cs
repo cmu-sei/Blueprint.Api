@@ -26,6 +26,11 @@ namespace Blueprint.Api.ViewModels
         public MselItemStatus Status { get; set; }
         public bool UsePlayer { get; set; }
         public IntegrationType PlayerIntegrationType { get; set; }
+        /// <summary>
+        /// The Player view template a push clones instead of building a view from the MSEL's own
+        /// applications and files. The caller must be able to view it in Player, and it must be a template.
+        /// </summary>
+        public Guid? PlayerViewTemplateId { get; set; }
         public bool UseGallery { get; set; }
         public IntegrationType GalleryIntegrationType { get; set; }
         public bool UseCite { get; set; }

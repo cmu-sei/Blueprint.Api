@@ -60,12 +60,15 @@ namespace Blueprint.Api.Infrastructure.Extensions
             return $"blueprint-{msel.Id}";
         }
 
-        // teamVariables holds the template variable each MSEL team is mapped to, by team ID. Blueprint
-        // creates the view's teams with the MSEL teams' IDs; a team missing from it keeps its own name.
-        public static async STT.Task<string> GetVarsFileContentAsync(Guid playerViewId, Guid userId, string userName, IReadOnlyDictionary<Guid, string> teamVariables, PlayerApiClient playerApiClient, CancellationToken ct)
+        // teamVariables holds the template variable each MSEL team is mapped to. A view Blueprint creates
+        // gives its teams the MSEL teams' IDs; one cloned from a view template has teams of its own, which
+        // are the MSEL teams of the same names. A team missing from it keeps its own name.
+        public static async STT.Task<string> GetVarsFileContentAsync(Guid playerViewId, Guid userId, string userName, IReadOnlyCollection<(Guid Id, string Name, string Variable)> teamVariables, PlayerApiClient playerApiClient, CancellationToken ct)
         {
             var teams = await playerApiClient.GetViewTeamsAsync(playerViewId, ct);
-            return GetVarsFileContent(playerViewId, userId, userName, teams.Select(t => (t.Name, t.Id, teamVariables.GetValueOrDefault(t.Id))));
+            return GetVarsFileContent(playerViewId, userId, userName, teams.Select(t => (t.Name, t.Id,
+                teamVariables.FirstOrDefault(v => v.Id == t.Id).Variable ??
+                teamVariables.FirstOrDefault(v => Services.PlayerViewTemplateService.SameName(v.Name, t.Name)).Variable)));
         }
 
         public static string GetVarsFileContent(Guid playerViewId, Guid userId, string userName, IEnumerable<(string Name, Guid Id, string Variable)> teams)

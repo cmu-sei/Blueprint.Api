@@ -153,6 +153,27 @@ namespace Blueprint.Api.Controllers
             return NoContent();
         }
 
+        /// <summary>
+        /// Sets a TeamUser's Player team role
+        /// </summary>
+        /// <remarks>
+        /// Gives the team member a Player team role, by name, on top of the team's, in the Player view a push creates.
+        /// An empty name gives none.
+        /// <para />
+        /// Accessible to a SuperUser or a MSEL Owner
+        /// </remarks>
+        /// <param name="id">The id of the TeamUser</param>
+        /// <param name="playerRole">The role's name</param>
+        /// <param name="ct"></param>
+        [HttpPut("teamusers/{id}/playerrole")]
+        [ProducesResponseType(typeof(TeamUser), (int)HttpStatusCode.OK)]
+        [SwaggerOperation(OperationId = "setTeamUserPlayerRole")]
+        public async Task<IActionResult> SetPlayerRole(Guid id, [FromBody] TeamUserPlayerRole playerRole, CancellationToken ct)
+        {
+            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.ManageUsers], ct);
+            return Ok(await _teamUserService.SetPlayerRoleAsync(id, playerRole, hasSystemPermission, ct));
+        }
+
     }
 }
 

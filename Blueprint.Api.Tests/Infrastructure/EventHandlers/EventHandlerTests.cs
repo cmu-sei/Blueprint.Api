@@ -472,11 +472,12 @@ public class EventHandlerTests(DatabaseFixture fixture) : DatabaseTestBase(fixtu
     }
 
     /// <summary>
-    /// Thirty eight of the sixty five entities raise events no handler receives. The range's five (networks, hosts,
-    /// their interfaces and links) are among them: the Networks tab reads them when it opens.
+    /// Forty of the sixty seven entities raise events no handler receives. The range's five (networks, hosts,
+    /// their interfaces and links) are among them: the Networks tab reads them when it opens. So are the two of a
+    /// MSEL's Player files, which the Player tab's Files section reads when it opens and after each change it makes.
     /// </summary>
     [Fact]
-    public void ThirtyEightOfTheSixtyFiveEntities_RaiseEventsNoHandlerReceives()
+    public void FortyOfTheSixtySevenEntities_RaiseEventsNoHandlerReceives()
     {
         var tracked = typeof(BlueprintContext).GetProperties()
             .Where(x => x.PropertyType.IsGenericType
@@ -488,7 +489,7 @@ public class EventHandlerTests(DatabaseFixture fixture) : DatabaseTestBase(fixtu
             .OrderBy(x => x, StringComparer.Ordinal)
             .ToList();
 
-        Assert.Equal(65, tracked.Count);
+        Assert.Equal(67, tracked.Count);
         Assert.Equal(
             new[]
             {
@@ -519,6 +520,8 @@ public class EventHandlerTests(DatabaseFixture fixture) : DatabaseTestBase(fixtu
                 "NetworkEntity",
                 "NetworkLinkEntity",
                 "PermissionEntity",
+                "PlayerFileEntity",
+                "PlayerFileTeamEntity",
                 "ProficiencyLevelEntity",
                 "ProficiencyScaleEntity",
                 "TeamCompetencyEntity",

@@ -374,7 +374,19 @@ public class RouteAuthorizationTests(DatabaseFixture fixture, BlueprintAppFactor
         { "GET", "api/msels/{msel}/caster/team-variables", "ViewMsels", null },
         { "POST", "api/msels/{msel}/caster/export", "EditMsels", null },
         { "POST", "api/msels/{msel}/caster/export/import", "EditMsels", null },
-        { "DELETE", "api/msels/{msel}/caster/export", "EditMsels", null }
+        { "DELETE", "api/msels/{msel}/caster/export", "EditMsels", null },
+
+        // PlayerViewTemplateService / MselPlayerViewController - the read wants ViewMsels, the store EditMsels; each
+        // falls back to a role on the MSEL. The seeded MSEL links no view template, so the read lifts to a 204 and the
+        // store to a 409.
+        { "GET", "api/msels/{msel}/player/template", "ViewMsels", null },
+        { "POST", "api/msels/{msel}/player/store", "EditMsels", null },
+
+        // PlayerFileService / PlayerFileController - the read wants ViewMsels, the upload EditMsels; each falls back
+        // to a role on the MSEL. The upload names no team, so it lifts to a 400. The routes of one file are in
+        // PlayerFileEndpointTests, since the graph seeds no file.
+        { "GET", "api/msels/{msel}/playerfiles", "ViewMsels", null },
+        { "POST", "api/msels/{msel}/playerfiles", "EditMsels", "@file" }
     };
 
     [Theory]
@@ -396,7 +408,8 @@ public class RouteAuthorizationTests(DatabaseFixture fixture, BlueprintAppFactor
     /// </summary>
     /// <remarks>
     /// <c>CasterController</c>'s two routes call Caster with the caller's own token, so Caster decides what
-    /// the caller may see; their answers are in <see cref="CasterEndpointTests"/>. A single proficiency scale
+    /// the caller may see; their answers are in <see cref="CasterEndpointTests"/>. The Player view template and team
+    /// role lists likewise call Player with the caller's token; their answers are in <see cref="PlayerViewTemplateEndpointTests"/>. A single proficiency scale
     /// is readable by anyone signed in, because the Assessor View offers its levels to an Evaluator who holds
     /// no system permission; its answers are in <see cref="ProficiencyScaleEndpointTests"/>.
     /// </remarks>
@@ -407,6 +420,8 @@ public class RouteAuthorizationTests(DatabaseFixture fixture, BlueprintAppFactor
         { "GET", "api/proficiencyScales/{proficiencyscale}" },
         { "GET", "api/automationActions" },
         { "GET", "api/player/views" },
+        { "GET", "api/player/viewtemplates" },
+        { "GET", "api/player/teamroles" },
         { "GET", "api/lmt/resource/{msel}" }
     };
 

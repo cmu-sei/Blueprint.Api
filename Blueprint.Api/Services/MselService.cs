@@ -87,6 +87,7 @@ namespace Blueprint.Api.Services
         private readonly IAutomationActionCatalog _catalog;
         private readonly AiOptions _aiOptions;
         private readonly ICasterExportService _casterExportService;
+        private readonly IPlayerViewTemplateService _playerViewTemplateService;
 
         public MselService(
             BlueprintContext context,
@@ -104,7 +105,8 @@ namespace Blueprint.Api.Services
             ICasterService casterService,
             IAutomationActionCatalog catalog,
             AiOptions aiOptions,
-            ICasterExportService casterExportService)
+            ICasterExportService casterExportService,
+            IPlayerViewTemplateService playerViewTemplateService)
         {
             _context = context;
             _clientOptions = clientOptions;
@@ -122,6 +124,7 @@ namespace Blueprint.Api.Services
             _catalog = catalog;
             _aiOptions = aiOptions;
             _casterExportService = casterExportService;
+            _playerViewTemplateService = playerViewTemplateService;
         }
 
         public async Task<IEnumerable<ViewModels.Msel>> GetAsync(MselGet queryParameters, CancellationToken ct)
@@ -268,8 +271,13 @@ namespace Blueprint.Api.Services
             if (msel.CasterDirectoryId != null)
                 await _casterService.GetDirectoryAsync((Guid)msel.CasterDirectoryId, ct);
 
+            // the push clones this view template as the service account, so only accept a template the user can view in Player
+            var templateName = msel.PlayerViewTemplateId == null ? null
+                : (await _playerViewTemplateService.GetTemplateAsync((Guid)msel.PlayerViewTemplateId, ct)).Name;
+
             // the integration IDs and status are not part of the request, so a new MSEL starts with none
             var mselEntity = msel.ToEntity();
+            mselEntity.PlayerViewTemplateName = templateName;
             mselEntity.Id = msel.Id != Guid.Empty ? msel.Id : Guid.NewGuid();
             (mselEntity.ArticleMarking, mselEntity.ArticleMarkingText) = ArticleMarkings.CleanRequested(msel.ArticleMarking, msel.ArticleMarkingText);
             mselEntity.CreatedBy = _user.GetId();
@@ -365,6 +373,8 @@ namespace Blueprint.Api.Services
                 .Include(m => m.CiteDuties)
                 .Include(m => m.PlayerApplications)
                 .ThenInclude(pa => pa.PlayerApplicationTeams)
+                .Include(m => m.PlayerFiles)
+                .ThenInclude(f => f.PlayerFileTeams)
                 .Include(m => m.MselCompetencies)
                 .Include(m => m.MselTechniques)
                 .Include(m => m.Pages)
@@ -434,6 +444,42 @@ namespace Blueprint.Api.Services
                     })
                     .ToList();
             }
+        }
+
+        /// <summary>
+        /// The copy's Player files, under new ids, given to the copy's teams. They are first held to what an upload is
+        /// (PlayerFileService), so an imported file cannot store more than an upload could. A link to a team the file
+        /// does not have is dropped, as the file's other links to a copy are. Returns the old id of each file with its new one.
+        /// </summary>
+        private static Dictionary<Guid, Guid> CopyPlayerFiles(MselEntity mselEntity, Dictionary<Guid, Guid> newGuidValues)
+        {
+            mselEntity.PlayerFiles ??= [];
+            var fileIds = new Dictionary<Guid, Guid>();
+            long total = 0;
+            foreach (var file in mselEntity.PlayerFiles)
+            {
+                file.Data ??= [];
+                if (file.Data.Length > PlayerFileService.MaxFileBytes)
+                    throw new BadRequestException($"The Player file {file.Name} is larger than {PlayerFileService.MaxFileBytes / (1024 * 1024)} MB.");
+                total += file.Data.LongLength;
+                if (total > PlayerFileService.MaxTotalBytes)
+                    throw new BadRequestException($"A MSEL's Player files can total at most {PlayerFileService.MaxTotalBytes / (1024 * 1024)} MB.");
+                file.Name = PlayerFileService.CheckName(file.Name, false);
+                file.Size = file.Data.LongLength;
+                file.ContentType = PlayerFileService.ContentTypeFor(file.Name);
+                fileIds[file.Id] = Guid.NewGuid();
+                file.Id = fileIds[file.Id];
+                file.MselId = mselEntity.Id;
+                file.Msel = null;
+                file.CreatedBy = mselEntity.CreatedBy;
+                file.PlayerFileTeams = (file.PlayerFileTeams ?? [])
+                    .Where(t => newGuidValues.ContainsKey(t.TeamId))
+                    .Select(t => newGuidValues[t.TeamId])
+                    .Distinct()
+                    .Select(teamId => new PlayerFileTeamEntity { Id = Guid.NewGuid(), PlayerFileId = file.Id, TeamId = teamId })
+                    .ToList();
+            }
+            return fileIds;
         }
 
         private async Task<MselEntity> privateMselCopyAsync(MselEntity mselEntity, Guid? currentUserTeamId, CancellationToken ct, bool keepName = false, Guid? newId = null)
@@ -622,12 +668,14 @@ namespace Blueprint.Api.Services
                 citeAction.Team = null;
                 citeAction.CreatedBy = mselEntity.CreatedBy;
             }
+            // copy Player Files; a Player application can link to one by its ID, as to a page
+            var fileIds = CopyPlayerFiles(mselEntity, newGuidValues);
             // copy Player Applications
             foreach (var playerApplication in mselEntity.PlayerApplications)
             {
                 playerApplication.Id = Guid.NewGuid();
                 playerApplication.MselId = mselEntity.Id;
-                foreach (var (oldPageId, newPageId) in pageIds)
+                foreach (var (oldPageId, newPageId) in pageIds.Concat(fileIds))
                     playerApplication.Url = playerApplication.Url?.Replace(oldPageId.ToString(), newPageId.ToString(), StringComparison.OrdinalIgnoreCase);
                 playerApplication.Msel = null;
                 // a MSEL's application is never a template, whatever an imported file says
@@ -778,6 +826,11 @@ namespace Blueprint.Api.Services
             if (msel.CasterDirectoryId != null && msel.CasterDirectoryId != mselToUpdate.CasterDirectoryId)
                 await _casterService.GetDirectoryAsync((Guid)msel.CasterDirectoryId, ct);
 
+            // the push clones this view template as the service account, so only accept a template the user can view in Player
+            var templateName = mselToUpdate.PlayerViewTemplateName;
+            if (msel.PlayerViewTemplateId != null && msel.PlayerViewTemplateId != mselToUpdate.PlayerViewTemplateId)
+                templateName = (await _playerViewTemplateService.GetTemplateAsync((Guid)msel.PlayerViewTemplateId, ct)).Name;
+
             // a copy of the directory the MSEL linked before is not the topology of the one it links now
             if (msel.CasterDirectoryId != null && msel.CasterDirectoryId != mselToUpdate.CasterDirectoryId)
             {
@@ -789,6 +842,7 @@ namespace Blueprint.Api.Services
             // okay to update this msel
             msel.ApplyTo(mselToUpdate);
             mselToUpdate.CiteScoringModelName = msel.CiteScoringModelId == null ? null : linkedName;
+            mselToUpdate.PlayerViewTemplateName = msel.PlayerViewTemplateId == null ? null : templateName;
             (mselToUpdate.ArticleMarking, mselToUpdate.ArticleMarkingText) = ArticleMarkings.CleanRequested(msel.ArticleMarking, msel.ArticleMarkingText);
             mselToUpdate.ModifiedBy = _user.GetId();
 
@@ -815,6 +869,7 @@ namespace Blueprint.Api.Services
             msel.UseGallery != stored.UseGallery ||
             msel.UseCite != stored.UseCite ||
             msel.CiteScoringModelId != stored.CiteScoringModelId ||
+            msel.PlayerViewTemplateId != stored.PlayerViewTemplateId ||
             msel.UseCaster != stored.UseCaster ||
             msel.CasterDirectoryId != stored.CasterDirectoryId;
 
@@ -2302,6 +2357,8 @@ namespace Blueprint.Api.Services
                 .Include(m => m.CiteDuties)
                 .Include(m => m.PlayerApplications)
                 .ThenInclude(pa => pa.PlayerApplicationTeams)
+                .Include(m => m.PlayerFiles)
+                .ThenInclude(f => f.PlayerFileTeams)
                 .Include(m => m.MselCompetencies)
                 .Include(m => m.MselTechniques)
                 .Include(m => m.Pages)
@@ -2934,6 +2991,24 @@ namespace Blueprint.Api.Services
                 AddChange(result, "casterDirectoryId", $"The MSEL has no Caster directory, so pushing imports {casterCopy} as a new Caster project.");
             }
 
+            // A Player view template from another environment, or one this user cannot view in Player, is dropped
+            // rather than failing the import; the push then builds the view from the MSEL's own applications and files.
+            if (mselEntity.PlayerViewTemplateId != null)
+            {
+                try
+                {
+                    mselEntity.PlayerViewTemplateName = (await _playerViewTemplateService.GetTemplateAsync((Guid)mselEntity.PlayerViewTemplateId, ct)).Name;
+                }
+                catch (System.Exception ex)
+                {
+                    _logger.LogWarning("Dropping Player view template {TemplateId} from imported MSEL {MselId}: {ErrorMessage}", mselEntity.PlayerViewTemplateId, mselEntity.Id, ex.Message);
+                    var name = string.IsNullOrWhiteSpace(mselEntity.PlayerViewTemplateName) ? "" : $" \"{mselEntity.PlayerViewTemplateName}\"";
+                    mselEntity.PlayerViewTemplateId = null;
+                    mselEntity.PlayerViewTemplateName = null;
+                    AddChange(result, "playerViewTemplateId", $"The Player view template{name} is not in this Player, is not a template, or you cannot view it, so pushing builds the view from the MSEL's own Player applications and files. Select a view template to clone one instead.");
+                }
+            }
+
             // make a copy and add it to the database. An import keeps the file's name, which every pushed
             // app inherits, unless a MSEL here already has that name; only then add the importer's name.
             var fileName = mselEntity.Name;
@@ -3240,6 +3315,9 @@ namespace Blueprint.Api.Services
         // rather than leave Player's refusal to the background push, which only logs it.
         private async Task ValidatePlayerApplicationUrlsAsync(MselEntity msel, CancellationToken ct)
         {
+            // a clone of a view template has the template's applications, which Player already accepted
+            if (msel.PlayerViewTemplateId != null)
+                return;
             var applications = await _context.PlayerApplications.AsNoTracking()
                 .Where(a => a.MselId == msel.Id)
                 .ToListAsync(ct);
@@ -3317,6 +3395,9 @@ namespace Blueprint.Api.Services
                 await ValidateCiteSetupAsync(msel, ct);
             if (msel.UsePlayer)
                 await ValidatePlayerApplicationUrlsAsync(msel, ct);
+            // the push clones the template as the service account, so it must still be one the pusher can view
+            if (msel.UsePlayer && msel.PlayerViewTemplateId != null)
+                await _playerViewTemplateService.GetTemplateAsync((Guid)msel.PlayerViewTemplateId, ct);
             if (msel.UseGallery)
                 await ValidateGalleryArticleUrlsAsync(mselId, ct);
             // verify that no users are on more than one team

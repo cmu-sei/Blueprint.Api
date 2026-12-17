@@ -404,11 +404,12 @@ namespace Blueprint.Api.Services
                                 await STT.Task.WhenAll(userFetchTasks);
 
                                 // Player processing part 1
+                                Dictionary<Guid, Guid> playerTeamIds = null, playerFileIds = null;
                                 if (msel.UsePlayer)
                                 {
                                     ct.ThrowIfCancellationRequested();
                                     currentProcessStep = "Player - begin processing part 1";
-                                    await PlayerProcessPart1(msel, integrationInformation.PlayerViewId, playerApiClient, playerHttpClient, blueprintContext, playerUserIds, ct);
+                                    (playerTeamIds, playerFileIds) = await PlayerProcessPart1(msel, integrationInformation.PlayerViewId, playerApiClient, blueprintContext, playerUserIds, ct);
                                 }
 
                                 // Gallery processing part 1
@@ -435,7 +436,9 @@ namespace Blueprint.Api.Services
                                     ct.ThrowIfCancellationRequested();
                                     await SendIntegrationStatusAsync(blueprintContext, msel.Id, "Pushing Player Applications", ct);
                                     currentProcessStep = "Player - push applications";
-                                    await IntegrationPlayerExtensions.CreateApplicationsAsync(msel, playerApiClient, blueprintContext, _clientOptions.CurrentValue.PlayerMaxConcurrentRequests, _clientOptions.CurrentValue, ct);
+                                    // a clone has the template's applications
+                                    if (msel.PlayerViewTemplateId == null)
+                                        await IntegrationPlayerExtensions.CreateApplicationsAsync(msel, playerApiClient, blueprintContext, _clientOptions.CurrentValue.PlayerMaxConcurrentRequests, _clientOptions.CurrentValue, ct, playerFileIds, playerTeamIds);
                                 }
                             }
                             else
@@ -722,9 +725,12 @@ namespace Blueprint.Api.Services
             // the variables terraform needs to attach VMs to this view and its teams
             await sendStatus("Caster - writing variables");
             var user = await blueprintContext.Users.FindAsync(new object[] { userId }, ct);
-            var teamVariables = await blueprintContext.Teams
+            var teamVariables = (await blueprintContext.Teams
                 .Where(t => t.MselId == msel.Id && t.CasterTeamVariable != null)
-                .ToDictionaryAsync(t => t.Id, t => t.CasterTeamVariable, ct);
+                .Select(t => new { t.Id, t.Name, t.CasterTeamVariable })
+                .ToListAsync(ct))
+                .Select(t => (t.Id, t.Name, t.CasterTeamVariable))
+                .ToList();
             var playerApiClient = IntegrationPlayerExtensions.GetPlayerApiClient(_httpClientFactory, _clientOptions.CurrentValue.PlayerApiUrl, await ApiClientsExtensions.GetToken(scope));
             var varsFileContent = await IntegrationCasterExtensions.GetVarsFileContentAsync((Guid)msel.PlayerViewId, userId, user?.Name, teamVariables, playerApiClient, ct);
             var casterApiClient = await casterClientSource.GetAsync(ct);
@@ -748,6 +754,22 @@ namespace Blueprint.Api.Services
         /// cannot hang the push. The write is not cancelled, for the same reason as the workspace itself;
         /// the notification is, since by then the ids are safe.
         /// </summary>
+        // the clone's id, written to the MSEL and its run at once and not cancelled, as the Caster ids are: a view
+        // Blueprint never recorded is an orphan
+        private static async STT.Task SavePlayerViewIdAsync(BlueprintContext blueprintContext, MselEntity msel)
+        {
+            var mselId = msel.Id;
+            var playerViewId = msel.PlayerViewId;
+            var integrationType = msel.PlayerIntegrationType;
+            await blueprintContext.Msels
+                .Where(m => m.Id == mselId)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(m => m.PlayerViewId, playerViewId)
+                    .SetProperty(m => m.PlayerIntegrationType, integrationType),
+                    CancellationToken.None);
+            await IntegrationRunExtensions.RecordIdsAsync(blueprintContext, msel);
+        }
+
         private async STT.Task SaveCasterIdsAsync(BlueprintContext blueprintContext, MselEntity msel, CancellationToken ct)
         {
             var mselId = msel.Id;
@@ -805,23 +827,59 @@ namespace Blueprint.Api.Services
             return true;
         }
 
-        private async STT.Task PlayerProcessPart1(MselEntity msel, Guid? playerViewId, PlayerApiClient playerApiClient, HttpClient playerHttpClient, BlueprintContext blueprintContext, HashSet<Guid> playerUserIds, CancellationToken ct)
+        // The Player view, its teams and their members, and its files. Returns the Player team of each MSEL team and the
+        // Player file of each MSEL file, for the applications part 2 creates.
+        private async STT.Task<(Dictionary<Guid, Guid> TeamIds, Dictionary<Guid, Guid> FileIds)> PlayerProcessPart1(MselEntity msel, Guid? playerViewId, PlayerApiClient playerApiClient, BlueprintContext blueprintContext, HashSet<Guid> playerUserIds, CancellationToken ct)
         {
-            var currentProcessStep = "Player get view admin role";
+            var currentProcessStep = "Player get team roles";
             try
             {
-                // a MSEL Admin team takes the place of Player's own; find its role before there is a view to clean up
+                // the roles the MSEL's teams and members are given, and the one a MSEL Admin team takes from Player's
+                // own Admin team; found before there is a view to clean up
+                IReadOnlyDictionary<string, Guid> teamRoleIds = null;
                 Guid? viewAdminRoleId = null;
-                if (msel.Teams.Any(t => IntegrationPlayerExtensions.IsAdminTeam(t.Name)))
-                    viewAdminRoleId = await IntegrationPlayerExtensions.GetViewAdminRoleIdAsync(playerHttpClient, ct);
-                // create the Player View
-                currentProcessStep = "Player create view";
-                await SendIntegrationStatusAsync(blueprintContext, msel.Id, "Pushing View to Player", ct);
-                await IntegrationPlayerExtensions.CreateViewAsync(msel, playerViewId, playerApiClient, blueprintContext, ct);
-                // create the Player Teams
+                if (IntegrationPlayerExtensions.NeedsTeamRoles(msel))
+                {
+                    teamRoleIds = await IntegrationPlayerExtensions.GetTeamRoleIdsAsync(playerApiClient, ct);
+                    if (msel.Teams.Any(t => IntegrationPlayerExtensions.IsAdminTeam(t.Name)))
+                        viewAdminRoleId = IntegrationPlayerExtensions.GetViewAdminRoleId(teamRoleIds);
+                    IntegrationPlayerExtensions.CheckTeamRoles(msel, teamRoleIds);
+                }
+
+                ICollection<Player.Api.Client.Team> clonedTeams = null;
+                if (msel.PlayerViewTemplateId != null)
+                {
+                    // clone the view template; Player gives the clone an id of its own, which is recorded at once, so a
+                    // cancel or a pull removes the view the push made
+                    currentProcessStep = "Player clone view template";
+                    await SendIntegrationStatusAsync(blueprintContext, msel.Id, "Cloning the Player View Template", ct);
+                    var view = await IntegrationPlayerExtensions.CloneViewAsync(msel, playerApiClient, ct);
+                    msel.PlayerViewId = view.Id;
+                    msel.PlayerIntegrationType = Data.Enumerations.IntegrationType.Clone;
+                    await SavePlayerViewIdAsync(blueprintContext, msel);
+                    clonedTeams = await playerApiClient.GetViewTeamsAsync(view.Id, ct);
+                }
+                else
+                {
+                    // create the Player View
+                    currentProcessStep = "Player create view";
+                    await SendIntegrationStatusAsync(blueprintContext, msel.Id, "Pushing View to Player", ct);
+                    msel.PlayerIntegrationType = Data.Enumerations.IntegrationType.Deploy;
+                    await IntegrationPlayerExtensions.CreateViewAsync(msel, playerViewId, playerApiClient, blueprintContext, ct);
+                }
+                // create the Player Teams, or join the clone's
                 currentProcessStep = "Player create teams";
                 await SendIntegrationStatusAsync(blueprintContext, msel.Id, "Pushing Teams to Player", ct);
-                await IntegrationPlayerExtensions.CreateTeamsAsync(msel, playerApiClient, blueprintContext, playerUserIds, viewAdminRoleId, ct);
+                var teamIds = await IntegrationPlayerExtensions.CreateTeamsAsync(msel, playerApiClient, blueprintContext, playerUserIds, viewAdminRoleId, ct, teamRoleIds, clonedTeams?.ToList());
+                // a clone has the template's files; a view Blueprint builds gets the MSEL's own
+                var fileIds = new Dictionary<Guid, Guid>();
+                if (msel.PlayerViewTemplateId == null && await blueprintContext.PlayerFiles.AnyAsync(f => f.MselId == msel.Id, ct))
+                {
+                    currentProcessStep = "Player upload files";
+                    await SendIntegrationStatusAsync(blueprintContext, msel.Id, "Pushing Files to Player", ct);
+                    fileIds = await IntegrationPlayerExtensions.UploadFilesAsync(msel, playerApiClient, blueprintContext, teamIds, ct);
+                }
+                return (teamIds, fileIds);
             }
             catch (System.Exception ex)
             {

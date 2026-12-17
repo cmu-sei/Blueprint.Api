@@ -28,6 +28,7 @@ namespace Blueprint.Api.Services
         Task<ViewModels.TeamUser> CreateAsync(ViewModels.TeamUser teamUser, bool hasSystemPermission, CancellationToken ct);
         Task<bool> DeleteAsync(Guid id, bool hasSystemPermission, CancellationToken ct);
         Task<bool> DeleteByIdsAsync(Guid teamId, Guid userId, bool hasSystemPermission, CancellationToken ct);
+        Task<ViewModels.TeamUser> SetPlayerRoleAsync(Guid id, ViewModels.TeamUserPlayerRole playerRole, bool hasSystemPermission, CancellationToken ct);
     }
 
     public class TeamUserService : ITeamUserService
@@ -105,6 +106,25 @@ namespace Blueprint.Api.Services
             await _context.SaveChangesAsync(ct);
             _logger.LogWarning($"User {teamUser.UserId} added to team {teamUser.TeamId} by {_user.GetId()}");
             return await GetAsync(teamUserEntity.Id, true, ct);
+        }
+
+        // the Player team role, by name, the member gets on top of the team's in the view a push creates; the MSEL's
+        // owners set it, as they add and remove members
+        public async Task<ViewModels.TeamUser> SetPlayerRoleAsync(Guid id, ViewModels.TeamUserPlayerRole playerRole, bool hasSystemPermission, CancellationToken ct)
+        {
+            var teamUser = await _context.TeamUsers
+                .Include(tu => tu.Team)
+                .SingleOrDefaultAsync(tu => tu.Id == id, ct);
+            if (teamUser == null)
+                throw new EntityNotFoundException<TeamUser>();
+
+            if (!hasSystemPermission && !(await MselOwnerRequirement.IsMet(_user.GetId(), teamUser.Team.MselId, _context)))
+                throw new ForbiddenException();
+
+            var roleName = playerRole?.PlayerTeamRoleName?.Trim();
+            teamUser.PlayerTeamRoleName = string.IsNullOrEmpty(roleName) ? null : roleName;
+            await _context.SaveChangesAsync(ct);
+            return await GetAsync(teamUser.Id, true, ct);
         }
 
         public async Task<bool> DeleteAsync(Guid id, bool hasSystemPermission, CancellationToken ct)

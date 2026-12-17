@@ -52,6 +52,8 @@ namespace Blueprint.Api.Data
         public DbSet<InjectTypeEntity> InjectTypes { get; set; }
         public DbSet<PlayerApplicationEntity> PlayerApplications { get; set; }
         public DbSet<PlayerApplicationTeamEntity> PlayerApplicationTeams { get; set; }
+        public DbSet<PlayerFileEntity> PlayerFiles { get; set; }
+        public DbSet<PlayerFileTeamEntity> PlayerFileTeams { get; set; }
         public DbSet<MselPageEntity> MselPages { get; set; }
         public DbSet<MselImageEntity> MselImages { get; set; }
         public DbSet<MselRunEntity> MselRuns { get; set; }

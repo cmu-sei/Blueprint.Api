@@ -12,6 +12,8 @@ namespace Blueprint.Api.ViewModels
         public Guid Id { get; set; }
         public Guid UserId { get; set; }
         public Guid TeamId { get; set; }
+        // the Player team role, by name, the member gets on top of the team's; null adds none
+        public string PlayerTeamRoleName { get; set; }
     }
 
 }

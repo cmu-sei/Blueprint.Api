@@ -28,6 +28,8 @@ namespace Blueprint.Api.Data.Models
 
         public Guid TeamId { get; set; }
         public TeamEntity Team { get; set; }
+        // the Player team role, by name, the member gets on top of the team's; null adds none
+        public string PlayerTeamRoleName { get; set; }
     }
 
     public class TeamUserConfiguration : IEntityTypeConfiguration<TeamUserEntity>

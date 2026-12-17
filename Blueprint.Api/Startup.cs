@@ -281,6 +281,8 @@ public class Startup
         services.AddScoped<IPlayerApplicationService, PlayerApplicationService>();
         services.AddScoped<IPlayerApplicationTeamService, PlayerApplicationTeamService>();
         services.AddScoped<IPlayerService, PlayerService>();
+        services.AddScoped<IPlayerFileService, PlayerFileService>();
+        services.AddScoped<IPlayerViewTemplateService, PlayerViewTemplateService>();
         services.AddScoped<ICasterService, CasterService>();
         // the CTI indicator set reads the range's machines and networks this way; one reader of the topology is a follow-up
         services.AddScoped<ICasterRangeClient, CasterRangeClient>();

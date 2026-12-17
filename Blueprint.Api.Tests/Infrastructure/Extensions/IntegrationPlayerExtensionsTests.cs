@@ -175,10 +175,9 @@ public class IntegrationPlayerExtensionsTests(DatabaseFixture fixture) : Databas
         var handler = Handler().AnswersJson("api/team-roles",
             $$"""[{"id":"{{Guid.NewGuid()}}","name":"View Member"},{"id":"{{viewAdmin}}","name":"View Admin"}]""");
 
-        var id = await IntegrationPlayerExtensions.GetViewAdminRoleIdAsync(
-            ApiClientsExtensions.GetHttpClient(handler.AsFactory(), "http://player.example/", null), Ct);
+        var roles = await IntegrationPlayerExtensions.GetTeamRoleIdsAsync(Client(handler), Ct);
 
-        Assert.Equal(viewAdmin, id);
+        Assert.Equal(viewAdmin, IntegrationPlayerExtensions.GetViewAdminRoleId(roles));
     }
 
     [Fact]
@@ -186,10 +185,26 @@ public class IntegrationPlayerExtensionsTests(DatabaseFixture fixture) : Databas
     {
         var handler = Handler().AnswersJson("api/team-roles", $$"""[{"id":"{{Guid.NewGuid()}}","name":"View Member"}]""");
 
-        var ex = await Assert.ThrowsAsync<Exception>(() => IntegrationPlayerExtensions.GetViewAdminRoleIdAsync(
-            ApiClientsExtensions.GetHttpClient(handler.AsFactory(), "http://player.example/", null), Ct));
+        var roles = await IntegrationPlayerExtensions.GetTeamRoleIdsAsync(Client(handler), Ct);
+        var ex = Assert.Throws<Exception>(() => IntegrationPlayerExtensions.GetViewAdminRoleId(roles));
 
         Assert.Contains("View Admin", ex.Message);
+    }
+
+    /// <summary>A team or member is given a role by name, whatever its case; a name Player lacks fails the push.</summary>
+    [Fact]
+    public async Task GetTeamRoleId_FindsARoleByNameIgnoringCase_AndRefusesOnePlayerLacks()
+    {
+        var observer = Guid.NewGuid();
+        var handler = Handler().AnswersJson("api/team-roles", $$"""[{"id":"{{observer}}","name":"Observer"}]""");
+
+        var roles = await IntegrationPlayerExtensions.GetTeamRoleIdsAsync(Client(handler), Ct);
+
+        Assert.Equal(observer, IntegrationPlayerExtensions.GetTeamRoleId(" observer ", roles, "the team Blue"));
+        Assert.Null(IntegrationPlayerExtensions.GetTeamRoleId("", roles, "the team Blue"));
+        var ex = Assert.Throws<Exception>(() => IntegrationPlayerExtensions.GetTeamRoleId("Auditor", roles, "the team Blue"));
+        Assert.Contains("\"Auditor\"", ex.Message);
+        Assert.Contains("the team Blue", ex.Message);
     }
 
     /// <remarks>
@@ -833,6 +848,59 @@ public class IntegrationPlayerExtensionsTests(DatabaseFixture fixture) : Databas
     }
 
     // ---------------------------------------------------------------------------------------------
+    // GetPlayerTeamIdAsync, for a view cloned from a view template
+    // ---------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// A cloned view's teams have ids of their own, so a member joining a MSEL team joins the clone's team of that
+    /// name, ignoring case and spaces.
+    /// </summary>
+    [Fact]
+    public async Task AddUserToTeam_OfAClonedView_JoinsTheClonesTeamOfTheTeamsName()
+    {
+        var msel = await SeedMsel(cloned: true);
+        var team = TestData.Team(msel.Id);
+        team.Name = "Red Team";
+        await Seed(team);
+        var cloned = Guid.NewGuid();
+        var stranger = Guid.NewGuid();
+        var handler = Handler()
+            .AnswersJson($"api/views/{ViewId}/teams", $$"""[{"id":"{{Guid.NewGuid()}}","name":"Blue Team"},{"id":"{{cloned}}","name":" red team "}]""")
+            .AnswersJson($"api/teams/{cloned}/users/{stranger}", UserJson);
+
+        await IntegrationPlayerExtensions.AddUserToTeamAsync(stranger, team.Id, Client(handler), Db, Ct);
+
+        Assert.Equal([$"api/views/{ViewId}/teams", $"api/teams/{cloned}/users/{stranger}"], handler.Paths);
+    }
+
+    /// <summary>A MSEL team the template lacked was created in the clone under its own id, which is used.</summary>
+    [Fact]
+    public async Task GetPlayerTeamId_OfAClonedView_KeepsATeamCreatedUnderItsOwnId()
+    {
+        var msel = await SeedMsel(cloned: true);
+        var team = TestData.Team(msel.Id);
+        team.Name = "Green Team";
+        await Seed(team);
+        var handler = Handler()
+            .AnswersJson($"api/views/{ViewId}/teams", $$"""[{"id":"{{Guid.NewGuid()}}","name":"Red Team"},{"id":"{{team.Id}}","name":"Green Team (renamed)"}]""");
+
+        Assert.Equal(team.Id, await IntegrationPlayerExtensions.GetPlayerTeamIdAsync(team.Id, Client(handler), Db, Ct));
+    }
+
+    /// <summary>A view Blueprint built has the MSEL teams' own ids, so Player is not asked.</summary>
+    [Fact]
+    public async Task GetPlayerTeamId_OfABuiltView_IsTheTeamsOwnIdWithoutAskingPlayer()
+    {
+        var msel = await SeedMsel();
+        var team = TestData.Team(msel.Id);
+        await Seed(team);
+        var handler = Handler();
+
+        Assert.Equal(team.Id, await IntegrationPlayerExtensions.GetPlayerTeamIdAsync(team.Id, Client(handler), Db, Ct));
+        Assert.Empty(handler.Paths);
+    }
+
+    // ---------------------------------------------------------------------------------------------
     // Helpers
     // ---------------------------------------------------------------------------------------------
 
@@ -887,10 +955,12 @@ public class IntegrationPlayerExtensionsTests(DatabaseFixture fixture) : Databas
     /// <summary>
     /// A MSEL already pushed as far as having a Player view, since every method here but the pull needs one.
     /// </summary>
-    private async Task<MselEntity> SeedMsel(bool withIntegrationIds = false)
+    private async Task<MselEntity> SeedMsel(bool withIntegrationIds = false, bool cloned = false)
     {
         var msel = TestData.Msel();
         msel.PlayerViewId = ViewId;
+        if (cloned)
+            msel.PlayerIntegrationType = Blueprint.Api.Data.Enumerations.IntegrationType.Clone;
 
         if (withIntegrationIds)
         {

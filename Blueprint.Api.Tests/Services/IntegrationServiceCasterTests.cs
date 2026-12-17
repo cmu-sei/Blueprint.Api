@@ -122,6 +122,31 @@ public class IntegrationServiceCasterTests(DatabaseFixture fixture) : DatabaseTe
             file["content"].GetString());
     }
 
+    /// <summary>
+    /// A view cloned from a view template has teams of its own, so each MSEL team's variable names the cloned team
+    /// of its name, and the view is the clone.
+    /// </summary>
+    [Fact]
+    public async Task Push_OfACasterMselWithATemplate_WritesTheClonesTeamsIntoTheVariablesFile()
+    {
+        var cloneId = Guid.NewGuid();
+        var clonedTeam = Guid.NewGuid();
+        var msel = await SeedCasterMsel();
+        await ReadBack(db => db.Msels.Where(m => m.Id == msel.Id).ExecuteUpdateAsync(s => s.SetProperty(m => m.PlayerViewTemplateId, Guid.NewGuid()), Ct));
+        await ReadBack(db => db.Teams.Where(t => t.MselId == msel.Id).ExecuteUpdateAsync(s => s.SetProperty(t => t.Name, "Blue Cell"), Ct));
+        var harness = PushHarness(x => x
+            .AnswersJson("POST player/api/views/*/clone", $$"""{"id":"{{cloneId}}","name":"clone"}""", HttpStatusCode.Created)
+            .AnswersJson("GET player/api/views/*/teams", $$"""[{"id":"{{clonedTeam}}","name":"blue cell"}]"""));
+
+        await harness.PushAsync(msel.Id);
+
+        var deployed = await harness.WaitForDeployment(msel.Id, Ct);
+        var file = Body(Assert.Single(harness.Handler.Sent, x => x.Path == "caster/api/files").Body);
+        Assert.Equal(cloneId, deployed.PlayerViewId);
+        Assert.Contains($"view_id = \"{cloneId}\"\r\n", file["content"].GetString());
+        Assert.EndsWith($"blue = \"{clonedTeam}\"\r\n", file["content"].GetString());
+    }
+
     /// <summary>A push queued with no pusher names the MSEL's creator, with an empty name when the creator
     /// has no user row.</summary>
     [Fact]

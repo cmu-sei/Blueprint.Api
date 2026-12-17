@@ -28,12 +28,16 @@ namespace Blueprint.Api.Data.Models
         public bool canTeamMemberInvite { get; set; }
         // the template variable this team's Player team ID is written to; null writes it under the team's own name
         public string CasterTeamVariable { get; set; }
+        // the Player team role, by name, the team gets in the view; null gives it Player's default
+        // team role, or View Admin for a team named Admin
+        public string PlayerTeamRoleName { get; set; }
         // its domain on the range, e.g. example-bank.com; a team and an organization carry the same range
         // fields, so one can become the other
         public string Domain { get; set; }
         public ICollection<TeamUserEntity> TeamUsers { get; set; } = new List<TeamUserEntity>();
         public virtual ICollection<CardTeamEntity> CardTeams { get; set; } = new HashSet<CardTeamEntity>();
         public virtual ICollection<PlayerApplicationTeamEntity> PlayerApplicationTeams { get; set; } = new HashSet<PlayerApplicationTeamEntity>();
+        public virtual ICollection<PlayerFileTeamEntity> PlayerFileTeams { get; set; } = new HashSet<PlayerFileTeamEntity>();
         public virtual ICollection<InvitationEntity> Invitations { get; set; } = new HashSet<InvitationEntity>();
         public virtual ICollection<UserTeamRoleEntity> UserTeamRoles { get; set; } = new HashSet<UserTeamRoleEntity>();
         public virtual ICollection<CiteActionEntity> CiteActions { get; set; } = new HashSet<CiteActionEntity>();

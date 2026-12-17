@@ -102,7 +102,7 @@ namespace Blueprint.Api.Services
                     var playerApplication = await playerApiClient.CreateApplicationAsync(addApplicationInformation.Application.ViewId, addApplicationInformation.Application, ct);
                     // create the Player Team Application
                     var applicationInstanceForm = new CreateApplicationInstanceCommand() {
-                        TeamId = addApplicationInformation.TeamId,
+                        TeamId = await IntegrationPlayerExtensions.GetPlayerTeamIdAsync(addApplicationInformation.TeamId, playerApiClient, blueprintContext, ct),
                         ApplicationId = playerApplication.Id,
                         DisplayOrder = addApplicationInformation.DisplayOrder
                     };

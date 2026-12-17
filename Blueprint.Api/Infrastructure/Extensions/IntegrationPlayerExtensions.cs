@@ -51,7 +51,7 @@ namespace Blueprint.Api.Infrastructure.Extensions
         // Create a Player View for this MSEL
         public static async Task CreateViewAsync(MselEntity msel, Guid? playerViewId, PlayerApiClient playerApiClient, BlueprintContext blueprintContext, CancellationToken ct)
         {
-            ViewForm viewForm = new ViewForm() {
+            var viewForm = new CreateViewCommand() {
                 Id = (Guid)msel.PlayerViewId,
                 Name = msel.Name,
                 Description = msel.Description,
@@ -85,7 +85,7 @@ namespace Blueprint.Api.Infrastructure.Extensions
             foreach (var team in teams)
             {
                 // create team in Player using the Blueprint team ID
-                var playerTeamForm = new TeamForm() {
+                var playerTeamForm = new CreateTeamCommand() {
                     Id = team.Id,
                     Name = team.Name,
                     RoleId = IsAdminTeam(team.Name) ? viewAdminRoleId : null
@@ -99,7 +99,7 @@ namespace Blueprint.Api.Infrastructure.Extensions
                     // if this user is not in Player, add it
                     if (!playerUserIds.Contains(user.Id))
                     {
-                        var newUser = new User() {
+                        var newUser = new CreateUserCommand() {
                             Id = user.Id,
                             Name = user.Name
                         };
@@ -144,7 +144,7 @@ namespace Blueprint.Api.Infrastructure.Extensions
                     PlayerApplicationUrls.Resolve(application.Url, msel, clientOptions));
                 var iconString = PlayerApplicationUrls.Resolve(application.Icon, msel, clientOptions);
 
-                var playerApplication = new Application() {
+                var applicationCommand = new CreateApplicationCommand() {
                     Name = application.Name,
                     Embeddable = application.Embeddable,
                     ViewId = (Guid)msel.PlayerViewId,
@@ -152,13 +152,13 @@ namespace Blueprint.Api.Infrastructure.Extensions
                     Icon = iconString,
                     LoadInBackground = application.LoadInBackground
                 };
-                playerApplication = await playerApiClient.CreateApplicationAsync((Guid)msel.PlayerViewId, playerApplication, ct);
+                var playerApplication = await playerApiClient.CreateApplicationAsync((Guid)msel.PlayerViewId, applicationCommand, ct);
 
                 // create the Player Team Applications sequentially to avoid overwhelming the API
                 var applicationTeams = allApplicationTeams.Where(apt => apt.PlayerApplicationId == application.Id).ToList();
                 foreach (var applicationTeam in applicationTeams)
                 {
-                    var applicationInstanceForm = new ApplicationInstanceForm() {
+                    var applicationInstanceForm = new CreateApplicationInstanceCommand() {
                         TeamId = applicationTeam.Team.Id,
                         ApplicationId = (Guid)playerApplication.Id,
                         DisplayOrder = applicationTeam.DisplayOrder
@@ -184,7 +184,7 @@ namespace Blueprint.Api.Infrastructure.Extensions
             {
                 try
                 {
-                    var playerUser = new User() { Id = user.Id, Name = user.Name };
+                    var playerUser = new CreateUserCommand() { Id = user.Id, Name = user.Name };
                     await playerApiClient.CreateUserAsync(playerUser, ct);
                 }
                 catch (System.Exception)

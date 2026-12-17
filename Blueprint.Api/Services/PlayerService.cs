@@ -121,7 +121,7 @@ namespace Blueprint.Api.Services
             var msel = await _context.Msels.SingleOrDefaultAsync(m => m.Id == application.MselId, ct);
             var url = ResolvePushable(msel, application.Url);
 
-            var playerApplication = new Application() {
+            var playerApplication = new CreateApplicationCommand() {
                 Name = application.Name,
                 Embeddable = application.Embeddable,
                 ViewId = (Guid)msel.PlayerViewId,

@@ -205,7 +205,7 @@ public class AutomationActionHandlerTests
 
         Assert.True(outcome.Succeeded);
         await player.Received(1).BroadcastToViewAsync(viewId,
-            Arg.Is<Player.Api.Client.Notification>(n => n.Text == "Move 2 begins"), Arg.Any<CancellationToken>());
+            Arg.Is<Player.Api.Client.SendViewNotificationCommand>(n => n.Text == "Move 2 begins"), Arg.Any<CancellationToken>());
     }
 
     [Fact]

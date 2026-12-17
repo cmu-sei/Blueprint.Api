@@ -156,19 +156,6 @@ public class PlayerServiceTests(DatabaseFixture fixture, BlueprintAppFactory fac
         Assert.Equal(team.Id, queued.TeamId);
     }
 
-    /// <summary>The queued application carries no id; Player's answer supplies it.</summary>
-    [Fact]
-    public async Task Push_QueuesAnApplicationWithNoIdOfItsOwn()
-    {
-        var msel = await Deployed();
-        var actor = await Actor().OnMsel(msel, Data.Enumerations.MselRole.Owner).SeedAsync();
-
-        var body = Application(msel.Id);
-        await Client(actor).PostAsJsonAsync(Push, body, JsonOptions, Ct);
-
-        Assert.Equal(Guid.Empty, Queued(body.Name).Application.Id);
-    }
-
     /// <summary>Push always asks for display order two.</summary>
     [Fact]
     public async Task Push_AlwaysAsksForDisplayOrderTwo()

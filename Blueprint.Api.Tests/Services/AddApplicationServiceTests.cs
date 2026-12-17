@@ -289,13 +289,13 @@ public class AddApplicationServiceTests(DatabaseFixture fixture) : DatabaseTestB
 
     /// <summary>
     /// A queue item as <c>PlayerService.PushApplication</c> builds one: a Player
-    /// <c>Application</c> already filled in, a blueprint team id, and a display order.
+    /// <c>CreateApplicationCommand</c> already filled in, a blueprint team id, and a display order.
     /// </summary>
     private static AddApplicationInformation Information(
         Guid? viewId = null, int displayOrder = 3) =>
         new()
         {
-            Application = new Application
+            Application = new CreateApplicationCommand
             {
                 Name = "Console",
                 Url = new Uri("http://console.example/"),

@@ -50,7 +50,7 @@ namespace Blueprint.Api.Automation.Handlers
             if (string.IsNullOrWhiteSpace(text))
                 throw new AutomationConfigurationException("The notification has no text.");
             var player = await _clients.PlayerAsync(ct);
-            await player.BroadcastToViewAsync(viewId, new Player.Api.Client.Notification { Text = text }, ct);
+            await player.BroadcastToViewAsync(viewId, new Player.Api.Client.SendViewNotificationCommand { Text = text }, ct);
             return new ActionOutcome($"Notification sent to Player view {viewId}.", true);
         }
 

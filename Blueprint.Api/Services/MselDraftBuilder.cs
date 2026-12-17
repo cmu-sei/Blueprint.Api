@@ -215,12 +215,12 @@ namespace Blueprint.Api.Services
                 }
             }
 
-            // with Steamfitter, STARTEX and ENDEX rows tell every participant in Player when play starts and stops,
+            // with Player, STARTEX and ENDEX rows tell every participant in Player when play starts and stops,
             // the move-boundary notifications the blueprint-ttx loader adds
             var rows = draft.Injects.ToList();
             var notifications = new Dictionary<MselDraftInject, (string Title, string Text)>();
             var titleField = MselDraftRules.TitleField(mselEntity);
-            if (mselEntity.UseSteamfitter)
+            if (mselEntity.UsePlayer)
             {
                 // the row the model wrote for a boundary, such as "ENDEX and hot wash", is that boundary rather than a second
                 // row beside it; it moves to the boundary's time, first of the rows there, and carries the notification
@@ -266,23 +266,23 @@ namespace Blueprint.Api.Services
                     // the push sends only the rows whose integration target names the application
                     if (mselEntity.UseGallery && ArticleFields.IsArticle(mselEntity, inject.Values))
                         scenarioEvent.IntegrationTarget = "Gallery";
+                    // the boundary row is first of its group, so the facilitator sends the notification from the Start
+                    // Move dialog when play reaches it, as a converted Steamfitter task first in its group is run
                     if (notifications.TryGetValue(inject, out var notification))
                     {
-                        scenarioEvent.IntegrationTarget = "Steamfitter";
-                        scenarioEvent.SteamfitterTaskId = Guid.NewGuid();
-                        scenarioEvent.SteamfitterTask = new SteamfitterTaskEntity
+                        scenarioEvent.AutomationTasks.Add(new AutomationTaskEntity
                         {
-                            Id = scenarioEvent.SteamfitterTaskId.Value,
+                            Id = Guid.NewGuid(),
+                            MselId = mselEntity.Id,
                             ScenarioEventId = scenarioEvent.Id,
                             Name = $"{notification.Title} notification",
                             Description = "Tells every participant in Player",
-                            TaskType = SteamfitterIntegrationType.Notification,
-                            Action = SteamfitterTaskAction.http_post,
-                            TriggerCondition = SteamfitterTaskTrigger.Time,
-                            ActionParameters = new Dictionary<string, string> { ["notificationText"] = notification.Text },
+                            Action = AutomationAction.player_notification,
+                            TriggerCondition = AutomationTrigger.Manual,
+                            ActionParameters = new Dictionary<string, string> { ["Text"] = notification.Text },
                             Iterations = 1,
                             UserExecutable = true
-                        };
+                        });
                     }
                     foreach (var dataField in mselEntity.DataFields)
                     {
@@ -475,7 +475,7 @@ namespace Blueprint.Api.Services
             }
 
             // in Player, as the blueprint-ttx loader sets it up: every team gets CITE, Gallery, the live MSEL view and the
-            // pages; exercise control also gets Steamfitter. The template's own applications reach the drafted teams too.
+            // pages; exercise control also gets the Facilitator View. The template's own applications reach the drafted teams too.
             if (mselEntity.UsePlayer)
             {
                 // the VM app and a map on it show the range's machines, which only a MSEL that builds them with Caster, and plays
@@ -543,11 +543,8 @@ namespace Blueprint.Api.Services
                         AddApplication(page == readInPage ? "Read-In" : page.Name, $"{{blueprintUrl}}/mselpage/{page.Id}{{theme}}", pageIcon, everyone, order);
                 }
                 AddApplication("Exercise Timeline", "{blueprintUrl}/msel/{blueprintMselId}/view{theme}", pageIcon, everyone, 6);
-                if (mselEntity.UseSteamfitter)
-                {
-                    AddApplication("Steamfitter Tasks", "{steamfitterUrl}/scenario/{steamfitterScenarioId}{theme}", "{steamfitterUrl}/assets/img/monkey_wrench.png", control, 9);
-                    AddApplication("Steamfitter Scenarios", "{steamfitterUrl}/?scenarioId={steamfitterScenarioId}&viewId={playerViewId}{theme}", "{steamfitterUrl}/assets/img/monkey_wrench.png", control, 10);
-                }
+                // where exercise control starts the moves and runs the automation tasks, which the Steamfitter apps were
+                AddApplication("Facilitator View", "{blueprintUrl}/facilitate?msel={blueprintMselId}{theme}", pageIcon, control, 9);
 
                 // Player opens on a team's first tab: CITE's dashboard where the MSEL uses CITE, whatever the template calls
                 // its CITE application, or else the read-in; the rest keep their order, numbered from 1 with no ties, since

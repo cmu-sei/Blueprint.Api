@@ -126,8 +126,8 @@ Rules:
 - Turning on an integration also needs what it works with, which you propose in the same changes, after it. Gallery: Blueprint adds the
   article columns (listed with the change), and you add the Gallery cards and give the injects that are articles a source type,
   sender, recipients, title, summary and card. CITE: choose a scoring model preset that fits (MissionImpact, Likelihood or Nciss),
-  or none to leave it to the planner; Blueprint gives the teams CITE team types. Player, Steamfitter and Caster need setting up on
-  their tabs afterwards, which say so.
+  or none to leave it to the planner; Blueprint gives the teams CITE team types. Player and Caster need setting up on their tabs
+  afterwards, which say so.
 - Add a column when the planner wants injects to carry something no column holds. Give it a short name, what it is for in
   description, and a type; a column whose values come from a fixed set is a String with options, in order. Then fill it on the
   injects that need it in the same proposal, keyed by the new name: column changes are applied before the injects.
@@ -682,7 +682,6 @@ Rules:
             switch (change.Integration)
             {
                 case "Player": msel.UsePlayer = true; break;
-                case "Steamfitter": msel.UseSteamfitter = true; break;
                 case "Caster": msel.UseCaster = true; break;
                 case "Gallery":
                 {
@@ -724,7 +723,6 @@ Rules:
             switch (integration)
             {
                 case "Player": msel.UsePlayer = true; break;
-                case "Steamfitter": msel.UseSteamfitter = true; break;
                 case "Caster": msel.UseCaster = true; break;
                 case "Gallery": msel.UseGallery = true; break;
                 case "Cite": msel.UseCite = true; break;
@@ -856,7 +854,7 @@ Rules:
             sb.AppendLine($"MSEL: {msel.Name}");
             if (!string.IsNullOrWhiteSpace(msel.Description))
                 sb.AppendLine($"Description: {DataValueDraftService.StripHtml(msel.Description)}");
-            sb.AppendLine($"Integrations on: {string.Join(", ", new[] { msel.UsePlayer ? "Player" : null, msel.UseGallery ? "Gallery" : null, msel.UseCite ? "Cite" : null, msel.UseSteamfitter ? "Steamfitter" : null, msel.UseCaster ? "Caster" : null }.Where(x => x != null).DefaultIfEmpty("none"))}" +
+            sb.AppendLine($"Integrations on: {string.Join(", ", new[] { msel.UsePlayer ? "Player" : null, msel.UseGallery ? "Gallery" : null, msel.UseCite ? "Cite" : null, msel.UseCaster ? "Caster" : null }.Where(x => x != null).DefaultIfEmpty("none"))}" +
                 (MselService.HasIntegrations(msel) ? " (pushed: integrations cannot change until it is pulled)" : ""));
             sb.AppendLine($"The planner may change: {access.Describe()}.");
 
@@ -1086,7 +1084,7 @@ Rules:
         public static readonly string[] Ops = [TeamAdd, TeamUpdate, OrganizationAdd, OrganizationUpdate, CardAdd, CardUpdate, CompetencyAdd, CompetencyRemove, MoveAdd, MoveUpdate, InjectAdd, InjectUpdate, ColumnAdd, ColumnUpdate, IntegrationAdd, PageAdd, PageUpdate, TechniqueAdd, NetworkAdd, NetworkUpdate, HostAdd, HostUpdate];
         /// <summary>How much of a page the model is shown; a longer page is shown cut short and cannot be edited here</summary>
         public const int MaxPageShown = 12000;
-        public static readonly string[] Integrations = ["Player", "Gallery", "Cite", "Steamfitter", "Caster"];
+        public static readonly string[] Integrations = ["Player", "Gallery", "Cite", "Caster"];
 
         /// <summary>Whether the MSEL has an integration on</summary>
         public static bool Uses(MselEntity msel, string integration) => integration switch
@@ -1094,7 +1092,6 @@ Rules:
             "Player" => msel.UsePlayer,
             "Gallery" => msel.UseGallery,
             "Cite" => msel.UseCite,
-            "Steamfitter" => msel.UseSteamfitter,
             "Caster" => msel.UseCaster,
             _ => false
         };

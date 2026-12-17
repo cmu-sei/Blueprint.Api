@@ -35,14 +35,14 @@ namespace Blueprint.Api.Infrastructure.Extensions
         private static readonly MselEntity CheckMsel = new()
         {
             Id = Guid.Empty, PlayerViewId = Guid.Empty, CiteEvaluationId = Guid.Empty, GalleryExhibitId = Guid.Empty,
-            SteamfitterScenarioId = Guid.Empty, CasterWorkspaceId = Guid.Empty
+            CasterWorkspaceId = Guid.Empty
         };
 
         /// <summary>The address Blueprint's own url placeholders stand in for while a template is checked.</summary>
         private static readonly ClientOptions CheckAddresses = new()
         {
             PlayerUiUrl = "https://player.check", CiteUiUrl = "https://cite.check", GalleryUiUrl = "https://gallery.check",
-            SteamfitterUiUrl = "https://steamfitter.check", CasterUiUrl = "https://caster.check",
+            CasterUiUrl = "https://caster.check",
             VmUiUrl = "https://vm.check", BlueprintUiUrl = "https://blueprint.check"
         };
 
@@ -115,7 +115,7 @@ namespace Blueprint.Api.Infrastructure.Extensions
         /// <summary>
         /// Why the push of <paramref name="msel"/> would not be able to send <paramref name="url"/>, filled in from
         /// this installation's UI addresses, or null when it can. The id of an integration the MSEL uses, which
-        /// the push assigns before it sends the applications (Player, CITE, Gallery, Steamfitter), stands in as an
+        /// the push assigns before it sends the applications (Player, CITE, Gallery), stands in as an
         /// empty guid until then. The Caster workspace is created after the applications are sent, and an unused
         /// integration never gets an id, so those placeholders stay as they are, as they will be when sent.
         /// </summary>
@@ -128,7 +128,6 @@ namespace Blueprint.Api.Infrastructure.Extensions
                 PlayerViewId = Pending(msel.UsePlayer, msel.PlayerViewId),
                 CiteEvaluationId = Pending(msel.UseCite, msel.CiteEvaluationId),
                 GalleryExhibitId = Pending(msel.UseGallery, msel.GalleryExhibitId),
-                SteamfitterScenarioId = Pending(msel.UseSteamfitter, msel.SteamfitterScenarioId),
                 CasterWorkspaceId = msel.CasterWorkspaceId
             };
             return ResolvedProblem(Resolve(url, pending, clientOptions));
@@ -155,13 +154,14 @@ namespace Blueprint.Api.Infrastructure.Extensions
                 ?.Replace("{blueprintMselId}", msel.Id.ToString())
                 .Replace("{citeEvaluationId}", msel.CiteEvaluationId.ToString())
                 .Replace("{galleryExhibitId}", msel.GalleryExhibitId.ToString())
-                .Replace("{steamfitterScenarioId}", msel.SteamfitterScenarioId.ToString())
+                // Steamfitter is no longer integrated: its placeholders come out empty
+                .Replace("{steamfitterScenarioId}", "")
                 .Replace("{casterWorkspaceId}", msel.CasterWorkspaceId.ToString())
                 .Replace("{playerViewId}", msel.PlayerViewId.ToString())
                 .Replace("{playerUrl}", clientOptions.PlayerUiUrl ?? "")
                 .Replace("{citeUrl}", clientOptions.CiteUiUrl ?? "")
                 .Replace("{galleryUrl}", clientOptions.GalleryUiUrl ?? "")
-                .Replace("{steamfitterUrl}", clientOptions.SteamfitterUiUrl ?? "")
+                .Replace("{steamfitterUrl}", "")
                 .Replace("{casterUrl}", clientOptions.CasterUiUrl ?? "")
                 .Replace("{vmUrl}", (clientOptions.VmUiUrl ?? "").TrimEnd('/'))
                 .Replace("{blueprintUrl}", clientOptions.BlueprintUiUrl ?? "");

@@ -233,13 +233,13 @@ public class MselDraftDesignEndpointTests(DatabaseFixture fixture, AiEnabledFact
     }
 
     /// <summary>
-    /// The push sends only rows whose integration target names the application: Gallery articles get Gallery; with
-    /// Steamfitter, STARTEX and ENDEX rows carry a Player notification each.
+    /// The push sends only rows whose integration target names the application: Gallery articles get Gallery. With
+    /// Player, STARTEX and ENDEX rows carry a Player notification task each, run by hand from the Start Move dialog.
     /// </summary>
     [Fact]
     public async Task Import_TargetsArticlesAtGalleryAndNotifiesAtStartexAndEndex()
     {
-        var template = await SeedTemplate(useCite: false, useGallery: true, useSteamfitter: true);
+        var template = await SeedTemplate(useCite: false, usePlayer: true, useGallery: true);
         var draft = JsonSerializer.Deserialize<MselDraft>(Draft(), JsonOptions);
         draft.Injects[0].Values["SourceType"] = "News";
         var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
@@ -249,20 +249,22 @@ public class MselDraftDesignEndpointTests(DatabaseFixture fixture, AiEnabledFact
         var mselId = (await Read<MselImportResult>(response)).Msel.Id;
         await using var db = NewContext();
         var title = await db.DataFields.SingleAsync(f => f.MselId == mselId && f.Name == "Title", Ct);
-        var events = await db.ScenarioEvents.Include(e => e.DataValues).Include(e => e.SteamfitterTask)
+        var events = await db.ScenarioEvents.Include(e => e.DataValues).Include(e => e.AutomationTasks).AsSplitQuery()
             .Where(e => e.MselId == mselId).OrderBy(e => e.DeltaSeconds).ThenBy(e => e.GroupOrder).ToListAsync(Ct);
         string Title(ScenarioEventEntity e) => e.DataValues.Single(v => v.DataFieldId == title.Id).Value;
         Assert.Equal(["STARTEX", "Outage", "Press call", "ENDEX"], events.Select(Title));
-        Assert.Equal(["Steamfitter", "Gallery", null, "Steamfitter"], events.Select(e => e.IntegrationTarget));
+        Assert.Equal([null, "Gallery", null, null], events.Select(e => e.IntegrationTarget));
         // STARTEX opens move 1, the first of play, 15 minutes after the doors open; ENDEX opens the hot wash after the 120 minutes of play
         Assert.Equal([15 * 60, 20 * 60, 85 * 60, 135 * 60], events.Select(e => e.DeltaSeconds));
-        var startex = events[0].SteamfitterTask;
-        Assert.Equal(SteamfitterIntegrationType.Notification, startex.TaskType);
-        Assert.Equal(SteamfitterTaskTrigger.Time, startex.TriggerCondition);
+        var startex = Assert.Single(events[0].AutomationTasks);
+        Assert.Equal(AutomationAction.player_notification, startex.Action);
+        Assert.Equal(AutomationTrigger.Manual, startex.TriggerCondition);
+        Assert.Equal(mselId, startex.MselId);
+        Assert.True(startex.Enabled);
         Assert.Equal("STARTEX notification", startex.Name);
-        Assert.StartsWith("STARTEX: the exercise has started.", startex.ActionParameters["notificationText"]);
-        Assert.StartsWith("ENDEX:", events[3].SteamfitterTask.ActionParameters["notificationText"]);
-        Assert.Null(events[1].SteamfitterTask);
+        Assert.StartsWith("STARTEX: the exercise has started.", startex.ActionParameters["Text"]);
+        Assert.StartsWith("ENDEX:", Assert.Single(events[3].AutomationTasks).ActionParameters["Text"]);
+        Assert.Empty(events[1].AutomationTasks);
     }
 
     /// <summary>
@@ -272,7 +274,7 @@ public class MselDraftDesignEndpointTests(DatabaseFixture fixture, AiEnabledFact
     [Fact]
     public async Task Import_UsesTheModelsOwnStartexAndEndexRows()
     {
-        var template = await SeedTemplate(useCite: false, useGallery: true, useSteamfitter: true);
+        var template = await SeedTemplate(useCite: false, usePlayer: true, useGallery: true);
         var draft = JsonSerializer.Deserialize<MselDraft>(Draft(), JsonOptions);
         draft.Injects.Add(new MselDraftInject { Minutes = 120, EventType = "Facilitation", Values = new Dictionary<string, string> { ["Title"] = "Feedback form" } });
         draft.Injects.Add(new MselDraftInject { Minutes = 120, EventType = "Facilitation", Values = new Dictionary<string, string> { ["Title"] = "ENDEX and hot wash" } });
@@ -284,15 +286,15 @@ public class MselDraftDesignEndpointTests(DatabaseFixture fixture, AiEnabledFact
         var mselId = (await Read<MselImportResult>(response)).Msel.Id;
         await using var db = NewContext();
         var title = await db.DataFields.SingleAsync(f => f.MselId == mselId && f.Name == "Title", Ct);
-        var events = await db.ScenarioEvents.Include(e => e.DataValues).Include(e => e.SteamfitterTask)
+        var events = await db.ScenarioEvents.Include(e => e.DataValues).Include(e => e.AutomationTasks).AsSplitQuery()
             .Where(e => e.MselId == mselId).OrderBy(e => e.DeltaSeconds).ThenBy(e => e.GroupOrder).ToListAsync(Ct);
         string Title(ScenarioEventEntity e) => e.DataValues.Single(v => v.DataFieldId == title.Id).Value;
         // one STARTEX and one ENDEX, each the model's own row, at the boundary's time with the notification
         Assert.Equal(["startex briefing", "Outage", "Press call", "Feedback form", "ENDEX and hot wash"], events.Select(Title));
         Assert.Equal(15 * 60, events[0].DeltaSeconds);
-        Assert.StartsWith("STARTEX:", events[0].SteamfitterTask.ActionParameters["notificationText"]);
-        Assert.StartsWith("ENDEX:", events[4].SteamfitterTask.ActionParameters["notificationText"]);
-        Assert.Null(events[3].SteamfitterTask);
+        Assert.StartsWith("STARTEX:", Assert.Single(events[0].AutomationTasks).ActionParameters["Text"]);
+        Assert.StartsWith("ENDEX:", Assert.Single(events[4].AutomationTasks).ActionParameters["Text"]);
+        Assert.Empty(events[3].AutomationTasks);
     }
 
     /// <summary>Copying a MSEL keeps a Player application that links to one of its pages pointing at the copy's page.</summary>
@@ -371,13 +373,12 @@ public class MselDraftDesignEndpointTests(DatabaseFixture fixture, AiEnabledFact
     }
 
     // a template with team BLUE and a Title column
-    private async Task<MselEntity> SeedTemplate(bool useCite, bool usePlayer = false, bool useGallery = false, bool useSteamfitter = false)
+    private async Task<MselEntity> SeedTemplate(bool useCite, bool usePlayer = false, bool useGallery = false)
     {
         var template = TestData.Msel(isTemplate: true);
         template.UseCite = useCite;
         template.UsePlayer = usePlayer;
         template.UseGallery = useGallery;
-        template.UseSteamfitter = useSteamfitter;
         var blue = TestData.Team(template.Id);
         blue.ShortName = "BLUE";
         await Seed(template, blue, TestData.DataField(template.Id, name: "Title", displayOrder: 1));

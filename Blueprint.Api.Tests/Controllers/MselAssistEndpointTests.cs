@@ -316,11 +316,11 @@ public class MselAssistEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
     {
         var (msel, _) = await SeedMsel();
         var owner = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Owner).SeedAsync();
-        Answer(new { reply = "On", changes = new object[] { new { op = "integration.add", integration = "Gallery" }, new { op = "integration.add", integration = "Steamfitter" } } });
+        Answer(new { reply = "On", changes = new object[] { new { op = "integration.add", integration = "Gallery" }, new { op = "integration.add", integration = "Player" } } });
 
-        var result = await Read<MselAssistResult>(await Ask(owner, msel.Id, "Use Gallery and Steamfitter"));
+        var result = await Read<MselAssistResult>(await Ask(owner, msel.Id, "Use Gallery and Player"));
         Assert.Contains("Turn on Gallery: left out, the MSEL already uses Gallery.", result.Warnings);
-        Assert.Equal("Turn on Steamfitter (set it up on its tab)", Assert.Single(result.Changes).Label);
+        Assert.Equal("Turn on Player (set it up on its tab)", Assert.Single(result.Changes).Label);
 
         await ReadBack(async db =>
         {
@@ -328,8 +328,8 @@ public class MselAssistEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
             stored.GalleryExhibitId = Guid.NewGuid();
             return await db.SaveChangesAsync(Ct);
         });
-        result = await Read<MselAssistResult>(await Ask(owner, msel.Id, "Use Steamfitter"));
-        Assert.Contains("Turn on Steamfitter: left out, the MSEL has been pushed, and its integrations change only after a pull.", result.Warnings);
+        result = await Read<MselAssistResult>(await Ask(owner, msel.Id, "Use Player"));
+        Assert.Contains("Turn on Player: left out, the MSEL has been pushed, and its integrations change only after a pull.", result.Warnings);
         Assert.Contains("(pushed: integrations cannot change until it is pulled)", _prompt);
     }
 
@@ -454,7 +454,7 @@ public class MselAssistEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
 
     /// <summary>
     /// A Gallery article the assistant adds, or a row an edit turns into one, gets a Gallery integration target, so the
-    /// push sends it; other targets on the row stay.
+    /// push sends it.
     /// </summary>
     [Fact]
     public async Task Apply_SendsTheArticlesItAddsOrMakesToGallery()
@@ -467,7 +467,6 @@ public class MselAssistEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
         var source = TestData.DataField(msel.Id, dataType: DataFieldType.SourceType, name: "Source Type", displayOrder: 3);
         source.GalleryArticleParameter = "SourceType";
         var existing = TestData.ScenarioEvent(msel.Id);
-        existing.IntegrationTarget = "Steamfitter";
         await Seed(title, details, source, existing, TestData.DataValue(title.Id, existing.Id, "Controller check"));
         var owner = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Owner).SeedAsync();
 
@@ -481,12 +480,12 @@ public class MselAssistEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
         var targets = await db.ScenarioEvents.Where(e => e.MselId == msel.Id).ToDictionaryAsync(e => e.DeltaSeconds, e => e.IntegrationTarget, Ct);
         Assert.Equal("Gallery", targets[30 * 60]);
         Assert.Null(targets[40 * 60]);
-        Assert.Equal("Steamfitter|Gallery", targets[existing.DeltaSeconds]);
+        Assert.Equal("Gallery", targets[existing.DeltaSeconds]);
     }
 
     /// <summary>
     /// Only an inject is a Gallery article: a facilitation row the assistant adds with a source type goes to no application,
-    /// and an edit that clears a controller's step's source type takes Gallery off it while its other targets stay.
+    /// and an edit that clears a controller's step's source type takes Gallery off it.
     /// </summary>
     [Fact]
     public async Task Apply_TakesGalleryOffARowThatIsNotAnArticle()
@@ -500,7 +499,7 @@ public class MselAssistEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
         source.GalleryArticleParameter = "SourceType";
         var step = TestData.ScenarioEvent(msel.Id);
         step.ScenarioEventType = EventType.Facilitation;
-        step.IntegrationTarget = "Steamfitter|Gallery";
+        step.IntegrationTarget = "Gallery";
         await Seed(title, details, source, step, TestData.DataValue(title.Id, step.Id, "EXCON: collect the assessment"), TestData.DataValue(source.Id, step.Id, "Orders"));
         var owner = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Owner).SeedAsync();
 
@@ -512,7 +511,7 @@ public class MselAssistEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
         await using var db = NewContext();
         var targets = await db.ScenarioEvents.Where(e => e.MselId == msel.Id).ToDictionaryAsync(e => e.DeltaSeconds, e => e.IntegrationTarget, Ct);
         Assert.Null(targets[50 * 60]);
-        Assert.Equal("Steamfitter", targets[step.DeltaSeconds]);
+        Assert.Null(targets[step.DeltaSeconds]);
     }
 
     private Task<HttpResponseMessage> Apply(TestActor actor, Guid mselId, params MselChange[] changes) =>

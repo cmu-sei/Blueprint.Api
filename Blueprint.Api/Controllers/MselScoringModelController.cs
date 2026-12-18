@@ -49,6 +49,28 @@ namespace Blueprint.Api.Controllers
         }
 
         /// <summary>
+        /// Gets the CITE scoring model a Msel links, as CITE has it now
+        /// </summary>
+        /// <remarks>
+        /// Reads the linked CITE scoring model as the caller, in the shape of a Msel's own scoring model, to show it.
+        /// Nothing is stored. A Msel that links no CITE scoring model answers 204. Open to the Msel's contributors and
+        /// ViewMsels, as its own scoring model is; the caller must also be able to view the model in CITE.
+        /// </remarks>
+        /// <param name="id">The id of the Msel</param>
+        /// <param name="ct"></param>
+        [HttpGet("msels/{id}/scoringmodel/linked")]
+        [ProducesResponseType(typeof(MselScoringModel), (int)HttpStatusCode.OK)]
+        [ProducesResponseType((int)HttpStatusCode.NoContent)]
+        [SwaggerOperation(OperationId = "getMselLinkedScoringModel")]
+        public async Task<IActionResult> GetLinked(Guid id, CancellationToken ct)
+        {
+            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.ViewMsels], ct);
+            var hasCreateMselsPermission = await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct);
+            var linked = await _mselScoringModelService.GetLinkedAsync(id, hasSystemPermission, hasCreateMselsPermission, ct);
+            return linked == null ? NoContent() : Ok(linked);
+        }
+
+        /// <summary>
         /// Replaces the scoring model a Msel authors itself
         /// </summary>
         /// <remarks>

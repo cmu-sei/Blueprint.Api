@@ -22,6 +22,7 @@ namespace Blueprint.Api.Services
     public interface IMselScoringModelService
     {
         Task<MselScoringModel> GetAsync(Guid mselId, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct);
+        Task<MselScoringModel> GetLinkedAsync(Guid mselId, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct);
         Task<MselScoringModel> ReplaceAsync(Guid mselId, MselScoringModel scoringModel, bool hasSystemPermission, CancellationToken ct);
         Task<MselScoringModel> CreateFromPresetAsync(Guid mselId, ScoringModelPreset preset, bool hasSystemPermission, CancellationToken ct);
         Task<MselScoringModel> CopyFromCiteAsync(Guid mselId, Guid citeScoringModelId, bool hasSystemPermission, CancellationToken ct);
@@ -58,6 +59,32 @@ namespace Blueprint.Api.Services
 
             var model = await LoadAsync(mselId, ct);
             return model?.ToMselScoringModel();
+        }
+
+        // the linked CITE model as CITE has it now, read as the user in the shape of a MSEL's own, and not stored
+        public async Task<MselScoringModel> GetLinkedAsync(Guid mselId, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct)
+        {
+            var msel = await _context.Msels.AsNoTracking().Where(m => m.Id == mselId)
+                .Select(m => new { m.CiteScoringModelId }).SingleOrDefaultAsync(ct)
+                ?? throw new EntityNotFoundException<MselEntity>();
+            var citeScoringModelId = msel.CiteScoringModelId;
+            // the planners' material, as the MSEL's own model is
+            if (!hasSystemPermission && !(await MselContributorRequirement.IsMet(_user.GetId(), mselId, hasCreateMselsPermission, _context)))
+                throw new ForbiddenException();
+            if (citeScoringModelId == null)
+                return null;
+
+            var citeModel = await CiteScoringModelAccess.GetViewableAsync(_citeApiClient, (Guid)citeScoringModelId, ct);
+            var model = CiteScoringModelConverter.FromCite(citeModel);
+            // the copy has no ids, which a page tells its categories and options apart by
+            model.MselId = mselId;
+            foreach (var category in model.Categories)
+            {
+                category.Id = Guid.NewGuid();
+                foreach (var option in category.Options)
+                    option.Id = Guid.NewGuid();
+            }
+            return model.ToMselScoringModel();
         }
 
         public async Task<MselScoringModel> ReplaceAsync(Guid mselId, MselScoringModel scoringModel, bool hasSystemPermission, CancellationToken ct)

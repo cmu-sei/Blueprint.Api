@@ -54,22 +54,50 @@ namespace Blueprint.Api.Controllers
         }
 
         /// <summary>
+        /// Gets the Caster directory a Msel links, as Caster has it now
+        /// </summary>
+        /// <remarks>
+        /// Reads the linked directory from Caster as the caller, in the shape of the copy a Msel carries: the project,
+        /// the directories from the project's root down to it with their shared files, and the directory's own
+        /// contents. Nothing is stored. A Msel that links no directory answers 204. The caller must be able to view
+        /// the directory and its project in Caster. File contents are included only for EditMsels, the Msel's owner
+        /// and its editors, since a workspace's files can hold credentials; other contributors get the paths alone.
+        /// </remarks>
+        /// <param name="id">The id of the Msel</param>
+        /// <param name="ct"></param>
+        [HttpGet("msels/{id}/caster/directory")]
+        [ProducesResponseType(typeof(MselCasterExport), (int)HttpStatusCode.OK)]
+        [ProducesResponseType((int)HttpStatusCode.NoContent)]
+        [SwaggerOperation(OperationId = "getMselCasterDirectory")]
+        public async Task<IActionResult> GetLinked(Guid id, CancellationToken ct)
+        {
+            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.ViewMsels], ct);
+            var hasCreateMselsPermission = await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct);
+            var hasEditMselsPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
+            var linked = await _casterExportService.GetLinkedAsync(id, hasSystemPermission, hasCreateMselsPermission, hasEditMselsPermission, ct);
+            return linked == null ? NoContent() : Ok(linked);
+        }
+
+        /// <summary>
         /// Copies a Msel's Caster directory into the Msel
         /// </summary>
         /// <remarks>
-        /// Exports the Msel's linked Caster directory, and the directories above it, as the caller, and stores the
-        /// copy in place of any the Msel had. The caller must be able to view the directory and its project in
-        /// Caster. Open to EditMsels, the Msel's owner and its editors. Not while the Msel is pushed.
+        /// Exports a Caster directory, and the directories above it, as the caller, and stores the copy in place of
+        /// any the Msel had. Given a directory, it copies that one and unlinks the Msel's, so the Msel stores its
+        /// topology in Blueprint and its push imports the copy into Caster. Without one, it copies the linked
+        /// directory, which stays linked. The caller must be able to view the directory and its project in Caster.
+        /// Open to EditMsels, the Msel's owner and its editors. Not while the Msel is pushed.
         /// </remarks>
         /// <param name="id">The id of the Msel</param>
+        /// <param name="directoryId">The Caster directory to store in the Msel, in place of its link</param>
         /// <param name="ct"></param>
         [HttpPost("msels/{id}/caster/export")]
         [ProducesResponseType(typeof(MselCasterExport), (int)HttpStatusCode.OK)]
         [SwaggerOperation(OperationId = "captureMselCasterExport")]
-        public async Task<IActionResult> Capture(Guid id, CancellationToken ct)
+        public async Task<IActionResult> Capture(Guid id, [FromQuery] Guid? directoryId, CancellationToken ct)
         {
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
-            var export = await _casterExportService.CaptureAsync(id, hasSystemPermission, ct);
+            var export = await _casterExportService.CaptureAsync(id, directoryId, hasSystemPermission, ct);
             return Ok(export);
         }
 

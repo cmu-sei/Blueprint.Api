@@ -30,7 +30,8 @@ namespace Blueprint.Api.Services
     public interface ICasterExportService
     {
         Task<MselCasterExport> GetAsync(Guid mselId, bool hasSystemPermission, bool hasCreateMselsPermission, bool hasEditMselsPermission, CancellationToken ct);
-        Task<MselCasterExport> CaptureAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
+        Task<MselCasterExport> GetLinkedAsync(Guid mselId, bool hasSystemPermission, bool hasCreateMselsPermission, bool hasEditMselsPermission, CancellationToken ct);
+        Task<MselCasterExport> CaptureAsync(Guid mselId, Guid? directoryId, bool hasSystemPermission, CancellationToken ct);
         Task<MselCasterImportResult> ImportAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
         Task<MselCasterImportResult> ImportForPushAsync(MselEntity msel, CancellationToken ct);
         Task DeleteAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
@@ -91,12 +92,38 @@ namespace Blueprint.Api.Services
             return await ToViewModelAsync(export, [], includeContents, ct);
         }
 
-        public async Task<MselCasterExport> CaptureAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct)
+        // The linked directory as Caster has it now, read as the user and in the copy's shape, and not stored
+        public async Task<MselCasterExport> GetLinkedAsync(Guid mselId, bool hasSystemPermission, bool hasCreateMselsPermission, bool hasEditMselsPermission, CancellationToken ct)
+        {
+            await CheckContributorAsync(mselId, hasSystemPermission, hasCreateMselsPermission, ct);
+            var directoryId = await _context.Msels.Where(m => m.Id == mselId).Select(m => m.CasterDirectoryId).SingleAsync(ct);
+            if (directoryId == null)
+                return null;
+            var (export, _) = await ReadFromCasterAsync((Guid)directoryId, false, ct);
+            export.MselId = mselId;
+            // as for the copy: a workspace's files can hold credentials
+            var userId = _user.GetId();
+            var includeContents = hasEditMselsPermission ||
+                await MselOwnerRequirement.IsMet(userId, mselId, _context) ||
+                await MselEditorRequirement.IsMet(userId, mselId, _context);
+            return await ToViewModelAsync(export, [], includeContents, ct);
+        }
+
+        // With a directory, the copy is the MSEL's own: that directory is copied and the MSEL links none, so the push
+        // imports the copy. Without one, the linked directory is copied and stays linked.
+        public async Task<MselCasterExport> CaptureAsync(Guid mselId, Guid? directoryId, bool hasSystemPermission, CancellationToken ct)
         {
             var msel = await GetEditableMselAsync(mselId, hasSystemPermission, ct);
-            if (msel.CasterDirectoryId == null)
-                throw new ConflictException("The MSEL has no Caster directory to copy. Select its Caster directory first.");
-            var (export, warnings) = await CaptureFromCasterAsync(msel, ct);
+            var sourceId = directoryId ?? msel.CasterDirectoryId
+                ?? throw new ConflictException("The MSEL has no Caster directory to copy. Select its Caster directory first.");
+            if (directoryId != null)
+            {
+                // saved with the copy, in one transaction, so a failed copy leaves the link
+                msel.CasterDirectoryId = null;
+                msel.ModifiedBy = _user.GetId();
+                msel.DateModified = DateTime.UtcNow;
+            }
+            var (export, warnings) = await CaptureFromCasterAsync(msel, sourceId, ct);
             return await ToViewModelAsync(export, warnings, true, ct);
         }
 
@@ -113,7 +140,7 @@ namespace Blueprint.Api.Services
                 return;
             try
             {
-                await CaptureFromCasterAsync(msel, ct);
+                await CaptureFromCasterAsync(msel, (Guid)msel.CasterDirectoryId, ct);
             }
             catch (System.Exception ex) when (!ct.IsCancellationRequested)
             {
@@ -237,12 +264,11 @@ namespace Blueprint.Api.Services
                 .ToList();
 
         /// <summary>
-        /// Copies the MSEL's Caster directory into the MSEL, in place of any copy it had, and saves it. Reads
-        /// Caster with the user's own token, so the user must be able to view the directory and its project.
+        /// Reads a Caster directory, the directories above it and their shared files, and Caster's export of it, as
+        /// the user. Saves nothing. Only a copy needs the designs, which it cannot carry, warned about.
         /// </summary>
-        private async Task<(MselCasterExportEntity Export, List<string> Warnings)> CaptureFromCasterAsync(MselEntity msel, CancellationToken ct)
+        private async Task<(MselCasterExportEntity Export, List<string> Warnings)> ReadFromCasterAsync(Guid directoryId, bool warnOfDesigns, CancellationToken ct)
         {
-            var directoryId = (Guid)msel.CasterDirectoryId;
             var warnings = new List<string>();
             var export = new MselCasterExportEntity();
             try
@@ -286,7 +312,7 @@ namespace Blueprint.Api.Services
                 }
 
                 // an export does not carry designs, which a run also reads
-                foreach (var directory in chain)
+                foreach (var directory in warnOfDesigns ? chain : [])
                 {
                     try
                     {
@@ -314,8 +340,18 @@ namespace Blueprint.Api.Services
             }
             catch (ApiException ex)
             {
-                throw new ConflictException($"Caster answered {ex.StatusCode} while exporting directory {directoryId}, so nothing was copied. {CasterProblem(ex)}".TrimEnd());
+                throw new ConflictException($"Caster answered {ex.StatusCode} while reading directory {directoryId}. {CasterProblem(ex)}".TrimEnd());
             }
+            return (export, warnings);
+        }
+
+        /// <summary>
+        /// Copies the MSEL's Caster directory into the MSEL, in place of any copy it had, and saves it. Reads
+        /// Caster with the user's own token, so the user must be able to view the directory and its project.
+        /// </summary>
+        private async Task<(MselCasterExportEntity Export, List<string> Warnings)> CaptureFromCasterAsync(MselEntity msel, Guid directoryId, CancellationToken ct)
+        {
+            var (export, warnings) = await ReadFromCasterAsync(directoryId, true, ct);
             if (export.Archive.Length > MaxArchiveBytes)
                 throw new ConflictException($"The Caster directory's export is {export.Archive.Length / (1024 * 1024)} MB, more than the {MaxArchiveBytes / (1024 * 1024)} MB a MSEL can carry.");
 

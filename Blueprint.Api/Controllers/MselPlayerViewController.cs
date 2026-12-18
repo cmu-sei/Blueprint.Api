@@ -52,21 +52,47 @@ namespace Blueprint.Api.Controllers
         /// Stores a Msel's Player view template in the Msel
         /// </summary>
         /// <remarks>
-        /// Reads the view template the Msel links from Player, as the caller, and replaces the Msel's Player applications
-        /// and files with its own. Its teams become the Msel teams of the same names, which are added where the Msel
+        /// Reads a view template from Player, as the caller, the one given or else the one the Msel links, and replaces
+        /// the Msel's Player applications and files with its own. Its teams become the Msel teams of the same names, which are added where the Msel
         /// has none, with their Player roles and members; the Msel keeps its other teams. The template is then
         /// unlinked, so the Msel deploys what it stored. Open to EditMsels, the Msel's owner and its editors. Not while
         /// the Msel is pushed.
         /// </remarks>
         /// <param name="id">The id of the Msel</param>
+        /// <param name="templateId">The view template to store, in place of the one the Msel links</param>
         /// <param name="ct"></param>
         [HttpPost("msels/{id}/player/store")]
         [ProducesResponseType(typeof(Msel), (int)HttpStatusCode.OK)]
         [SwaggerOperation(OperationId = "storeMselPlayerViewTemplate")]
-        public async Task<IActionResult> Store(Guid id, CancellationToken ct)
+        public async Task<IActionResult> Store(Guid id, [FromQuery] Guid? templateId, CancellationToken ct)
         {
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
-            await _playerViewTemplateService.StoreAsync(id, hasSystemPermission, ct);
+            await _playerViewTemplateService.StoreAsync(id, templateId, hasSystemPermission, ct);
+            return Ok(await _mselService.GetAsync(id, true, ct));
+        }
+
+        /// <summary>
+        /// Deletes the Player view a Msel stores
+        /// </summary>
+        /// <remarks>
+        /// Deletes what the Msel stores of its Player view, as when it is set to link a view template instead: by
+        /// default its Player applications, with their team instances, and its Player files, while its teams, their
+        /// Player roles and members stay. Each can be kept or deleted. Deleting the teams also deletes everything the
+        /// Msel gives them, such as their cards, CITE actions and duties, and invitations. Open to EditMsels, the Msel's
+        /// owner and its editors; only EditMsels and the owner may delete the teams. Not while the Msel is pushed.
+        /// </remarks>
+        /// <param name="id">The id of the Msel</param>
+        /// <param name="applications">Whether to delete the Msel's Player applications</param>
+        /// <param name="files">Whether to delete the Msel's Player files</param>
+        /// <param name="teams">Whether to delete the Msel's teams, with their Player roles and members</param>
+        /// <param name="ct"></param>
+        [HttpDelete("msels/{id}/player/store")]
+        [ProducesResponseType(typeof(Msel), (int)HttpStatusCode.OK)]
+        [SwaggerOperation(OperationId = "deleteMselPlayerViewStore")]
+        public async Task<IActionResult> DeleteStore(Guid id, CancellationToken ct, [FromQuery] bool applications = true, [FromQuery] bool files = true, [FromQuery] bool teams = false)
+        {
+            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
+            await _playerViewTemplateService.DeleteStoredAsync(id, applications, files, teams, hasSystemPermission, ct);
             return Ok(await _mselService.GetAsync(id, true, ct));
         }
     }

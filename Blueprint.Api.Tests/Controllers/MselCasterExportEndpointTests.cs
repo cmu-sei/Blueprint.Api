@@ -545,6 +545,198 @@ public class MselCasterExportEndpointTests(DatabaseFixture fixture, BlueprintApp
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
     }
 
+    /// <summary>
+    /// A directory named in the request is copied, and the MSEL stops linking its directory, in the same save, so the
+    /// push imports the copy.
+    /// </summary>
+    [Fact]
+    public async Task Capture_OfANamedDirectory_CopiesItAndUnlinksTheMsel()
+    {
+        var chain = ArrangeChain();
+        var linked = Guid.NewGuid();
+        var msel = await SeedMsel(directoryId: linked);
+
+        var copy = await ReadAsync<MselCasterExport>(await RootClient.PostAsync(CaptureRoute(msel, chain.Target), null, Ct), JsonOptions);
+
+        Assert.Equal(chain.Target, copy.SourceDirectoryId);
+        var stored = await ReadBack(db => db.Msels.SingleAsync(m => m.Id == msel.Id, Ct));
+        Assert.Null(stored.CasterDirectoryId);
+        Assert.Equal(Root.Id, stored.ModifiedBy);
+        Assert.Equal(chain.Target, await ReadBack(db => db.MselCasterExports.Where(e => e.MselId == msel.Id).Select(e => e.SourceDirectoryId).SingleAsync(Ct)));
+        await Factory.Caster.DidNotReceive().GetDirectoryAsync(linked, Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>A named directory needs no link, so a MSEL that links none can store one.</summary>
+    [Fact]
+    public async Task Capture_OfANamedDirectory_ForAMselThatLinksNone_StoresIt()
+    {
+        var chain = ArrangeChain();
+        var msel = await SeedMsel();
+
+        var response = await RootClient.PostAsync(CaptureRoute(msel, chain.Target), null, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(await HasCopy(msel.Id));
+        Assert.Null((await ReadBack(db => db.Msels.SingleAsync(m => m.Id == msel.Id, Ct))).CasterDirectoryId);
+    }
+
+    /// <summary>Without a directory, the linked one is copied and stays linked, as a MSEL file download does.</summary>
+    [Fact]
+    public async Task Capture_OfTheLinkedDirectory_KeepsTheLink()
+    {
+        var chain = ArrangeChain();
+        var msel = await SeedMsel(directoryId: chain.Target);
+
+        await RootClient.PostAsync(Route(msel), null, Ct);
+
+        Assert.True(await HasCopy(msel.Id));
+        Assert.Equal(chain.Target, (await ReadBack(db => db.Msels.SingleAsync(m => m.Id == msel.Id, Ct))).CasterDirectoryId);
+    }
+
+    /// <summary>A named directory Caster will not copy leaves the MSEL linked to its own, with its old copy.</summary>
+    [Fact]
+    public async Task Capture_OfANamedDirectoryCasterRefuses_Is403AndKeepsTheLinkAndTheCopy()
+    {
+        var refused = Guid.NewGuid();
+        Factory.Caster.RefusesDirectory(refused);
+        var linked = Guid.NewGuid();
+        var msel = await SeedMsel(withCopy: true, directoryId: linked);
+
+        var response = await RootClient.PostAsync(CaptureRoute(msel, refused), null, Ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(linked, (await ReadBack(db => db.Msels.SingleAsync(m => m.Id == msel.Id, Ct))).CasterDirectoryId);
+        Assert.Equal("Topology", await ReadBack(db => db.MselCasterExports.Where(e => e.MselId == msel.Id).Select(e => e.ProjectName).SingleAsync(Ct)));
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // GET msels/{id}/caster/directory
+    // ---------------------------------------------------------------------------------------------
+
+    /// <summary>A MSEL that links no directory answers 204, and Caster is not asked.</summary>
+    [Fact]
+    public async Task Linked_ForAMselThatLinksNoDirectory_Is204()
+    {
+        var msel = await SeedMsel(withCopy: true);
+        Factory.Caster.ClearReceivedCalls();
+
+        var response = await RootClient.GetAsync(LinkedRoute(msel), Ct);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Empty(Factory.Caster.ReceivedCalls());
+    }
+
+    /// <summary>
+    /// The linked directory is read from Caster in the copy's shape: the chain from the root with the shared files of
+    /// the ones above, and the directory's own contents. Nothing is stored, and the designs a copy warns of are not read.
+    /// </summary>
+    [Fact]
+    public async Task Linked_AnswersTheDirectoryAsCasterHasIt_AndStoresNothing()
+    {
+        var chain = ArrangeChain();
+        var msel = await SeedMsel(directoryId: chain.Target);
+
+        var linked = await ReadAsync<MselCasterExport>(await RootClient.GetAsync(LinkedRoute(msel), Ct), JsonOptions);
+
+        Assert.Equal(msel.Id, linked.MselId);
+        Assert.Equal("Topology", linked.ProjectName);
+        Assert.Equal(chain.Target, linked.SourceDirectoryId);
+        Assert.Equal([("Root", 0), ("Range", 1)], linked.Directories.Select(d => (d.Name, d.Level)));
+        var shared = Assert.Single(linked.Directories[0].Files);
+        Assert.Equal(("providers.tf", "terraform {}"), (shared.Name, shared.Content));
+        Assert.Equal(["main.tf"], linked.Entries.Select(e => e.Path));
+        Assert.True(linked.ContentsIncluded);
+        Assert.Empty(linked.Warnings);
+        Assert.False(await HasCopy(msel.Id));
+        await Factory.Caster.DidNotReceive().GetDesignsByDirectoryAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>A stored copy is left as it was: the read answers the directory, not the copy.</summary>
+    [Fact]
+    public async Task Linked_OfAMselWithACopy_LeavesTheCopyAsItWas()
+    {
+        var chain = ArrangeChain();
+        var msel = await SeedMsel(withCopy: true, directoryId: chain.Target);
+        var before = await ReadBack(db => db.MselCasterExports.Where(e => e.MselId == msel.Id).Select(e => e.DateExported).SingleAsync(Ct));
+
+        var linked = await ReadAsync<MselCasterExport>(await RootClient.GetAsync(LinkedRoute(msel), Ct), JsonOptions);
+
+        Assert.Equal(["main.tf"], linked.Entries.Select(e => e.Path));
+        Assert.Equal(before, await ReadBack(db => db.MselCasterExports.Where(e => e.MselId == msel.Id).Select(e => e.DateExported).SingleAsync(Ct)));
+    }
+
+    /// <summary>As with the copy, a contributor who may not change it gets the paths without their contents.</summary>
+    [Theory]
+    [InlineData(MselRole.Approver)]
+    [InlineData(MselRole.Viewer)]
+    public async Task Linked_ForAContributorWhoIsNotAnOwnerOrEditor_AnswersThePathsWithoutContents(MselRole role)
+    {
+        var chain = ArrangeChain();
+        var msel = await SeedMsel(directoryId: chain.Target);
+        var actor = await Actor().OnMsel(msel, role).SeedAsync();
+
+        var linked = await ReadAsync<MselCasterExport>(await Client(actor).GetAsync(LinkedRoute(msel), Ct), JsonOptions);
+
+        Assert.False(linked.ContentsIncluded);
+        Assert.All(linked.Entries, e => Assert.Null(e.Content));
+        Assert.Null(Assert.Single(linked.Directories[0].Files).Content);
+    }
+
+    [Theory]
+    [InlineData(MselRole.Owner)]
+    [InlineData(MselRole.Editor)]
+    public async Task Linked_ForAnOwnerOrEditorOfTheMsel_AnswersTheContents(MselRole role)
+    {
+        var chain = ArrangeChain();
+        var msel = await SeedMsel(directoryId: chain.Target);
+        var actor = await Actor().OnMsel(msel, role).SeedAsync();
+
+        var linked = await ReadAsync<MselCasterExport>(await Client(actor).GetAsync(LinkedRoute(msel), Ct), JsonOptions);
+
+        Assert.True(linked.ContentsIncluded);
+        Assert.Equal("terraform {}", Assert.Single(linked.Directories[0].Files).Content);
+    }
+
+    /// <summary>A viewer of another MSEL is refused, and Caster is not asked.</summary>
+    [Fact]
+    public async Task Linked_ForAViewerOfAnotherMsel_Is403()
+    {
+        var chain = ArrangeChain();
+        var msel = await SeedMsel(directoryId: chain.Target);
+        var actor = await Actor().OnNewMsel(MselRole.Viewer).SeedAsync();
+        Factory.Caster.ClearReceivedCalls();
+
+        var response = await Client(actor).GetAsync(LinkedRoute(msel), Ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Empty(Factory.Caster.ReceivedCalls());
+    }
+
+    /// <summary>A directory Caster does not show the caller, or no longer has, is a 403 naming it.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task Linked_OfADirectoryCasterRefuses_Is403(HttpStatusCode casterAnswer)
+    {
+        var directoryId = Guid.NewGuid();
+        Factory.Caster.RefusesDirectory(directoryId, casterAnswer);
+        var msel = await SeedMsel(directoryId: directoryId);
+
+        var response = await RootClient.GetAsync(LinkedRoute(msel), Ct);
+
+        Assert.Equal(
+            $"Caster directory {directoryId} does not exist or you cannot view it, its project and its parent directories in Caster.",
+            (await AssertJsonError<ApiError>(HttpStatusCode.Forbidden, response)).Title);
+    }
+
+    [Fact]
+    public async Task Linked_ForAMselThatIsNotThere_Is404()
+    {
+        var response = await RootClient.GetAsync($"api/msels/{Guid.NewGuid()}/caster/directory", Ct);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
     // ---------------------------------------------------------------------------------------------
     // POST msels/{id}/caster/export/import
     // ---------------------------------------------------------------------------------------------
@@ -1133,6 +1325,10 @@ public class MselCasterExportEndpointTests(DatabaseFixture fixture, BlueprintApp
     };
 
     private static string Route(MselEntity msel) => $"api/msels/{msel.Id}/caster/export";
+
+    private static string CaptureRoute(MselEntity msel, Guid directoryId) => $"{Route(msel)}?directoryId={directoryId}";
+
+    private static string LinkedRoute(MselEntity msel) => $"api/msels/{msel.Id}/caster/directory";
 
     private static string TeamVariablesRoute(MselEntity msel) => $"api/msels/{msel.Id}/caster/team-variables";
 

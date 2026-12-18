@@ -825,6 +825,145 @@ public class MselScoringModelEndpointTests(DatabaseFixture fixture, BlueprintApp
     }
 
     // ---------------------------------------------------------------------------------------------
+    // GET msels/{id}/scoringmodel/linked
+    // ---------------------------------------------------------------------------------------------
+
+    /// <summary>A MSEL that links no CITE model answers 204, and CITE is not asked.</summary>
+    [Fact]
+    public async Task Linked_ForAMselThatLinksNoCiteModel_Is204()
+    {
+        var msel = await SeedMsel(withModel: true, adjust: m => m.UseCite = true);
+        Factory.Cite.ClearReceivedCalls();
+
+        var response = await RootClient.GetAsync($"{Route(msel)}/linked", Ct);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Empty(Factory.Cite.ReceivedCalls());
+    }
+
+    /// <summary>
+    /// The linked model is read from CITE in the shape of a MSEL's own, in display order, each category and option
+    /// with an id of its own for a page to tell them apart, and nothing is stored.
+    /// </summary>
+    [Fact]
+    public async Task Linked_AnswersTheCiteModelAsAMselsOwn_AndStoresNothing()
+    {
+        var citeId = Guid.NewGuid();
+        var msel = await SeedMsel(adjust: m => { m.UseCite = true; m.CiteScoringModelId = citeId; m.CiteScoringModelName = "Linked"; });
+        Factory.Cite.GetScoringModelAsync(citeId, Arg.Any<CancellationToken>()).Returns(new ScoringModel
+        {
+            Id = citeId,
+            Description = "Linked Model",
+            CalculationEquation = "{sum}",
+            RightSideDisplay = RightSideDisplay.ScoreSummary,
+            ScoringCategories =
+            [
+                new ScoringCategory
+                {
+                    DisplayOrder = 2, Description = "Second", MoveNumberFirstDisplay = 0, MoveNumberLastDisplay = 9,
+                    ScoringOptionSelection = ScoringOptionSelection.Single,
+                    ScoringOptions =
+                    [
+                        new ScoringOption { DisplayOrder = 2, Description = "High", Value = 10 },
+                        new ScoringOption { DisplayOrder = 1, Description = "Low", Value = 1 }
+                    ]
+                },
+                new ScoringCategory
+                {
+                    DisplayOrder = 1, Description = "First", MoveNumberFirstDisplay = 0, MoveNumberLastDisplay = 9,
+                    ScoringOptionSelection = ScoringOptionSelection.Multiple,
+                    ScoringOptions = [new ScoringOption { DisplayOrder = 1, Description = "Only", Value = 5 }]
+                }
+            ]
+        });
+
+        var response = await RootClient.GetAsync($"{Route(msel)}/linked", Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var linked = await ReadAsync<MselScoringModel>(response, JsonOptions);
+        Assert.Equal(("Linked Model", "{sum}", CiteRightSideDisplay.ScoreSummary), (linked.Description, linked.CalculationEquation, linked.RightSideDisplay));
+        Assert.Equal(["First", "Second"], linked.Categories.Select(c => c.Description));
+        Assert.Equal(["Low", "High"], linked.Categories[1].Options.Select(o => o.Description));
+        var ids = linked.Categories.Select(c => c.Id).Concat(linked.Categories.SelectMany(c => c.Options).Select(o => o.Id)).ToList();
+        Assert.Equal(5, ids.Count);
+        Assert.DoesNotContain(Guid.Empty, ids);
+        Assert.Equal(ids.Count, ids.Distinct().Count());
+        Assert.False(await ReadBack(db => db.MselScoringModels.AnyAsync(m => m.MselId == msel.Id, Ct)));
+        Assert.Equal(citeId, (await ReadBack(db => db.Msels.SingleAsync(m => m.Id == msel.Id, Ct))).CiteScoringModelId);
+    }
+
+    /// <summary>A contributor of the MSEL may read it, as they may its own model.</summary>
+    [Theory]
+    [InlineData(MselRole.Viewer)]
+    [InlineData(MselRole.Editor)]
+    public async Task Linked_ForAContributorOfTheMsel_Is200(MselRole role)
+    {
+        var citeId = Guid.NewGuid();
+        var msel = await SeedMsel(adjust: m => { m.UseCite = true; m.CiteScoringModelId = citeId; });
+        Factory.Cite.GetScoringModelAsync(citeId, Arg.Any<CancellationToken>()).Returns(new ScoringModel { Id = citeId, Description = "Linked Model" });
+        var actor = await Actor().OnMsel(msel, role).SeedAsync();
+
+        var response = await Client(actor).GetAsync($"{Route(msel)}/linked", Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    /// <summary>A viewer of another MSEL is refused by Blueprint, not CITE, and CITE is not asked.</summary>
+    [Fact]
+    public async Task Linked_ForAViewerOfAnotherMsel_Is403()
+    {
+        var msel = await SeedMsel(adjust: m => { m.UseCite = true; m.CiteScoringModelId = Guid.NewGuid(); });
+        var actor = await Actor().OnNewMsel(MselRole.Viewer).SeedAsync();
+        Factory.Cite.ClearReceivedCalls();
+
+        var response = await Client(actor).GetAsync($"{Route(msel)}/linked", Ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Null((await response.Content.ReadFromJsonAsync<ApiError>(JsonOptions, Ct)).Type);
+        Assert.Empty(Factory.Cite.ReceivedCalls());
+    }
+
+    /// <summary>A model CITE refuses the caller, or no longer has, is CITE's 403, as for a copy or a link.</summary>
+    [Theory]
+    [InlineData(401)]
+    [InlineData(403)]
+    [InlineData(404)]
+    public async Task Linked_WhenCiteRefusesTheCaller_IsCitesAccessDenied(int status)
+    {
+        var citeId = Guid.NewGuid();
+        var msel = await SeedMsel(adjust: m => { m.UseCite = true; m.CiteScoringModelId = citeId; });
+        Factory.Cite.GetScoringModelAsync(citeId, Arg.Any<CancellationToken>())
+            .ThrowsAsync(new ApiException("refused", status, "", new Dictionary<string, IEnumerable<string>>(), null));
+
+        var response = await RootClient.GetAsync($"{Route(msel)}/linked", Ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(CiteAccessDeniedException.Type, (await response.Content.ReadFromJsonAsync<ApiError>(JsonOptions, Ct)).Type);
+    }
+
+    /// <summary>A model CITE shows the caller only redacted is refused rather than shown as its redaction.</summary>
+    [Fact]
+    public async Task Linked_OfAModelCiteShowsTheCallerRedacted_Is403()
+    {
+        var citeId = Guid.NewGuid();
+        var msel = await SeedMsel(adjust: m => { m.UseCite = true; m.CiteScoringModelId = citeId; });
+        Factory.Cite.GetScoringModelAsync(citeId, Arg.Any<CancellationToken>()).Returns(RedactedCiteModel(citeId));
+
+        var response = await RootClient.GetAsync($"{Route(msel)}/linked", Ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(CiteAccessDeniedException.Type, (await response.Content.ReadFromJsonAsync<ApiError>(JsonOptions, Ct)).Type);
+    }
+
+    [Fact]
+    public async Task Linked_ForAMselThatIsNotThere_Is404()
+    {
+        var response = await RootClient.GetAsync($"api/msels/{Guid.NewGuid()}/scoringmodel/linked", Ct);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    // ---------------------------------------------------------------------------------------------
     // PUT msels/{id}/scoringmodel/link
     // ---------------------------------------------------------------------------------------------
 

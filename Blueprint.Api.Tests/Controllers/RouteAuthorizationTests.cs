@@ -332,10 +332,11 @@ public class RouteAuthorizationTests(DatabaseFixture fixture, BlueprintAppFactor
 
         // MselScoringModelService / MselScoringModelController - the read wants ViewMsels, the writes EditMsels;
         // each falls back to a role on the MSEL. The seeded MSEL has no moves, no scoring model of its own and no
-        // model CITE answers, so the read lifts to a 204, the delete to a 404 and the others, the link cleared, to a
-        // 200. Copying a CITE model is absent: CITE answering no model is itself a 403, so its gate is in
+        // model CITE answers and links none, so the reads lift to a 204, the delete to a 404 and the others, the link
+        // cleared, to a 200. Copying a CITE model is absent: CITE answering no model is itself a 403, so its gate is in
         // MselScoringModelEndpointTests, with linking one.
         { "GET", "api/msels/{msel}/scoringmodel", "ViewMsels", null },
+        { "GET", "api/msels/{msel}/scoringmodel/linked", "ViewMsels", null },
         { "PUT", "api/msels/{msel}/scoringmodel", "EditMsels", """{"description":"{unique}"}""" },
         { "POST", "api/msels/{msel}/scoringmodel/presets/Nciss", "EditMsels", null },
         { "PUT", "api/msels/{msel}/scoringmodel/link", "EditMsels", "{}" },
@@ -368,19 +369,21 @@ public class RouteAuthorizationTests(DatabaseFixture fixture, BlueprintAppFactor
 
         // CasterExportService / MselCasterExportController - the reads want ViewMsels, the writes EditMsels; each
         // falls back to a role on the MSEL. The seeded MSEL links no Caster directory and carries no copy of one, so
-        // the copy's read lifts to a 204, the team variables to an empty 200, the copy from Caster to a 409 and the
-        // import and the delete to a 404.
+        // the copy's read and the linked directory's lift to a 204, the team variables to an empty 200, the copy from
+        // Caster to a 409 and the import and the delete to a 404.
         { "GET", "api/msels/{msel}/caster/export", "ViewMsels", null },
+        { "GET", "api/msels/{msel}/caster/directory", "ViewMsels", null },
         { "GET", "api/msels/{msel}/caster/team-variables", "ViewMsels", null },
         { "POST", "api/msels/{msel}/caster/export", "EditMsels", null },
         { "POST", "api/msels/{msel}/caster/export/import", "EditMsels", null },
         { "DELETE", "api/msels/{msel}/caster/export", "EditMsels", null },
 
         // PlayerViewTemplateService / MselPlayerViewController - the read wants ViewMsels, the store EditMsels; each
-        // falls back to a role on the MSEL. The seeded MSEL links no view template, so the read lifts to a 204 and the
-        // store to a 409.
+        // falls back to a role on the MSEL. The seeded MSEL links no view template and stores no view, so the read lifts
+        // to a 204, the store to a 409 and the delete of the stored view to a 200 that deletes nothing.
         { "GET", "api/msels/{msel}/player/template", "ViewMsels", null },
         { "POST", "api/msels/{msel}/player/store", "EditMsels", null },
+        { "DELETE", "api/msels/{msel}/player/store", "EditMsels", null },
 
         // PlayerFileService / PlayerFileController - the read wants ViewMsels, the upload EditMsels; each falls back
         // to a role on the MSEL. The upload names no team, so it lifts to a 400. The routes of one file are in

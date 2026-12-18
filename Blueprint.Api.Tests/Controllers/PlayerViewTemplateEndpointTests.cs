@@ -592,6 +592,226 @@ public class PlayerViewTemplateEndpointTests(DatabaseFixture fixture, BlueprintA
     }
 
     // ---------------------------------------------------------------------------------------------
+    // POST msels/{id}/player/store?templateId=
+    // ---------------------------------------------------------------------------------------------
+
+    /// <summary>A template named in the request is stored into a MSEL that links none, which still links none.</summary>
+    [Fact]
+    public async Task Store_OfANamedTemplate_StoresItIntoAMselThatLinksNone()
+    {
+        var template = ArrangeTemplate();
+        var msel = await SeedMsel();
+
+        var answered = await Store(RootClient, msel, template.View.Id);
+
+        Assert.Null(answered.PlayerViewTemplateId);
+        Assert.Equal("Exercise Template", answered.PlayerViewStoredFromName);
+        Assert.Equal(["Briefing", "Mail"], await ReadBack(db => db.PlayerApplications
+            .Where(a => a.MselId == msel.Id).OrderBy(a => a.Name).Select(a => a.Name).ToListAsync(Ct)));
+    }
+
+    /// <summary>A template named in the request is stored in place of the linked one, and the link is cleared.</summary>
+    [Fact]
+    public async Task Store_OfANamedTemplate_StoresItInsteadOfTheLinkedOne_AndUnlinks()
+    {
+        var template = ArrangeTemplate();
+        var linkedId = Guid.NewGuid();
+        var msel = await SeedMsel(linkedId);
+
+        var answered = await Store(RootClient, msel, template.View.Id);
+
+        Assert.Null(answered.PlayerViewTemplateId);
+        Assert.Null((await ReadBack(db => db.Msels.SingleAsync(m => m.Id == msel.Id, Ct))).PlayerViewTemplateId);
+        await Factory.PlayerApi.DidNotReceive().GetViewAsync(linkedId, Arg.Any<CancellationToken>());
+        await Factory.PlayerApi.Received().GetViewAsync(template.View.Id, Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>A named view that is not a template is refused, and the MSEL keeps its link and its view.</summary>
+    [Fact]
+    public async Task Store_OfANamedViewThatIsNotATemplate_Is409AndChangesNothing()
+    {
+        var running = ArrangeTemplate(isTemplate: false);
+        var linkedId = Guid.NewGuid();
+        var msel = await SeedMsel(linkedId);
+        var old = TestData.PlayerApplication(msel.Id, "Old");
+        await Seed(old);
+
+        var response = await RootClient.PostAsync(StoreRoute(msel, running.View.Id), null, Ct);
+
+        Assert.Contains("is no longer a template", (await AssertJsonError<ApiError>(HttpStatusCode.Conflict, response)).Title);
+        var stored = await ReadBack(db => db.Msels.SingleAsync(m => m.Id == msel.Id, Ct));
+        Assert.Equal(linkedId, stored.PlayerViewTemplateId);
+        Assert.True(await ReadBack(db => db.PlayerApplications.AnyAsync(a => a.Id == old.Id, Ct)));
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // DELETE msels/{id}/player/store
+    // ---------------------------------------------------------------------------------------------
+
+    private sealed record StoredView(MselEntity Msel, TeamEntity Team, PlayerApplicationEntity Application, PlayerFileEntity File, UserEntity Member);
+
+    /// <summary>A MSEL with a view stored from a template: a team with a member, an application on it and a file.</summary>
+    private async Task<StoredView> SeedStoredView(Action<MselEntity> adjust = null)
+    {
+        var msel = await SeedMsel(adjust: m =>
+        {
+            m.PlayerViewStoredFromName = "Exercise Template";
+            m.PlayerViewStoredDate = DateTime.UtcNow;
+            m.PlayerViewStoredBy = Root.Id;
+            adjust?.Invoke(m);
+        });
+        var team = TestData.Team(msel.Id);
+        var member = TestData.User(name: "Stored Member");
+        var application = TestData.PlayerApplication(msel.Id, "Mail");
+        var file = File(msel.Id, team.Id, "briefing.txt");
+        await Seed(team, member, TestData.TeamUser(member.Id, team.Id), application,
+            TestData.PlayerApplicationTeam(application.Id, team.Id), file);
+        return new StoredView(msel, team, application, file, member);
+    }
+
+    private async Task<(bool Applications, bool Files, bool Teams, bool TeamUsers, string StoredFrom)> WhatRemains(StoredView view) =>
+        await ReadBack(async db => (
+            await db.PlayerApplications.AnyAsync(a => a.MselId == view.Msel.Id, Ct),
+            await db.PlayerFiles.AnyAsync(f => f.MselId == view.Msel.Id, Ct),
+            await db.Teams.AnyAsync(t => t.MselId == view.Msel.Id, Ct),
+            await db.TeamUsers.AnyAsync(tu => tu.TeamId == view.Team.Id, Ct),
+            (await db.Msels.SingleAsync(m => m.Id == view.Msel.Id, Ct)).PlayerViewStoredFromName));
+
+    /// <summary>
+    /// With no flags, the applications and files go and the teams stay; the record of the stored view goes with
+    /// them, and the answer is the MSEL as it now is.
+    /// </summary>
+    [Fact]
+    public async Task DeleteStored_ByDefault_DeletesTheApplicationsAndFiles_AndKeepsTheTeams()
+    {
+        var view = await SeedStoredView();
+
+        var response = await RootClient.DeleteAsync(DeleteStoredRoute(view.Msel), Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var answered = await ReadAsync<Msel>(response, JsonOptions);
+        Assert.Equal(view.Msel.Id, answered.Id);
+        Assert.Null(answered.PlayerViewStoredFromName);
+        Assert.Equal((false, false, true, true, (string)null), await WhatRemains(view));
+        var stored = await ReadBack(db => db.Msels.SingleAsync(m => m.Id == view.Msel.Id, Ct));
+        Assert.Equal((null, null), (stored.PlayerViewStoredDate, stored.PlayerViewStoredBy));
+    }
+
+    /// <summary>
+    /// Each flag deletes only its own part. The record of the stored view stays unless both the applications and
+    /// the files go, since what is left still came from it.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false, false, false, true, true, true, "Exercise Template")]
+    [InlineData(false, true, false, true, false, true, true, "Exercise Template")]
+    [InlineData(false, false, false, true, true, true, true, "Exercise Template")]
+    [InlineData(true, true, true, false, false, false, false, null)]
+    public async Task DeleteStored_DeletesOnlyWhatItIsAskedTo(
+        bool applications, bool files, bool teams,
+        bool applicationsLeft, bool filesLeft, bool teamsLeft, bool teamUsersLeft, string storedFromLeft)
+    {
+        var view = await SeedStoredView();
+
+        var response = await RootClient.DeleteAsync(DeleteStoredRoute(view.Msel, applications, files, teams), Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal((applicationsLeft, filesLeft, teamsLeft, teamUsersLeft, storedFromLeft), await WhatRemains(view));
+    }
+
+    /// <summary>The teams go with their members and their application placements; the users themselves stay.</summary>
+    [Fact]
+    public async Task DeleteStored_OfTheTeams_DeletesTheirMembersAndPlacements_ButNotTheUsers()
+    {
+        var view = await SeedStoredView();
+
+        var response = await RootClient.DeleteAsync(DeleteStoredRoute(view.Msel, applications: false, files: false, teams: true), Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False(await ReadBack(db => db.Teams.AnyAsync(t => t.Id == view.Team.Id, Ct)));
+        Assert.False(await ReadBack(db => db.TeamUsers.AnyAsync(tu => tu.TeamId == view.Team.Id, Ct)));
+        Assert.False(await ReadBack(db => db.PlayerApplicationTeams.AnyAsync(t => t.TeamId == view.Team.Id, Ct)));
+        Assert.False(await ReadBack(db => db.PlayerFileTeams.AnyAsync(t => t.TeamId == view.Team.Id, Ct)));
+        Assert.True(await ReadBack(db => db.Users.AnyAsync(u => u.Id == view.Member.Id, Ct)));
+        Assert.True(await ReadBack(db => db.PlayerApplications.AnyAsync(a => a.Id == view.Application.Id, Ct)));
+    }
+
+    /// <summary>An editor may delete the stored applications and files, but not the MSEL's teams.</summary>
+    [Fact]
+    public async Task DeleteStored_ByAnEditor_DeletesTheApplicationsAndFiles()
+    {
+        var view = await SeedStoredView();
+        var actor = await Actor().OnMsel(view.Msel, MselRole.Editor).SeedAsync();
+
+        var response = await Client(actor).DeleteAsync(DeleteStoredRoute(view.Msel), Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal((false, false, true, true, (string)null), await WhatRemains(view));
+    }
+
+    [Fact]
+    public async Task DeleteStored_OfTheTeams_ByAnEditorWhoIsNotTheOwner_Is403AndDeletesNothing()
+    {
+        var view = await SeedStoredView();
+        var actor = await Actor().OnMsel(view.Msel, MselRole.Editor).SeedAsync();
+
+        var response = await Client(actor).DeleteAsync(DeleteStoredRoute(view.Msel, teams: true), Ct);
+
+        Assert.Equal("Only the MSEL's owner, or a user who can edit all MSELs, can delete its teams.",
+            (await AssertJsonError<ApiError>(HttpStatusCode.Forbidden, response)).Title);
+        Assert.Equal((true, true, true, true, "Exercise Template"), await WhatRemains(view));
+    }
+
+    [Fact]
+    public async Task DeleteStored_OfTheTeams_ByTheOwner_DeletesThem()
+    {
+        var view = await SeedStoredView();
+        var actor = await Actor().OnMsel(view.Msel, MselRole.Owner).SeedAsync();
+
+        var response = await Client(actor).DeleteAsync(DeleteStoredRoute(view.Msel, teams: true), Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False((await WhatRemains(view)).Teams);
+    }
+
+    [Fact]
+    public async Task DeleteStored_OfTheTeams_WithEditMsels_DeletesThem()
+    {
+        var view = await SeedStoredView();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.EditMsels).SeedAsync();
+
+        var response = await Client(actor).DeleteAsync(DeleteStoredRoute(view.Msel, teams: true), Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False((await WhatRemains(view)).Teams);
+    }
+
+    [Theory]
+    [InlineData(MselRole.Approver)]
+    [InlineData(MselRole.Viewer)]
+    public async Task DeleteStored_ByAContributorWhoIsNotAnOwnerOrEditor_Is403(MselRole role)
+    {
+        var view = await SeedStoredView();
+        var actor = await Actor().OnMsel(view.Msel, role).SeedAsync();
+
+        var response = await Client(actor).DeleteAsync(DeleteStoredRoute(view.Msel), Ct);
+
+        await AssertJsonError<ApiError>(HttpStatusCode.Forbidden, response);
+        Assert.Equal((true, true, true, true, "Exercise Template"), await WhatRemains(view));
+    }
+
+    /// <summary>A pushed MSEL's stored view is what was pushed, so it cannot be deleted until the integrations go.</summary>
+    [Fact]
+    public async Task DeleteStored_WhileTheMselIsPushed_Is409AndDeletesNothing()
+    {
+        var view = await SeedStoredView(m => m.PlayerViewId = Guid.NewGuid());
+
+        var response = await RootClient.DeleteAsync(DeleteStoredRoute(view.Msel, teams: true), Ct);
+
+        Assert.Contains("Remove Integrations first", (await AssertJsonError<ApiError>(HttpStatusCode.Conflict, response)).Title);
+        Assert.Equal((true, true, true, true, "Exercise Template"), await WhatRemains(view));
+    }
+
+    // ---------------------------------------------------------------------------------------------
 
     private sealed record Arranged(P.View View, P.Team Red, P.Team Blue, Guid FileId, Guid NewMemberId, Guid KnownMemberId);
 
@@ -671,9 +891,9 @@ public class PlayerViewTemplateEndpointTests(DatabaseFixture fixture, BlueprintA
         return file;
     }
 
-    private async Task<Msel> Store(HttpClient client, MselEntity msel)
+    private async Task<Msel> Store(HttpClient client, MselEntity msel, Guid? templateId = null)
     {
-        var response = await client.PostAsync(StoreRoute(msel), null, Ct);
+        var response = await client.PostAsync(StoreRoute(msel, templateId), null, Ct);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return await ReadAsync<Msel>(response, JsonOptions);
     }
@@ -691,7 +911,13 @@ public class PlayerViewTemplateEndpointTests(DatabaseFixture fixture, BlueprintA
 
     private static string ContentsRoute(MselEntity msel) => $"api/msels/{msel.Id}/player/template";
 
-    private static string StoreRoute(MselEntity msel) => $"api/msels/{msel.Id}/player/store";
+    private static string StoreRoute(MselEntity msel, Guid? templateId = null) =>
+        $"api/msels/{msel.Id}/player/store" + (templateId == null ? "" : $"?templateId={templateId}");
+
+    private static string DeleteStoredRoute(MselEntity msel) => $"api/msels/{msel.Id}/player/store";
+
+    private static string DeleteStoredRoute(MselEntity msel, bool applications = true, bool files = true, bool teams = false) =>
+        $"api/msels/{msel.Id}/player/store?applications={applications}&files={files}&teams={teams}".ToLowerInvariant();
 
     private static string FileOf(Action<MselEntity> arrange)
     {

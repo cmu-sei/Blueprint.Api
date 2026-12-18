@@ -32,7 +32,9 @@ namespace Blueprint.Api.Services
         /// <summary>What the MSEL's linked template holds, as the caller sees it in Player; null when it links none.</summary>
         Task<ViewModels.PlayerViewTemplateContents> GetContentsAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
         /// <summary>Copies the linked template's applications, team roles, team members and files into the MSEL, and unlinks it.</summary>
-        Task StoreAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
+        Task StoreAsync(Guid mselId, Guid? templateId, bool hasSystemPermission, CancellationToken ct);
+
+        Task DeleteStoredAsync(Guid mselId, bool applications, bool files, bool teams, bool hasSystemPermission, CancellationToken ct);
     }
 
     /// <summary>
@@ -142,13 +144,14 @@ namespace Blueprint.Api.Services
             };
         }
 
-        public async Task StoreAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct)
+        // a template given is stored in place of the linked one, which is unlinked all the same
+        public async Task StoreAsync(Guid mselId, Guid? templateId, bool hasSystemPermission, CancellationToken ct)
         {
             var msel = await GetEditableMselAsync(mselId, hasSystemPermission, ct);
-            if (msel.PlayerViewTemplateId == null)
-                throw new ConflictException("The MSEL links no Player view template to store. Select one first.");
+            var sourceId = templateId ?? msel.PlayerViewTemplateId
+                ?? throw new ConflictException("The MSEL links no Player view template to store. Select one first.");
 
-            var template = await ReadTemplateAsync((Guid)msel.PlayerViewTemplateId, true, ct);
+            var template = await ReadTemplateAsync(sourceId, true, ct);
             foreach (var application in template.Applications)
             {
                 var problem = PlayerApplicationUrls.Problem(application.Url);
@@ -270,6 +273,41 @@ namespace Blueprint.Api.Services
             await _context.SaveChangesAsync(ct);
             _logger.LogInformation("User {UserId} stored Player view template {TemplateId} in MSEL {MselId}: {Teams} teams, {Applications} applications, {Files} files",
                 userId, template.View.Id, mselId, template.Teams.Count, template.Applications.Count, template.Files.Count);
+        }
+
+        // What Store put in the MSEL, deleted so it can link a view template: its Player applications with their team
+        // instances, its files, and its teams with their Player roles and members, each as asked. Deleting a team also
+        // deletes what the MSEL gave it (cards, CITE actions and duties, invitations, competencies), so teams are kept
+        // unless asked for, and only EditMsels or the MSEL's owner may delete them, as for one team.
+        public async Task DeleteStoredAsync(Guid mselId, bool applications, bool files, bool teams, bool hasSystemPermission, CancellationToken ct)
+        {
+            var msel = await GetEditableMselAsync(mselId, hasSystemPermission, ct);
+            var userId = _user.GetId();
+            if (teams && !hasSystemPermission && !await MselOwnerRequirement.IsMet(userId, mselId, _context))
+                throw new ForbiddenException("Only the MSEL's owner, or a user who can edit all MSELs, can delete its teams.");
+            if (applications)
+                _context.PlayerApplications.RemoveRange(await _context.PlayerApplications.Where(a => a.MselId == mselId).ToListAsync(ct));
+            if (files)
+            {
+                // by key alone, so the files' bytes are not read to delete them
+                var fileIds = await _context.PlayerFiles.Where(f => f.MselId == mselId).Select(f => f.Id).ToListAsync(ct);
+                _context.PlayerFiles.RemoveRange(fileIds.Select(id => new PlayerFileEntity { Id = id }));
+            }
+            if (teams)
+                _context.Teams.RemoveRange(await _context.Teams.Where(t => t.MselId == mselId).ToListAsync(ct));
+            // the record of what was stored goes with the applications and files it describes
+            if (applications && files)
+            {
+                msel.PlayerViewStoredFromName = null;
+                msel.PlayerViewStoredDate = null;
+                msel.PlayerViewStoredBy = null;
+            }
+            msel.ModifiedBy = userId;
+            msel.DateModified = DateTime.UtcNow;
+            // one save, so a failure deletes nothing, and the MselUpdated broadcast tells an open MSEL page
+            await _context.SaveChangesAsync(ct);
+            _logger.LogInformation("User {UserId} deleted from MSEL {MselId} its stored Player applications: {Applications}, files: {Files}, teams: {Teams}",
+                userId, mselId, applications, files, teams);
         }
 
         private record TemplateApplicationTeam(Guid TeamId, int DisplayOrder);

@@ -22,7 +22,7 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            // a role an administrator gave UseAi loses it, since the permission does not exist before this migration
+            // a role an administrator gave UseAi loses it
             migrationBuilder.Sql(@"UPDATE system_roles SET permissions = array_remove(permissions, 31);");
         }
     }

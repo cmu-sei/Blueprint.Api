@@ -133,7 +133,7 @@ public class TestActorTests(DatabaseFixture fixture) : DatabaseTestBase(fixture)
 
     /// <summary>
     /// A seeded role says what a test means better than a list of permissions does. <c>ContentDeveloper</c>
-    /// is the one most tests want: the four MSEL permissions and UseAi, and nothing else.
+    /// is the one most tests want: the four MSEL permissions and nothing else.
     /// </summary>
     [Fact]
     public async Task WithRole_GrantsTheRolesPermissions()

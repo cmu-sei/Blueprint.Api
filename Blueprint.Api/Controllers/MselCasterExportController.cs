@@ -84,7 +84,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Exports a Caster directory, and the directories above it, as the caller, and stores the copy in place of
         /// any the Msel had. Given a directory, it copies that one and unlinks the Msel's, so the Msel stores its
-        /// topology in Blueprint and its push imports the copy into Caster. Without one, it copies the linked
+        /// topology in Blueprint until Create Caster Directory imports the copy into Caster. Without one, it copies the linked
         /// directory, which stays linked. The caller must be able to view the directory and its project in Caster.
         /// Open to EditMsels, the Msel's owner and its editors. Not while the Msel is pushed.
         /// </remarks>
@@ -106,9 +106,9 @@ namespace Blueprint.Api.Controllers
         /// </summary>
         /// <remarks>
         /// Creates a new Caster project, as the caller, from the copy the Msel carries, and links the Msel to the
-        /// directory it creates. The caller needs Caster's Create Projects permission. Pushing a Msel that has a copy
-        /// and no directory does the same, as the pusher. A template's launches need a directory, so a template with
-        /// only a copy is imported here first. Not while the Msel is pushed, nor while it has a directory.
+        /// directory it creates. The caller needs Caster's Create Projects permission. This is the only way a copy
+        /// gets into Caster: a push or a launch deploys only a linked directory, as the service account, and refuses
+        /// a Msel with only a copy. Not while the Msel is pushed, nor while it has a directory.
         /// </remarks>
         /// <param name="id">The id of the Msel</param>
         /// <param name="ct"></param>

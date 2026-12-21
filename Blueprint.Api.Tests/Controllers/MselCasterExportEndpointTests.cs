@@ -547,7 +547,7 @@ public class MselCasterExportEndpointTests(DatabaseFixture fixture, BlueprintApp
 
     /// <summary>
     /// A directory named in the request is copied, and the MSEL stops linking its directory, in the same save, so the
-    /// push imports the copy.
+    /// MSEL stores its topology until Create Caster Directory imports the copy.
     /// </summary>
     [Fact]
     public async Task Capture_OfANamedDirectory_CopiesItAndUnlinksTheMsel()
@@ -1104,10 +1104,10 @@ public class MselCasterExportEndpointTests(DatabaseFixture fixture, BlueprintApp
 
     /// <summary>
     /// In a Caster without the directory, the import drops the directory, keeps the copy under the new MSEL's id,
-    /// and says the push will import it.
+    /// and says to create it in Caster before pushing.
     /// </summary>
     [Fact]
-    public async Task ImportFile_IntoACasterWithoutTheDirectory_KeepsTheCopyAndSaysThePushImportsIt()
+    public async Task ImportFile_IntoACasterWithoutTheDirectory_KeepsTheCopyAndSaysToCreateItInCaster()
     {
         var directoryId = Guid.NewGuid();
         Factory.Caster.RefusesDirectory(directoryId);
@@ -1123,7 +1123,7 @@ public class MselCasterExportEndpointTests(DatabaseFixture fixture, BlueprintApp
 
         Assert.Null(result.Msel.CasterDirectoryId);
         Assert.Contains(result.Changes, c => c.Field == "casterDirectoryId" &&
-            c.Message == "The Caster directory is not in this Caster, or you cannot view it, so pushing imports the MSEL's copy of it (from the Caster project \"Topology\") as a new Caster project.");
+            c.Message == "The Caster directory is not in this Caster, or you cannot view it, so use Create Caster Directory on the Caster tab to create the MSEL's copy of it (from the Caster project \"Topology\") in Caster before pushing.");
         var stored = await ReadBack(db => db.MselCasterExports.Include(e => e.Directories).ThenInclude(d => d.Files).AsSplitQuery().SingleAsync(e => e.MselId == result.Msel.Id, Ct));
         Assert.Equal(["Root", "Range"], stored.Directories.OrderBy(d => d.Level).Select(d => d.Name));
         Assert.Equal("providers.tf", stored.Directories.Single(d => d.Level == 0).Files.Single().Name);
@@ -1297,7 +1297,7 @@ public class MselCasterExportEndpointTests(DatabaseFixture fixture, BlueprintApp
         Assert.False(await HasCopy(msel.Id));
     }
 
-    /// <summary>Clearing the directory, or saving other settings, keeps the copy: a push imports it.</summary>
+    /// <summary>Clearing the directory, or saving other settings, keeps the copy, which Create Caster Directory can import.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

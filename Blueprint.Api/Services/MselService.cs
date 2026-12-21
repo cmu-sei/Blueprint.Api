@@ -2967,8 +2967,8 @@ namespace Blueprint.Api.Services
                 CasterExportService.Validate(mselEntity.CasterExport);
 
             // A directory ID from another environment, or one this user cannot view in Caster, is dropped
-            // rather than failing the import. The push imports the file's copy of the directory in its place;
-            // without one, the planner picks a directory afterwards.
+            // rather than failing the import. The file's copy of the directory can be created in Caster in its
+            // place, with Create Caster Directory; without one, the planner picks a directory afterwards.
             var casterCopy = mselEntity.CasterExport == null ? null : $"the MSEL's copy of it (from the Caster project \"{mselEntity.CasterExport.ProjectName}\")";
             if (mselEntity.CasterDirectoryId != null)
             {
@@ -2981,14 +2981,14 @@ namespace Blueprint.Api.Services
                     _logger.LogWarning("Dropping Caster directory {DirectoryId} from imported MSEL {MselId}: {ErrorMessage}", mselEntity.CasterDirectoryId, mselEntity.Id, ex.Message);
                     mselEntity.CasterDirectoryId = null;
                     if (casterCopy != null)
-                        AddChange(result, "casterDirectoryId", $"The Caster directory is not in this Caster, or you cannot view it, so pushing imports {casterCopy} as a new Caster project.");
+                        AddChange(result, "casterDirectoryId", $"The Caster directory is not in this Caster, or you cannot view it, so use Create Caster Directory on the Caster tab to create {casterCopy} in Caster before pushing.");
                     else if (mselEntity.UseCaster)
                         AddChange(result, "casterDirectoryId", "The Caster directory is not in this Caster, or you cannot view it. Select the MSEL's Caster directory before pushing.");
                 }
             }
             else if (mselEntity.UseCaster && casterCopy != null)
             {
-                AddChange(result, "casterDirectoryId", $"The MSEL has no Caster directory, so pushing imports {casterCopy} as a new Caster project.");
+                AddChange(result, "casterDirectoryId", $"The MSEL has no Caster directory, so use Create Caster Directory on the Caster tab to create {casterCopy} in Caster before pushing.");
             }
 
             // A Player view template from another environment, or one this user cannot view in Player, is dropped
@@ -3389,7 +3389,7 @@ namespace Blueprint.Api.Services
             if (msel.PlayerViewId != null)
                 throw new ConflictException($"MSEL {mselId} is already deployed.");
             if (msel.UseCaster)
-                await ValidateCasterSetupAsync(msel, true, ct);
+                await ValidateCasterSetupAsync(msel, ct);
             await ValidateMovesAsync(mselId, ct);
             if (msel.UseCite)
                 await ValidateCiteSetupAsync(msel, ct);
@@ -3406,12 +3406,10 @@ namespace Blueprint.Api.Services
                 throw new ConflictException(userVerificationErrorMessage);
             if (msel.UseCaster)
             {
-                // A MSEL with only its copy of a directory, from another Caster, has it imported now as the pusher,
-                // never as the service account: the copy can come from an uploaded file, so Caster checks that the
-                // pusher may create a project, and the pusher owns it. The MSEL then links the new directory.
-                if (msel.CasterDirectoryId == null)
-                    await _casterExportService.ImportForPushAsync(msel, ct);
-                // also covers a directory that arrived by copy rather than through UpdateAsync
+                // The push deploys only a linked directory, as the service account, so it runs only terraform a
+                // Caster user put into Caster; ValidateCasterSetupAsync refused a MSEL with only its copy. The pusher
+                // must still be able to view the directory, which also covers one that arrived by copy rather than
+                // through UpdateAsync.
                 await _casterService.GetDirectoryAsync((Guid)msel.CasterDirectoryId, ct);
             }
             msel.Status = MselItemStatus.Pushing;
@@ -3546,10 +3544,10 @@ namespace Blueprint.Api.Services
         }
 
         // Checks a Caster MSEL without calling Caster, so an invitee with no Caster access can run them too.
-        // Fails here, where the planner can fix the MSEL, not minutes into the push. A push imports a MSEL's copy
-        // of a directory as the pusher (copyImports); a launch pushes as the service account, which never imports
-        // one, so a template needs its directory.
-        private async Task ValidateCasterSetupAsync(MselEntity msel, bool copyImports, CancellationToken ct)
+        // Fails here, where the planner can fix the MSEL, not minutes into the push. A push or launch deploys a
+        // linked directory as the service account and never imports a copy, so a MSEL with only its copy is refused
+        // until Create Caster Directory imports it as a user Caster lets create projects.
+        private async Task ValidateCasterSetupAsync(MselEntity msel, CancellationToken ct)
         {
             // terraform attaches the VMs to the Player view and its teams
             if (!msel.UsePlayer)
@@ -3557,8 +3555,8 @@ namespace Blueprint.Api.Services
             if (msel.CasterDirectoryId == null)
             {
                 var hasCopy = await _context.MselCasterExports.AnyAsync(e => e.MselId == msel.Id, ct);
-                if (hasCopy && !copyImports)
-                    throw new ConflictException($"MSEL {msel.Id} has only a copy of its Caster directory. Use Import into Caster on its Caster tab before launching it.");
+                if (hasCopy)
+                    throw new ConflictException($"MSEL {msel.Id} has only a copy of its Caster directory. Use Create Caster Directory on its Caster tab to create it in Caster and link it.");
                 if (!hasCopy)
                     throw new ConflictException($"MSEL {msel.Id} uses Caster but has no Caster directory selected.");
             }
@@ -3865,7 +3863,7 @@ namespace Blueprint.Api.Services
             // the copy gets the template's teams and Caster settings, so check the template before using up an invitation
             var template = await _context.Msels.AsNoTracking().SingleAsync(m => m.Id == mselId, ct);
             if (template.UseCaster)
-                await ValidateCasterSetupAsync(template, false, ct);
+                await ValidateCasterSetupAsync(template, ct);
             // the launch pushes, so a template with moves out of order fails here for the planner to fix, not later for the participant
             await ValidateMovesAsync(mselId, ct);
             if (template.UseCite)

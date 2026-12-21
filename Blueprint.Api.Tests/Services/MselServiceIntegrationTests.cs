@@ -828,50 +828,23 @@ public class MselServiceIntegrationTests(DatabaseFixture fixture, BlueprintAppFa
     }
 
     /// <summary>
-    /// A MSEL with no directory but a copy of one has the copy imported as the pusher, with the pusher's own Caster
-    /// token, before the push is queued: a new project, the directory above, its shared file, and the archive into
-    /// the directory, which the MSEL then links and the push deploys.
+    /// A MSEL with no directory but a copy of one is refused: the push deploys only a linked directory, as the
+    /// service account, and never imports a copy, so nothing is created in Caster and nothing is queued. Create
+    /// Caster Directory imports the copy, as a user Caster lets create projects.
     /// </summary>
     [Fact]
-    public async Task Push_OfACasterMselWithOnlyACopy_ImportsItAsThePusherAndLinksTheDirectory()
+    public async Task Push_OfACasterMselWithOnlyACopy_Is409AndCreatesNothingInCaster()
     {
         var msel = await SeedCasterMsel(m => m.CasterDirectoryId = null);
         await Seed(TestData.MselCasterExport(msel.Id));
         var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
-        var (projectId, rootId, directoryId) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
-        Factory.Caster.CreateProjectAsync(Arg.Is<CreateProjectCommand>(c => c.Name == "Topology"), Arg.Any<CancellationToken>())
-            .Returns(new Project { Id = projectId, Name = "Topology" });
-        Factory.Caster.CreateDirectoryAsync(Arg.Is<CreateDirectoryCommand>(c => c.ParentId == null), Arg.Any<CancellationToken>())
-            .Returns(new Directory { Id = rootId, Name = "Root", ProjectId = projectId });
-        Factory.Caster.CreateDirectoryAsync(Arg.Is<CreateDirectoryCommand>(c => c.ParentId == rootId), Arg.Any<CancellationToken>())
-            .Returns(new Directory { Id = directoryId, Name = "Range", ProjectId = projectId, ParentId = rootId });
-        Factory.Caster.ImportDirectoryAsync(directoryId, false, Arg.Any<FileParameter>(), Arg.Any<CancellationToken>())
-            .Returns(new ImportDirectoryResult { LockedFiles = [] });
-        Factory.Caster.ShowsDirectory(directoryId);
 
         var response = await Client(actor).PostAsync($"/api/msels/{msel.Id}/integrations", null, Ct);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(directoryId, (await Read<Msel>(response)).CasterDirectoryId);
-        Assert.Equal(directoryId, (await ReadBack(rb => rb.Msels.SingleAsync(x => x.Id == msel.Id, Ct))).CasterDirectoryId);
-        await Factory.Caster.Received(1).CreateFileAsync(
-            Arg.Is<CreateFileCommand>(c => c.DirectoryId == rootId && c.Name == "providers.tf"), Arg.Any<CancellationToken>());
-        Assert.True(Enqueued(msel.Id).IsPush);
-    }
-
-    /// <summary>The import runs as the pusher, so a pusher Caster will not let create a project gets a 403, and nothing is pushed.</summary>
-    [Fact]
-    public async Task Push_OfACasterMselWithOnlyACopy_ByAPusherCasterRefuses_Is403AndEnqueuesNothing()
-    {
-        var msel = await SeedCasterMsel(m => m.CasterDirectoryId = null);
-        await Seed(TestData.MselCasterExport(msel.Id));
-        var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
-        Factory.Caster.CreateProjectAsync(Arg.Any<CreateProjectCommand>(), Arg.Any<CancellationToken>())
-            .Throws(CasterArrangements.Answering(HttpStatusCode.Forbidden));
-
-        var response = await Client(actor).PostAsync($"/api/msels/{msel.Id}/integrations", null, Ct);
-
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(
+            $"MSEL {msel.Id} has only a copy of its Caster directory. Use Create Caster Directory on its Caster tab to create it in Caster and link it.",
+            (await AssertJsonError<ApiError>(HttpStatusCode.Conflict, response)).Title);
+        Assert.Empty(Factory.Caster.ReceivedCalls());
         var stored = await ReadBack(rb => rb.Msels.SingleAsync(x => x.Id == msel.Id, Ct));
         Assert.Null(stored.CasterDirectoryId);
         Assert.NotEqual(MselItemStatus.Pushing, stored.Status);

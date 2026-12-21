@@ -33,7 +33,6 @@ namespace Blueprint.Api.Services
         Task<MselCasterExport> GetLinkedAsync(Guid mselId, bool hasSystemPermission, bool hasCreateMselsPermission, bool hasEditMselsPermission, CancellationToken ct);
         Task<MselCasterExport> CaptureAsync(Guid mselId, Guid? directoryId, bool hasSystemPermission, CancellationToken ct);
         Task<MselCasterImportResult> ImportAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
-        Task<MselCasterImportResult> ImportForPushAsync(MselEntity msel, CancellationToken ct);
         Task DeleteAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
         Task<IEnumerable<CasterTeamVariable>> GetTeamVariablesAsync(Guid mselId, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct);
         Task RefreshForDownloadAsync(Guid mselId, CancellationToken ct);
@@ -168,10 +167,6 @@ namespace Blueprint.Api.Services
             }
             return result;
         }
-
-        // A push of a MSEL with a copy and no directory imports the copy first, as the pusher. The push checks who
-        // may push.
-        public Task<MselCasterImportResult> ImportForPushAsync(MselEntity msel, CancellationToken ct) => ImportAndLinkAsync(msel, ct);
 
         private async Task<MselCasterImportResult> ImportAndLinkAsync(MselEntity msel, CancellationToken ct)
         {

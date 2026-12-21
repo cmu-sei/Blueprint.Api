@@ -1474,7 +1474,7 @@ public class MselServiceInvitationTests(DatabaseFixture fixture, BlueprintAppFac
         var response = await Launch(ClientWithEmail(actor, "a@example.test"), template.Id);
 
         Assert.Equal(
-            $"MSEL {template.Id} has only a copy of its Caster directory. Use Import into Caster on its Caster tab before launching it.",
+            $"MSEL {template.Id} has only a copy of its Caster directory. Use Create Caster Directory on its Caster tab to create it in Caster and link it.",
             (await AssertJsonError<ApiError>(HttpStatusCode.Conflict, response)).Title);
         await using var db = NewContext();
         Assert.Equal(0, (await db.Invitations.SingleAsync(i => i.Id == invitation.Id, Ct)).UserCount);

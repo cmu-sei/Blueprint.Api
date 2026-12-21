@@ -264,12 +264,8 @@ namespace Blueprint.Api.Services
                 })
                 .ToListAsync(ct);
 
-        /// <summary>Totals for a MSEL's calls, by operation, with a cost estimate of the calls whose models have a price</summary>
-        public static AiUsageSummary Summarize(Guid mselId, string mselName, List<AiUsageEntity> rows, IReadOnlyDictionary<string, AiPrice> prices) =>
-            Summarize(mselId, mselName, rows.Select(AiUsageBucket.Of).ToList(), prices);
-
         /// <summary>Totals for a MSEL's buckets, by operation, with a cost estimate of the buckets whose models have a price</summary>
-        public static AiUsageSummary Summarize(Guid mselId, string mselName, List<AiUsageBucket> rows, IReadOnlyDictionary<string, AiPrice> prices)
+        private static AiUsageSummary Summarize(Guid mselId, string mselName, List<AiUsageBucket> rows, IReadOnlyDictionary<string, AiPrice> prices)
         {
             long? Cost(IEnumerable<AiUsageBucket> calls)
             {
@@ -328,39 +324,22 @@ namespace Blueprint.Api.Services
                 ByOperation = rows.GroupBy(r => r.Operation ?? "other").OrderBy(g => g.Key).Select(g => Totals(g.Key, g.ToList())).ToList()
             };
         }
-    }
 
-    /// <summary>The totals of the calls one MSEL made for one operation on one model</summary>
-    public class AiUsageBucket
-    {
-        public Guid? MselId { get; set; }
-        public string Operation { get; set; }
-        public string Model { get; set; }
-        public int Calls { get; set; }
-        public int Refused { get; set; }
-        public long InputTokens { get; set; }
-        public long OutputTokens { get; set; }
-        public long CacheReadTokens { get; set; }
-        public long CacheWriteTokens { get; set; }
-        public long Images { get; set; }
-        public DateTime FirstCall { get; set; }
-        public DateTime LastCall { get; set; }
-
-        /// <summary>One call as a bucket of its own</summary>
-        public static AiUsageBucket Of(AiUsageEntity call) => new()
+        /// <summary>The totals of the calls one MSEL made for one operation on one model</summary>
+        private class AiUsageBucket
         {
-            MselId = call.MselId,
-            Operation = call.Operation,
-            Model = call.Model,
-            Calls = 1,
-            Refused = call.StopReason == "refusal" ? 1 : 0,
-            InputTokens = call.InputTokens,
-            OutputTokens = call.OutputTokens,
-            CacheReadTokens = call.CacheReadTokens,
-            CacheWriteTokens = call.CacheWriteTokens,
-            Images = call.Images,
-            FirstCall = call.DateCreated,
-            LastCall = call.DateCreated
-        };
+            public Guid? MselId { get; set; }
+            public string Operation { get; set; }
+            public string Model { get; set; }
+            public int Calls { get; set; }
+            public int Refused { get; set; }
+            public long InputTokens { get; set; }
+            public long OutputTokens { get; set; }
+            public long CacheReadTokens { get; set; }
+            public long CacheWriteTokens { get; set; }
+            public long Images { get; set; }
+            public DateTime FirstCall { get; set; }
+            public DateTime LastCall { get; set; }
+        }
     }
 }

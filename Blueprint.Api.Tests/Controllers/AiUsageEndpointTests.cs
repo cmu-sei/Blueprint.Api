@@ -104,15 +104,19 @@ public class AiUsageEndpointTests(DatabaseFixture fixture, AiEnabledFactory fact
     public async Task GetByMsel_PricesAudioByTheCharacter()
     {
         var msel = TestData.Msel();
-        await Seed(msel, Usage(msel.Id, "script", "test-model", 1000, 500), Usage(msel.Id, AiUsageRecorder.Audio, "polly-neural", 2500, stopReason: null));
+        await Seed(msel, Usage(msel.Id, "script", "test-model", 1000, 500),
+            Usage(msel.Id, AiUsageRecorder.Audio, "polly-neural", 1250, stopReason: null),
+            Usage(msel.Id, AiUsageRecorder.Audio, "polly-neural", 1250, stopReason: null));
         var owner = await Actor().WithSystemPermissions(SystemPermission.ViewAiCosts).OnMsel(msel, MselRole.Owner).SeedAsync();
 
         var summary = await Read<AiUsageSummary>(await Client(owner).GetAsync($"/api/msels/{msel.Id}/ai-usage", Ct));
 
         Assert.Equal((1000L, 2500L), (summary.InputTokens, summary.Characters));
         var audio = summary.ByOperation.Single(o => o.Name == AiUsageRecorder.Audio);
-        // 2,500 characters at $16 per million
-        Assert.Equal((2500L, 40_000L), (audio.Characters, audio.EstimatedCostMicros));
+        // 2,500 characters at $16 per million, kept out of the token totals
+        Assert.Equal((2, 0L, 2500L, 40_000L), (audio.Calls, audio.InputTokens, audio.Characters, audio.EstimatedCostMicros));
+        // and 1,000 × $2 + 500 × $10 per million for the script
+        Assert.Equal(40_000 + 7_000, summary.EstimatedCostMicros);
         Assert.Empty(summary.Unpriced);
     }
 

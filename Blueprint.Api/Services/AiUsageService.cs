@@ -179,8 +179,8 @@ namespace Blueprint.Api.Services
                 throw new ForbiddenException();
             var msel = await _context.Msels.AsNoTracking().Where(m => m.Id == mselId).Select(m => new { m.Id, m.Name }).SingleOrDefaultAsync(ct)
                 ?? throw new EntityNotFoundException<MselEntity>("MSEL not found with ID=" + mselId);
-            var rows = await _context.AiUsages.AsNoTracking().Where(u => u.MselId == mselId).ToListAsync(ct);
-            var summary = Summarize(msel.Id, msel.Name, rows, _aiOptions.Prices);
+            var buckets = await Buckets(_context.AiUsages.Where(u => u.MselId == mselId), ct);
+            var summary = Summarize(msel.Id, msel.Name, buckets, _aiOptions.Prices);
             return includeCosts ? summary : WithoutCosts(summary);
         }
 
@@ -189,10 +189,10 @@ namespace Blueprint.Api.Services
             var query = _context.AiUsages.AsNoTracking().Where(u => u.MselId != null);
             if (since.HasValue)
                 query = query.Where(u => u.DateCreated >= since.Value);
-            var rows = await query.ToListAsync(ct);
-            var ids = rows.Select(r => r.MselId.Value).Distinct().ToList();
+            var buckets = await Buckets(query, ct);
+            var ids = buckets.Select(b => b.MselId.Value).Distinct().ToList();
             var names = await _context.Msels.AsNoTracking().Where(m => ids.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.Name, ct);
-            var summaries = rows.GroupBy(r => r.MselId.Value)
+            var summaries = buckets.GroupBy(b => b.MselId.Value)
                 .Select(g => Summarize(g.Key, names.GetValueOrDefault(g.Key), g.ToList(), _aiOptions.Prices))
                 .OrderByDescending(s => s.EstimatedCostMicros ?? 0).ThenByDescending(s => s.InputTokens + s.OutputTokens)
                 .ToList();
@@ -239,10 +239,39 @@ namespace Blueprint.Api.Services
             return prices.FirstOrDefault(p => Letters(p.Key).Equals(key, StringComparison.OrdinalIgnoreCase)).Value;
         }
 
-        /// <summary>Totals for a MSEL, by operation, with a cost estimate of the calls whose models have a price</summary>
-        public static AiUsageSummary Summarize(Guid mselId, string mselName, List<AiUsageEntity> rows, IReadOnlyDictionary<string, AiPrice> prices)
+        /// <summary>
+        /// The calls of a query totalled in the database, one bucket per MSEL, operation and model, so a usage read loads one
+        /// row per model an operation used instead of every call ever recorded. A price is linear in each count, so a bucket
+        /// prices the same as its calls one by one.
+        /// </summary>
+        private static Task<List<AiUsageBucket>> Buckets(IQueryable<AiUsageEntity> query, CancellationToken ct) =>
+            query.AsNoTracking()
+                .GroupBy(u => new { u.MselId, u.Operation, u.Model })
+                .Select(g => new AiUsageBucket
+                {
+                    MselId = g.Key.MselId,
+                    Operation = g.Key.Operation,
+                    Model = g.Key.Model,
+                    Calls = g.Count(),
+                    Refused = g.Count(u => u.StopReason == "refusal"),
+                    InputTokens = g.Sum(u => (long)u.InputTokens),
+                    OutputTokens = g.Sum(u => (long)u.OutputTokens),
+                    CacheReadTokens = g.Sum(u => (long)u.CacheReadTokens),
+                    CacheWriteTokens = g.Sum(u => (long)u.CacheWriteTokens),
+                    Images = g.Sum(u => (long)u.Images),
+                    FirstCall = g.Min(u => u.DateCreated),
+                    LastCall = g.Max(u => u.DateCreated)
+                })
+                .ToListAsync(ct);
+
+        /// <summary>Totals for a MSEL's calls, by operation, with a cost estimate of the calls whose models have a price</summary>
+        public static AiUsageSummary Summarize(Guid mselId, string mselName, List<AiUsageEntity> rows, IReadOnlyDictionary<string, AiPrice> prices) =>
+            Summarize(mselId, mselName, rows.Select(AiUsageBucket.Of).ToList(), prices);
+
+        /// <summary>Totals for a MSEL's buckets, by operation, with a cost estimate of the buckets whose models have a price</summary>
+        public static AiUsageSummary Summarize(Guid mselId, string mselName, List<AiUsageBucket> rows, IReadOnlyDictionary<string, AiPrice> prices)
         {
-            long? Cost(IEnumerable<AiUsageEntity> calls)
+            long? Cost(IEnumerable<AiUsageBucket> calls)
             {
                 decimal total = 0;
                 var priced = false;
@@ -266,17 +295,17 @@ namespace Blueprint.Api.Services
                 }
                 return priced ? (long)Math.Round(total * 1_000_000m) : null;
             }
-            AiUsageTotals Totals(string name, List<AiUsageEntity> calls) => new()
+            AiUsageTotals Totals(string name, List<AiUsageBucket> calls) => new()
             {
                 Name = name,
-                Calls = calls.Count,
-                Refused = calls.Count(c => c.StopReason == "refusal"),
-                InputTokens = calls.Where(c => c.Operation != AiUsageRecorder.Audio).Sum(c => (long)c.InputTokens),
-                Characters = calls.Where(c => c.Operation == AiUsageRecorder.Audio).Sum(c => (long)c.InputTokens),
+                Calls = calls.Sum(c => c.Calls),
+                Refused = calls.Sum(c => c.Refused),
+                InputTokens = calls.Where(c => c.Operation != AiUsageRecorder.Audio).Sum(c => c.InputTokens),
+                Characters = calls.Where(c => c.Operation == AiUsageRecorder.Audio).Sum(c => c.InputTokens),
                 OutputTokens = calls.Sum(c => c.OutputTokens),
                 CacheReadTokens = calls.Sum(c => c.CacheReadTokens),
                 CacheWriteTokens = calls.Sum(c => c.CacheWriteTokens),
-                Images = calls.Sum(c => c.Images),
+                Images = (int)calls.Sum(c => c.Images),
                 EstimatedCostMicros = Cost(calls)
             };
             var all = Totals(mselName, rows);
@@ -294,10 +323,44 @@ namespace Blueprint.Api.Services
                 Characters = all.Characters,
                 EstimatedCostMicros = all.EstimatedCostMicros,
                 Unpriced = rows.Select(r => r.Model).Where(m => m != null && PriceFor(prices, m) == null).Distinct().Order().ToList(),
-                FirstCall = rows.Count > 0 ? rows.Min(r => r.DateCreated) : null,
-                LastCall = rows.Count > 0 ? rows.Max(r => r.DateCreated) : null,
+                FirstCall = rows.Count > 0 ? rows.Min(r => r.FirstCall) : null,
+                LastCall = rows.Count > 0 ? rows.Max(r => r.LastCall) : null,
                 ByOperation = rows.GroupBy(r => r.Operation ?? "other").OrderBy(g => g.Key).Select(g => Totals(g.Key, g.ToList())).ToList()
             };
         }
+    }
+
+    /// <summary>The totals of the calls one MSEL made for one operation on one model</summary>
+    public class AiUsageBucket
+    {
+        public Guid? MselId { get; set; }
+        public string Operation { get; set; }
+        public string Model { get; set; }
+        public int Calls { get; set; }
+        public int Refused { get; set; }
+        public long InputTokens { get; set; }
+        public long OutputTokens { get; set; }
+        public long CacheReadTokens { get; set; }
+        public long CacheWriteTokens { get; set; }
+        public long Images { get; set; }
+        public DateTime FirstCall { get; set; }
+        public DateTime LastCall { get; set; }
+
+        /// <summary>One call as a bucket of its own</summary>
+        public static AiUsageBucket Of(AiUsageEntity call) => new()
+        {
+            MselId = call.MselId,
+            Operation = call.Operation,
+            Model = call.Model,
+            Calls = 1,
+            Refused = call.StopReason == "refusal" ? 1 : 0,
+            InputTokens = call.InputTokens,
+            OutputTokens = call.OutputTokens,
+            CacheReadTokens = call.CacheReadTokens,
+            CacheWriteTokens = call.CacheWriteTokens,
+            Images = call.Images,
+            FirstCall = call.DateCreated,
+            LastCall = call.DateCreated
+        };
     }
 }

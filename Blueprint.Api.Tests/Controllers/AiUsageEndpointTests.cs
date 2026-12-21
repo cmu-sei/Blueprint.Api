@@ -156,6 +156,37 @@ public class AiUsageEndpointTests(DatabaseFixture fixture, AiEnabledFactory fact
         Assert.NotNull(summary.ByOperation.Single(o => o.Name == "draft").EstimatedCostMicros);
     }
 
+    /// <summary>
+    /// The calls are totalled in the database, one bucket for each operation and model, and the buckets add up to what the
+    /// calls do one by one: an operation that used two models prices each at its own rate, the first and last calls are the
+    /// earliest and latest of any bucket, and token totals past what an int holds still add up.
+    /// </summary>
+    [Fact]
+    public async Task GetByMsel_TotalsTheCallsOfEachOperationAcrossItsModels()
+    {
+        var msel = TestData.Msel();
+        var first = Usage(msel.Id, "draft", "test-model", 1000, 1000);
+        first.DateCreated = DateTime.UtcNow.AddDays(-3);
+        var last = Usage(msel.Id, "assist", "test-model", 1000, 1000);
+        last.DateCreated = DateTime.UtcNow.AddMinutes(-1);
+        await Seed(msel, first, last,
+            Usage(msel.Id, "draft", "test-model", 2000, 3000, stopReason: "refusal"),
+            Usage(msel.Id, "draft", "other-model", 1_500_000_000, 0),
+            Usage(msel.Id, "draft", "other-model", 1_500_000_000, 0));
+        var owner = await Actor().WithSystemPermissions(SystemPermission.ViewAiCosts).OnMsel(msel, MselRole.Owner).SeedAsync();
+
+        var summary = await Read<AiUsageSummary>(await Client(owner).GetAsync($"/api/msels/{msel.Id}/ai-usage", Ct));
+
+        var draft = summary.ByOperation.Single(o => o.Name == "draft");
+        Assert.Equal((4, 1, 3_000_003_000L, 4000L), (draft.Calls, draft.Refused, draft.InputTokens, draft.OutputTokens));
+        // only test-model has a price: 3,000 × $2 + 4,000 × $10 per million
+        Assert.Equal(46_000, draft.EstimatedCostMicros);
+        Assert.Equal(["other-model"], summary.Unpriced);
+        Assert.Equal((5, 3_000_004_000L), (summary.Calls, summary.InputTokens));
+        Assert.Equal(first.DateCreated, summary.FirstCall.Value, TimeSpan.FromMilliseconds(1));
+        Assert.Equal(last.DateCreated, summary.LastCall.Value, TimeSpan.FromMilliseconds(1));
+    }
+
     /// <summary>What an exercise cost is not for its participants or editors, only its owner and ViewMsels holders.</summary>
     [Theory]
     [InlineData(MselRole.Editor)]

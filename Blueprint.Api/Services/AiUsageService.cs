@@ -301,7 +301,8 @@ namespace Blueprint.Api.Services
                 OutputTokens = calls.Sum(c => c.OutputTokens),
                 CacheReadTokens = calls.Sum(c => c.CacheReadTokens),
                 CacheWriteTokens = calls.Sum(c => c.CacheWriteTokens),
-                Images = (int)calls.Sum(c => c.Images),
+                // checked, so a total past what an int holds fails loudly instead of wrapping
+                Images = checked((int)calls.Sum(c => c.Images)),
                 EstimatedCostMicros = Cost(calls)
             };
             var all = Totals(mselName, rows);

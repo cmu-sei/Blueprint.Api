@@ -59,8 +59,9 @@ namespace Blueprint.Api.Data.Models
                         SystemPermission.CreateMsels,
                         SystemPermission.ViewMsels,
                         SystemPermission.EditMsels,
-                        SystemPermission.ManageMsels,
-                        SystemPermission.UseAi
+                        // not UseAi: an AI call costs money and sends MSEL content to the model provider, so an
+                        // administrator grants it on purpose, as with ViewAiCosts
+                        SystemPermission.ManageMsels
                     },
                     Description = "Can create and manage their own MSELs."
                 },

@@ -14,16 +14,15 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            // Append to each role's list instead of replacing it, so a role an administrator has edited keeps its changes.
-            // Every role that can create (1) or edit (3) MSELs gets UseAi (31), seeded or not, so nobody loses AI when this
-            // ships; an administrator removes it from a role to take AI away. Administrator holds every permission already.
-            migrationBuilder.Sql(@"UPDATE system_roles SET permissions = array_append(permissions, 31)
-                WHERE (1 = ANY(permissions) OR 3 = ANY(permissions)) AND NOT (31 = ANY(permissions));");
+            // UseAi (31) is an enum value with nothing to store, and no role is given it here, seeded or custom: an AI call
+            // costs money and sends MSEL content to the model provider, so an administrator grants it on purpose.
+            // Administrator holds every permission already.
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // a role an administrator gave UseAi loses it, since the permission does not exist before this migration
             migrationBuilder.Sql(@"UPDATE system_roles SET permissions = array_remove(permissions, 31);");
         }
     }

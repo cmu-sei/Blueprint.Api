@@ -145,7 +145,6 @@ public class TestActorTests(DatabaseFixture fixture) : DatabaseTestBase(fixture)
                 nameof(SystemPermission.CreateMsels),
                 nameof(SystemPermission.EditMsels),
                 nameof(SystemPermission.ManageMsels),
-                nameof(SystemPermission.UseAi),
                 nameof(SystemPermission.ViewMsels)
             ],
             (await PermissionsOf(actor)).Order());

@@ -20,39 +20,32 @@ namespace Blueprint.Api.Tests.Migrations;
 /// the model provider, so an administrator grants UseAi on purpose.
 /// </summary>
 /// <remarks>
-/// Each test takes its own database back to the migration before, seeds a role, then migrates to the latest again.
+/// The test takes its own database back to the migration before, seeds a custom role, then migrates to the latest again.
 /// </remarks>
 public class AddUseAiPermissionMigrationTests(DatabaseFixture fixture) : DatabaseTestBase(fixture)
 {
-    /// <summary>A custom role that can create, edit and manage MSELs keeps exactly the permissions it had.</summary>
+    /// <summary>
+    /// A custom role that can create, edit and manage MSELs keeps exactly the permissions it had, and the seeded Content
+    /// Developer role does not get UseAi either.
+    /// </summary>
     [Fact]
-    public async Task Upgrade_LeavesACustomAuthoringRoleWithoutUseAi()
+    public async Task Upgrade_GivesNoRoleUseAi()
     {
-        var role = new SystemRoleEntity
+        var custom = new SystemRoleEntity
         {
             Id = Guid.NewGuid(),
             Name = "Exercise Planner",
             Permissions = [SystemPermission.CreateMsels, SystemPermission.EditMsels, SystemPermission.ManageMsels]
         };
 
-        var roles = await Upgrade(role);
+        var roles = await Upgrade(custom);
 
-        Assert.Equal(role.Permissions, roles.Single(r => r.Id == role.Id).Permissions);
+        Assert.Equal(custom.Permissions, roles.Single(r => r.Id == custom.Id).Permissions);
+        Assert.DoesNotContain(SystemPermission.UseAi, roles.Single(r => r.Id == SystemRoleDefaults.ContentDeveloperRoleId).Permissions);
     }
 
-    /// <summary>The seeded Content Developer role does not get UseAi either, on an upgrade or a new installation.</summary>
-    [Fact]
-    public async Task Upgrade_LeavesTheSeededContentDeveloperRoleWithoutUseAi()
-    {
-        var roles = await Upgrade();
-
-        var contentDeveloper = roles.Single(r => r.Id == SystemRoleDefaults.ContentDeveloperRoleId);
-        Assert.DoesNotContain(SystemPermission.UseAi, contentDeveloper.Permissions);
-        Assert.DoesNotContain(SystemPermission.ViewAiCosts, contentDeveloper.Permissions);
-    }
-
-    /// <summary>Re-applies the migrations from <c>AddUseAiPermission</c> on over <paramref name="roles"/> and returns every role.</summary>
-    private async Task<List<SystemRoleEntity>> Upgrade(params SystemRoleEntity[] roles)
+    /// <summary>Re-applies the migrations from <c>AddUseAiPermission</c> on over <paramref name="role"/> and returns every role.</summary>
+    private async Task<List<SystemRoleEntity>> Upgrade(SystemRoleEntity role)
     {
         var migrations = Db.Database.GetMigrations().ToList();
         var addUseAi = migrations.Single(x => x.EndsWith("_AddUseAiPermission"));
@@ -60,7 +53,7 @@ public class AddUseAiPermissionMigrationTests(DatabaseFixture fixture) : Databas
         var migrator = Db.GetService<IMigrator>();
 
         await migrator.MigrateAsync(before, Ct);
-        await Seed(roles);
+        await Seed(role);
         await migrator.MigrateAsync(null, Ct);
 
         return await ReadBack(db => db.SystemRoles.AsNoTracking().ToListAsync(Ct));

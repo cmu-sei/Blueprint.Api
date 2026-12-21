@@ -208,13 +208,15 @@ public class AiUsageEndpointTests(DatabaseFixture fixture, AiEnabledFactory fact
     {
         var msel = TestData.Msel();
         var old = Usage(msel.Id, "draft", "test-model", 500_000, 500_000);
-        await Seed(msel, old,
-            Usage(msel.Id, "draft", "test-model", 1000, 1000),
+        var atCutoff = Usage(msel.Id, "draft", "test-model", 1000, 1000);
+        await Seed(msel, old, atCutoff,
             Usage(msel.Id, "article", "test-model", 2000, 3000),
             Usage(msel.Id, "article", "other-model", 4000, 0),
             Usage(msel.Id, "photo", "test-image", images: 1));
-        var since = DateTime.UtcNow.AddDays(-1);
-        await Dated(old.Id, since.AddDays(-1));
+        // since is inclusive: a call made at the cutoff counts, one a second before it does not
+        var since = new DateTime(2026, 12, 10, 0, 0, 0, DateTimeKind.Utc);
+        await Dated(atCutoff.Id, since);
+        await Dated(old.Id, since.AddSeconds(-1));
         var admin = await Actor().WithSystemPermissions(SystemPermission.ViewMsels, SystemPermission.ViewAiCosts).SeedAsync();
 
         var all = await Read<List<AiUsageSummary>>(await Client(admin).GetAsync($"/api/ai-usage?since={since:O}", Ct));

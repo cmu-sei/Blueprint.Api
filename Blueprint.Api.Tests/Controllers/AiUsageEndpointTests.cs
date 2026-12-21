@@ -170,13 +170,21 @@ public class AiUsageEndpointTests(DatabaseFixture fixture, AiEnabledFactory fact
     {
         var msel = TestData.Msel();
         var first = Usage(msel.Id, "draft", "test-model", 1000, 1000);
-        first.DateCreated = DateTime.UtcNow.AddDays(-3);
+        var middle = Usage(msel.Id, "draft", "test-model", 2000, 3000, stopReason: "refusal");
+        var early = Usage(msel.Id, "assist", "test-model", 1000, 1000);
         var last = Usage(msel.Id, "assist", "test-model", 1000, 1000);
-        last.DateCreated = DateTime.UtcNow.AddMinutes(-1);
-        await Seed(msel, first, last,
-            Usage(msel.Id, "draft", "test-model", 2000, 3000, stopReason: "refusal"),
-            Usage(msel.Id, "draft", "other-model", 1_500_000_000, 0),
-            Usage(msel.Id, "draft", "other-model", 1_500_000_000, 0));
+        var large = Usage(msel.Id, "draft", "other-model", 1_500_000_000, 0);
+        var larger = Usage(msel.Id, "draft", "other-model", 1_500_000_000, 0);
+        await Seed(msel, first, middle, early, last, large, larger);
+        // saving stamps DateCreated, so the times are set afterwards; the earliest and latest calls are in different
+        // buckets, each with a call between them
+        var start = new DateTime(2026, 12, 1, 9, 0, 0, DateTimeKind.Utc);
+        await Dated(first.Id, start);
+        await Dated(early.Id, start.AddDays(1));
+        await Dated(middle.Id, start.AddDays(2));
+        await Dated(last.Id, start.AddDays(3));
+        await Dated(large.Id, start.AddHours(36));
+        await Dated(larger.Id, start.AddHours(36));
         var owner = await Actor().WithSystemPermissions(SystemPermission.ViewAiCosts).OnMsel(msel, MselRole.Owner).SeedAsync();
 
         var summary = await Read<AiUsageSummary>(await Client(owner).GetAsync($"/api/msels/{msel.Id}/ai-usage", Ct));
@@ -186,10 +194,42 @@ public class AiUsageEndpointTests(DatabaseFixture fixture, AiEnabledFactory fact
         // only test-model has a price: 3,000 × $2 + 4,000 × $10 per million
         Assert.Equal(46_000, draft.EstimatedCostMicros);
         Assert.Equal(["other-model"], summary.Unpriced);
-        Assert.Equal((5, 3_000_004_000L), (summary.Calls, summary.InputTokens));
-        Assert.Equal(first.DateCreated, summary.FirstCall.Value, TimeSpan.FromMilliseconds(1));
-        Assert.Equal(last.DateCreated, summary.LastCall.Value, TimeSpan.FromMilliseconds(1));
+        Assert.Equal((6, 3_000_005_000L), (summary.Calls, summary.InputTokens));
+        Assert.Equal(start, summary.FirstCall);
+        Assert.Equal(start.AddDays(3), summary.LastCall);
     }
+
+    /// <summary>
+    /// The all-MSELs list adds up each MSEL's buckets, several operations and models included, and leaves out the calls
+    /// made before <c>since</c>.
+    /// </summary>
+    [Fact]
+    public async Task GetAll_TotalsEachMselsBucketsSinceTheDateGiven()
+    {
+        var msel = TestData.Msel();
+        var old = Usage(msel.Id, "draft", "test-model", 500_000, 500_000);
+        await Seed(msel, old,
+            Usage(msel.Id, "draft", "test-model", 1000, 1000),
+            Usage(msel.Id, "article", "test-model", 2000, 3000),
+            Usage(msel.Id, "article", "other-model", 4000, 0),
+            Usage(msel.Id, "photo", "test-image", images: 1));
+        var since = DateTime.UtcNow.AddDays(-1);
+        await Dated(old.Id, since.AddDays(-1));
+        var admin = await Actor().WithSystemPermissions(SystemPermission.ViewMsels, SystemPermission.ViewAiCosts).SeedAsync();
+
+        var all = await Read<List<AiUsageSummary>>(await Client(admin).GetAsync($"/api/ai-usage?since={since:O}", Ct));
+
+        var summary = all.Single(s => s.MselId == msel.Id);
+        Assert.Equal(msel.Name, summary.MselName);
+        Assert.Equal((4, 7000L, 4000L, 1), (summary.Calls, summary.InputTokens, summary.OutputTokens, summary.Images));
+        Assert.Equal(["article", "draft", "photo"], summary.ByOperation.Select(o => o.Name));
+        // 3,000 × $2 + 4,000 × $10 per million for test-model, and one image at $0.04; other-model has no price
+        Assert.Equal(86_000, summary.EstimatedCostMicros);
+        Assert.Equal(["other-model"], summary.Unpriced);
+    }
+
+    private Task Dated(Guid usageId, DateTime when) =>
+        Db.AiUsages.Where(u => u.Id == usageId).ExecuteUpdateAsync(u => u.SetProperty(x => x.DateCreated, when), Ct);
 
     /// <summary>What an exercise cost is not for its participants or editors, only its owner and ViewMsels holders.</summary>
     [Theory]

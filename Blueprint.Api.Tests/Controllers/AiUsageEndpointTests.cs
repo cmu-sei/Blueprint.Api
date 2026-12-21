@@ -209,8 +209,10 @@ public class AiUsageEndpointTests(DatabaseFixture fixture, AiEnabledFactory fact
         var msel = TestData.Msel();
         var old = Usage(msel.Id, "draft", "test-model", 500_000, 500_000);
         var atCutoff = Usage(msel.Id, "draft", "test-model", 1000, 1000);
-        await Seed(msel, old, atCutoff,
-            Usage(msel.Id, "article", "test-model", 2000, 3000),
+        var cached = Usage(msel.Id, "article", "test-model", 2000, 3000);
+        cached.CacheReadTokens = 5000;
+        cached.CacheWriteTokens = 1000;
+        await Seed(msel, old, atCutoff, cached,
             Usage(msel.Id, "article", "other-model", 4000, 0),
             Usage(msel.Id, "photo", "test-image", images: 1));
         // since is inclusive: a call made at the cutoff counts, one a second before it does not
@@ -224,9 +226,11 @@ public class AiUsageEndpointTests(DatabaseFixture fixture, AiEnabledFactory fact
         var summary = all.Single(s => s.MselId == msel.Id);
         Assert.Equal(msel.Name, summary.MselName);
         Assert.Equal((4, 7000L, 4000L, 1), (summary.Calls, summary.InputTokens, summary.OutputTokens, summary.Images));
+        Assert.Equal((5000L, 1000L), (summary.CacheReadTokens, summary.CacheWriteTokens));
         Assert.Equal(["article", "draft", "photo"], summary.ByOperation.Select(o => o.Name));
-        // 3,000 × $2 + 4,000 × $10 per million for test-model, and one image at $0.04; other-model has no price
-        Assert.Equal(86_000, summary.EstimatedCostMicros);
+        // 3,000 × $2 + 4,000 × $10 + 5,000 cache reads × $1 + 1,000 cache writes × $4 per million for test-model, and
+        // one image at $0.04; other-model has no price
+        Assert.Equal(95_000, summary.EstimatedCostMicros);
         Assert.Equal(["other-model"], summary.Unpriced);
     }
 

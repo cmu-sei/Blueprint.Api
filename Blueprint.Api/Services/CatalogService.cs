@@ -209,28 +209,33 @@ namespace Blueprint.Api.Services
                 .SingleOrDefaultAsync(m => m.Id == catalogEntity.InjectTypeId || m.Name == catalogEntity.InjectType.Name, ct);
             if (existingInjectType != null)
             {
-                if (existingInjectType.Id != catalogEntity.InjectTypeId)
+                var usedDataFieldIds = catalogEntity.CatalogInjects.Where(m => m.Inject != null)
+                    .SelectMany(m => m.Inject.DataValues).Select(m => m.DataFieldId).ToHashSet();
+                var isSameType = existingInjectType.Id == catalogEntity.InjectTypeId;
+                var missingDataFields = "";
+                // match each data field to one of its own, because a type can have several of the same name
+                var unmatchedDataFields = existingInjectType.DataFields.OrderBy(m => m.DisplayOrder).ToList();
+                foreach (var dataField in catalogEntity.InjectType.DataFields
+                    .OrderByDescending(m => unmatchedDataFields.Any(n => n.Id == m.Id)).ThenBy(m => m.DisplayOrder).ToList())
                 {
-                    var missingDataFields = "";
-                    // match each data field to one of its own, because a type can have several of the same name
-                    var unmatchedDataFields = existingInjectType.DataFields.OrderBy(m => m.DisplayOrder).ToList();
-                    foreach (var dataField in catalogEntity.InjectType.DataFields.OrderBy(m => m.DisplayOrder))
+                    var match = unmatchedDataFields.FirstOrDefault(m => m.Id == dataField.Id) ??
+                        unmatchedDataFields.FirstOrDefault(m => m.Name == dataField.Name && m.DataType == dataField.DataType);
+                    if (match != null)
                     {
-                        var match = unmatchedDataFields.FirstOrDefault(m => m.Name == dataField.Name && m.DataType == dataField.DataType);
-                        if (match == null)
-                        {
-                            missingDataFields = missingDataFields + " '" + dataField.Name + "'";
-                            continue;
-                        }
                         unmatchedDataFields.Remove(match);
                         dataFieldIdCrossReference[dataField.Id] = match.Id;
                     }
-                    if (missingDataFields != "")
+                    // the same type can have changed since the export, which only matters for the fields that are filled in
+                    else if (!isSameType || usedDataFieldIds.Contains(dataField.Id))
                     {
-                        throw new InvalidDataException("There is an existing Inject Type with the same name, but without matching Data Fields for (" + missingDataFields + ")");
+                        missingDataFields = missingDataFields + " '" + dataField.Name + "'";
                     }
-                    catalogEntity.InjectTypeId = existingInjectType.Id;
                 }
+                if (missingDataFields != "")
+                {
+                    throw new BadRequestException("There is an existing Inject Type with the same name, but without matching Data Fields for (" + missingDataFields + ")");
+                }
+                catalogEntity.InjectTypeId = existingInjectType.Id;
                 catalogEntity.InjectType = null;
             }
             else
@@ -276,11 +281,20 @@ namespace Blueprint.Api.Services
             Dictionary<Guid, Guid> dataFieldIds,
             CancellationToken ct)
         {
+            var otherTypeIds = injects.Select(m => m.InjectTypeId).Where(m => m != sourceInjectTypeId).ToHashSet();
+            var otherTypeIdsHere = await _context.InjectTypes
+                .Where(m => otherTypeIds.Contains(m.Id))
+                .Select(m => m.Id)
+                .ToListAsync(ct);
             foreach (var inject in injects)
             {
-                // a catalog can also hold injects of another type, which keep it
-                if (inject.InjectTypeId == sourceInjectTypeId)
+                // a catalog can also hold injects of another type, which keep it if it is here
+                if (!otherTypeIdsHere.Contains(inject.InjectTypeId))
+                {
+                    if (inject.InjectTypeId != sourceInjectTypeId && inject.DataValues.Any(m => !string.IsNullOrEmpty(m.Value)))
+                        throw new BadRequestException("The Inject Type of the inject '" + inject.Name + "' is not on this installation");
                     inject.InjectTypeId = catalog.InjectTypeId;
+                }
                 foreach (var dataValue in inject.DataValues)
                     dataValue.DataFieldId = dataFieldIds.GetValueOrDefault(dataValue.DataFieldId, dataValue.DataFieldId);
             }

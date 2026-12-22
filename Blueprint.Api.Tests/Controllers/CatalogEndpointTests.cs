@@ -447,7 +447,8 @@ public class CatalogEndpointTests(DatabaseFixture fixture, BlueprintAppFactory f
         var mselField = TestData.DataField(mselId: msel.Id);
         await Seed(otherField, mselField);
         var first = TestData.Inject(injectType.Id);
-        first.DataValues.Add(TestData.DataValueOnInject(mselField.Id, first.Id, "not a field of this type"));
+        first.DataValues.Add(TestData.DataValueOnInject(mselField.Id, first.Id, "a MSEL's field"));
+        first.DataValues.Add(TestData.DataValueOnInject(otherField.Id, first.Id, "another type's field"));
         var second = TestData.Inject(otherType.Id);
         second.RequiresInjectId = first.Id;
         second.DataValues.Add(TestData.DataValueOnInject(otherField.Id, second.Id, "kept"));
@@ -500,7 +501,68 @@ public class CatalogEndpointTests(DatabaseFixture fixture, BlueprintAppFactory f
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var values = await ReadBack(rb => rb.DataValues.Include(x => x.DataField).ToListAsync(Ct));
-        Assert.Equal(["value 1", "value 2"], values.OrderBy(x => x.DataField.DisplayOrder).Select(x => x.Value));
+        Assert.Equal([(1, "value 1"), (2, "value 2")], values.Select(x => (x.DataField.DisplayOrder, x.Value)).Order());
+    }
+
+    /// <summary>
+    /// The inject type is here under the same id, but its fields changed since the export. A field here under another
+    /// id is matched by name, and a file with a value for a field that is gone is refused rather than saved without it.
+    /// </summary>
+    [Theory]
+    [InlineData("Notes", HttpStatusCode.OK)]
+    [InlineData("Renamed", HttpStatusCode.BadRequest)]
+    public async Task UploadJson_WhoseTypeHasOtherFieldsHere_LosesNoValues(string nameHere, HttpStatusCode expected)
+    {
+        var actor = await Actor().WithSystemPermissions(SystemPermission.ManageCatalogs).SeedAsync();
+        var here = TestData.InjectType();
+        await Seed(here);
+        var fieldHere = TestData.DataField(injectTypeId: here.Id, name: nameHere);
+        await Seed(fieldHere);
+        var injectType = new InjectTypeEntity { Id = here.Id, Name = here.Name };
+        var dataField = TestData.DataField(injectTypeId: here.Id, name: "Notes");
+        injectType.DataFields.Add(dataField);
+        injectType.DataFields.Add(TestData.DataField(injectTypeId: here.Id, name: "Never filled in"));
+        var inject = TestData.Inject(here.Id);
+        inject.DataValues.Add(TestData.DataValueOnInject(dataField.Id, inject.Id, "kept"));
+
+        var response = await UploadJson(Client(actor), ToFile(CatalogOf(injectType, inject)));
+
+        Assert.Equal(expected, response.StatusCode);
+        var values = await ReadBack(rb => rb.DataValues.ToListAsync(Ct));
+        if (expected == HttpStatusCode.OK)
+            Assert.Equal((fieldHere.Id, "kept"), values.Select(x => (x.DataFieldId, x.Value)).Single());
+        else
+            Assert.Empty(values);
+    }
+
+    /// <summary>An inject of a type that isn't here takes the catalog's type, unless it has values that would be lost.</summary>
+    [Theory]
+    [InlineData(null, HttpStatusCode.OK)]
+    [InlineData("would be lost", HttpStatusCode.BadRequest)]
+    public async Task UploadJson_WithAnInjectOfATypeThatIsNotHere(string value, HttpStatusCode expected)
+    {
+        var actor = await Actor().WithSystemPermissions(SystemPermission.ManageCatalogs).SeedAsync();
+        var here = TestData.InjectType();
+        await Seed(here);
+        var inject = TestData.Inject(Guid.NewGuid());
+        inject.DataValues.Add(TestData.DataValueOnInject(Guid.NewGuid(), inject.Id, value));
+
+        var response = await UploadJson(Client(actor), ToFile(CatalogOf(new InjectTypeEntity { Id = here.Id, Name = here.Name }, inject)));
+
+        Assert.Equal(expected, response.StatusCode);
+        var injects = await ReadBack(rb => rb.Injects.ToListAsync(Ct));
+        if (expected == HttpStatusCode.OK)
+            Assert.Equal(here.Id, Assert.Single(injects).InjectTypeId);
+        else
+            Assert.Empty(injects);
+    }
+
+    private static CatalogEntity CatalogOf(InjectTypeEntity injectType, InjectEntity inject)
+    {
+        var catalog = TestData.Catalog(injectType.Id);
+        catalog.InjectType = injectType;
+        catalog.CatalogInjects.Add(new CatalogInjectEntity { Id = Guid.NewGuid(), CatalogId = catalog.Id, InjectId = inject.Id, Inject = inject });
+        return catalog;
     }
 
     private static string ToFile(CatalogEntity catalog) =>

@@ -86,7 +86,8 @@ namespace Blueprint.Api.Controllers
         /// Gets Msels for the current user
         /// </summary>
         /// <remarks>
-        /// Returns a list of the current user's active Msels.
+        /// Returns a list of the current user's active Msels, and the archived ones they created.
+        /// A Msel the user is on only through one of its Teams is not listed.
         /// </remarks>
         /// <param name="ct"></param>
         /// <returns></returns>
@@ -139,7 +140,8 @@ namespace Blueprint.Api.Controllers
         /// Gets Msels for requested user
         /// </summary>
         /// <remarks>
-        /// Returns a list of the requested user's active Msels.
+        /// Returns a list of the requested user's active Msels, and the archived ones they created.
+        /// A Msel the user is on only through one of its Teams is not listed.
         /// </remarks>
         /// <param name="userId"></param>
         /// <param name="ct"></param>
@@ -203,7 +205,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Creates a new MSEL from the specified existing MSEL
         /// <para />
-        /// Requires the CreateMsels permission, and being able to view the MSEL
+        /// Requires the CreateMsels permission. Unless the MSEL is a template, also requires a MSEL Role on it or the ViewMsels permission
         /// </remarks>
         /// <param name="id">The ID of the MSEL to be copied</param>
         /// <param name="ct"></param>

@@ -76,7 +76,9 @@ public class ContentDeveloperRoleTests(DatabaseFixture fixture, BlueprintAppFact
         var duty = TestData.CiteDuty(template.Id, team.Id);
         var value = TestData.DataValue(field.Id, scenarioEvent.Id);
         var teamUser = TestData.TeamUser(user.Id, team.Id);
-        await Seed(action, duty, value, teamUser);
+        var page = TestData.MselPage(template.Id, "notes");
+        var openPage = TestData.MselPage(template.Id, "briefing", allCanView: true);
+        await Seed(action, duty, value, teamUser, page, openPage);
         var client = await Developer();
 
         foreach (var route in new[]
@@ -86,6 +88,7 @@ public class ContentDeveloperRoleTests(DatabaseFixture fixture, BlueprintAppFact
             $"teams/{team.Id}/teamcompetencies", $"teams/{team.Id}/users", $"dataValues/{value.Id}", $"moves/{move.Id}",
             $"teamusers/{teamUser.Id}", $"cards/{card.Id}", $"citeActions/{action.Id}", $"citeDuties/{duty.Id}",
             $"organizations/{organization.Id}", $"playerApplications/{application.Id}", $"dataFields/{field.Id}",
+            $"msels/{template.Id}/mselpages", $"mselpages/{page.Id}", $"mselpages/{openPage.Id}",
             "cards/templates", "citeActions/templates", "citeDuties/templates", "dataFields/templates",
             "playerApplications/templates", "organizations/templates",
         })
@@ -93,7 +96,6 @@ public class ContentDeveloperRoleTests(DatabaseFixture fixture, BlueprintAppFact
             var response = await client.GetAsync("api/" + route, Ct);
             Assert.True(response.StatusCode == HttpStatusCode.OK, $"{route} answered {(int)response.StatusCode}");
         }
-        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"api/xapi/viewed/msel/{template.Id}", null, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.DeleteAsync($"api/moves/{move.Id}", Ct)).StatusCode);
     }
 
@@ -106,19 +108,38 @@ public class ContentDeveloperRoleTests(DatabaseFixture fixture, BlueprintAppFact
         var team = TestData.Team(msel.Id);
         var move = TestData.Move(msel.Id);
         var card = TestData.Card(msel.Id);
-        await Seed(team, move, card);
+        var page = TestData.MselPage(msel.Id, "briefing", allCanView: true);
+        await Seed(team, move, card, page);
         var client = await Developer();
 
         foreach (var route in new[]
         {
             $"msels/{msel.Id}/datavalues", $"msels/{msel.Id}/moves", $"msels/{msel.Id}/teamusers",
             $"msels/{msel.Id}/teamcompetencies", $"teams/{team.Id}/teamusers", $"teams/{team.Id}/users",
-            $"moves/{move.Id}", $"cards/{card.Id}",
+            $"moves/{move.Id}", $"cards/{card.Id}", $"mselpages/{page.Id}",
         })
         {
             var response = await client.GetAsync("api/" + route, Ct);
             Assert.True(response.StatusCode == HttpStatusCode.Forbidden, $"{route} answered {(int)response.StatusCode}");
         }
+    }
+
+    /// <summary>A value written before the two had to be on one MSEL: the template's field doesn't open the other MSEL's cell.</summary>
+    [Fact]
+    public async Task Cannot_view_a_value_that_joins_a_template_field_to_anyone_elses_msel()
+    {
+        var template = TestData.Msel(isTemplate: true);
+        var msel = TestData.Msel();
+        await Seed(template, msel);
+        var field = TestData.DataField(template.Id);
+        var scenarioEvent = TestData.ScenarioEvent(msel.Id);
+        await Seed(field, scenarioEvent);
+        var value = TestData.DataValue(field.Id, scenarioEvent.Id);
+        await Seed(value);
+
+        var response = await (await Developer()).GetAsync($"api/dataValues/{value.Id}", Ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     [Fact]

@@ -107,7 +107,7 @@ namespace Blueprint.Api.Services
         {
             // the application and the team must belong to the same MSEL
             var playerApplication = await _context.PlayerApplications.SingleOrDefaultAsync(pa => pa.Id == playerApplicationTeam.PlayerApplicationId, ct);
-            await EnsureCanEditAsync(playerApplication?.MselId, hasSystemPermission);
+            await EnsureCanEditAsync(hasSystemPermission, playerApplication?.MselId);
             if (playerApplication == null)
                 throw new EntityNotFoundException<PlayerApplication>();
             await ServiceUtilities.EnsureTeamIsInMselAsync(playerApplicationTeam.TeamId, playerApplication.MselId, _context, ct);
@@ -137,10 +137,7 @@ namespace Blueprint.Api.Services
         public async Task<ViewModels.PlayerApplicationTeam> UpdateAsync(Guid id, ViewModels.PlayerApplicationTeamEdit playerApplicationTeam, bool hasSystemPermission, CancellationToken ct)
         {
             var playerApplicationTeamToUpdate = await _context.PlayerApplicationTeams.Include(v => v.PlayerApplication).Include(v => v.Team).SingleOrDefaultAsync(v => v.Id == id, ct);
-            await EnsureCanEditAsync(playerApplicationTeamToUpdate?.PlayerApplication.MselId, hasSystemPermission);
-            // a stored assignment can join a team on another MSEL, and then that MSEL changes too
-            if (playerApplicationTeamToUpdate?.Team.MselId != playerApplicationTeamToUpdate?.PlayerApplication.MselId)
-                await EnsureCanEditAsync(playerApplicationTeamToUpdate.Team.MselId, hasSystemPermission);
+            await EnsureCanEditAsync(hasSystemPermission, playerApplicationTeamToUpdate?.PlayerApplication.MselId, playerApplicationTeamToUpdate?.Team.MselId);
             if (playerApplicationTeamToUpdate == null)
                 throw new EntityNotFoundException<PlayerApplicationTeam>();
 
@@ -164,10 +161,7 @@ namespace Blueprint.Api.Services
         public async Task<bool> DeleteAsync(Guid id, bool hasSystemPermission, CancellationToken ct)
         {
             var playerApplicationTeamToDelete = await _context.PlayerApplicationTeams.Include(v => v.PlayerApplication).Include(v => v.Team).SingleOrDefaultAsync(v => v.Id == id, ct);
-            await EnsureCanEditAsync(playerApplicationTeamToDelete?.PlayerApplication.MselId, hasSystemPermission);
-            // a stored assignment can join a team on another MSEL, and then that MSEL changes too
-            if (playerApplicationTeamToDelete?.Team.MselId != playerApplicationTeamToDelete?.PlayerApplication.MselId)
-                await EnsureCanEditAsync(playerApplicationTeamToDelete.Team.MselId, hasSystemPermission);
+            await EnsureCanEditAsync(hasSystemPermission, playerApplicationTeamToDelete?.PlayerApplication.MselId, playerApplicationTeamToDelete?.Team.MselId);
             if (playerApplicationTeamToDelete == null)
                 throw new EntityNotFoundException<PlayerApplicationTeam>();
 
@@ -187,10 +181,7 @@ namespace Blueprint.Api.Services
         public async Task<bool> DeleteByIdsAsync(Guid playerApplicationId, Guid teamId, bool hasSystemPermission, CancellationToken ct)
         {
             var playerApplicationTeamToDelete = await _context.PlayerApplicationTeams.Include(v => v.PlayerApplication).Include(v => v.Team).SingleOrDefaultAsync(v => (v.TeamId == teamId) && (v.PlayerApplicationId == playerApplicationId), ct);
-            await EnsureCanEditAsync(playerApplicationTeamToDelete?.PlayerApplication.MselId, hasSystemPermission);
-            // a stored assignment can join a team on another MSEL, and then that MSEL changes too
-            if (playerApplicationTeamToDelete?.Team.MselId != playerApplicationTeamToDelete?.PlayerApplication.MselId)
-                await EnsureCanEditAsync(playerApplicationTeamToDelete.Team.MselId, hasSystemPermission);
+            await EnsureCanEditAsync(hasSystemPermission, playerApplicationTeamToDelete?.PlayerApplication.MselId, playerApplicationTeamToDelete?.Team.MselId);
             if (playerApplicationTeamToDelete == null)
                 throw new EntityNotFoundException<PlayerApplicationTeam>();
 
@@ -244,13 +235,17 @@ namespace Blueprint.Api.Services
         }
 
         // the same rule as the application itself; an id that is not there is a 403 without the permission
-        private async Task EnsureCanEditAsync(Guid? mselId, bool hasSystemPermission)
+        private async Task EnsureCanEditAsync(bool hasSystemPermission, params Guid?[] mselIds)
         {
             if (hasSystemPermission)
                 return;
-            // a template, or a row that is not there, has no MSEL and so no owner
-            if (!mselId.HasValue || !await MselOwnerRequirement.IsMet(_user.GetId(), mselId, _context))
-                throw new ForbiddenException();
+            // a stored assignment can join a team on another MSEL, and then changing it changes that MSEL too
+            foreach (var mselId in mselIds.Distinct())
+            {
+                // a template, or a row that is not there, has no MSEL and so no owner
+                if (!mselId.HasValue || !await MselOwnerRequirement.IsMet(_user.GetId(), mselId, _context))
+                    throw new ForbiddenException();
+            }
         }
     }
 }

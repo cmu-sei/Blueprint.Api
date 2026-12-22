@@ -104,7 +104,7 @@ namespace Blueprint.Api.Services
         {
             // the card and the team must belong to the same MSEL
             var card = await _context.Cards.SingleOrDefaultAsync(c => c.Id == cardTeam.CardId, ct);
-            await EnsureCanEditAsync(card?.MselId, hasSystemPermission);
+            await EnsureCanEditAsync(hasSystemPermission, card?.MselId);
             if (card == null)
                 throw new EntityNotFoundException<Card>();
             await ServiceUtilities.EnsureTeamIsInMselAsync(cardTeam.TeamId, card.MselId, _context, ct);
@@ -121,10 +121,7 @@ namespace Blueprint.Api.Services
         public async Task<ViewModels.CardTeam> UpdateAsync(Guid id, ViewModels.CardTeamEdit cardTeam, bool hasSystemPermission, CancellationToken ct)
         {
             var cardTeamToUpdate = await _context.CardTeams.Include(v => v.Card).Include(v => v.Team).SingleOrDefaultAsync(v => v.Id == id, ct);
-            await EnsureCanEditAsync(cardTeamToUpdate?.Card.MselId, hasSystemPermission);
-            // a stored assignment can join a team on another MSEL, and then that MSEL changes too
-            if (cardTeamToUpdate?.Team.MselId != cardTeamToUpdate?.Card.MselId)
-                await EnsureCanEditAsync(cardTeamToUpdate.Team.MselId, hasSystemPermission);
+            await EnsureCanEditAsync(hasSystemPermission, cardTeamToUpdate?.Card.MselId, cardTeamToUpdate?.Team.MselId);
             if (cardTeamToUpdate == null)
                 throw new EntityNotFoundException<CardTeam>();
 
@@ -139,10 +136,7 @@ namespace Blueprint.Api.Services
         public async Task<bool> DeleteAsync(Guid id, bool hasSystemPermission, CancellationToken ct)
         {
             var cardTeamToDelete = await _context.CardTeams.Include(v => v.Card).Include(v => v.Team).SingleOrDefaultAsync(v => v.Id == id, ct);
-            await EnsureCanEditAsync(cardTeamToDelete?.Card.MselId, hasSystemPermission);
-            // a stored assignment can join a team on another MSEL, and then that MSEL changes too
-            if (cardTeamToDelete?.Team.MselId != cardTeamToDelete?.Card.MselId)
-                await EnsureCanEditAsync(cardTeamToDelete.Team.MselId, hasSystemPermission);
+            await EnsureCanEditAsync(hasSystemPermission, cardTeamToDelete?.Card.MselId, cardTeamToDelete?.Team.MselId);
             if (cardTeamToDelete == null)
                 throw new EntityNotFoundException<CardTeam>();
 
@@ -155,10 +149,7 @@ namespace Blueprint.Api.Services
         public async Task<bool> DeleteByIdsAsync(Guid cardId, Guid teamId, bool hasSystemPermission, CancellationToken ct)
         {
             var cardTeamToDelete = await _context.CardTeams.Include(v => v.Card).Include(v => v.Team).SingleOrDefaultAsync(v => (v.TeamId == teamId) && (v.CardId == cardId), ct);
-            await EnsureCanEditAsync(cardTeamToDelete?.Card.MselId, hasSystemPermission);
-            // a stored assignment can join a team on another MSEL, and then that MSEL changes too
-            if (cardTeamToDelete?.Team.MselId != cardTeamToDelete?.Card.MselId)
-                await EnsureCanEditAsync(cardTeamToDelete.Team.MselId, hasSystemPermission);
+            await EnsureCanEditAsync(hasSystemPermission, cardTeamToDelete?.Card.MselId, cardTeamToDelete?.Team.MselId);
             if (cardTeamToDelete == null)
                 throw new EntityNotFoundException<CardTeam>();
 
@@ -169,14 +160,18 @@ namespace Blueprint.Api.Services
         }
 
         // the same rule as the card itself; an id that is not there is a 403 without the permission
-        private async Task EnsureCanEditAsync(Guid? mselId, bool hasSystemPermission)
+        private async Task EnsureCanEditAsync(bool hasSystemPermission, params Guid?[] mselIds)
         {
             if (hasSystemPermission)
                 return;
-            // a template card, or a row that is not there, has no MSEL and so no owner
-            if (!mselId.HasValue || !(await MselOwnerRequirement.IsMet(_user.GetId(), mselId, _context) ||
-                await MselEditorRequirement.IsMet(_user.GetId(), mselId, _context)))
-                throw new ForbiddenException();
+            // a stored assignment can join a team on another MSEL, and then changing it changes that MSEL too
+            foreach (var mselId in mselIds.Distinct())
+            {
+                // a template card, or a row that is not there, has no MSEL and so no owner
+                if (!mselId.HasValue || !(await MselOwnerRequirement.IsMet(_user.GetId(), mselId, _context) ||
+                    await MselEditorRequirement.IsMet(_user.GetId(), mselId, _context)))
+                    throw new ForbiddenException();
+            }
         }
     }
 }

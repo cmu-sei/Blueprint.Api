@@ -37,7 +37,7 @@ namespace Blueprint.Api.Services
         /// The call's estimated cost in millionths of a US dollar, to the nearest one; null when its model has no price, which
         /// is not the same as a model priced at zero.
         /// </summary>
-        /// <exception cref="OverflowException">The price makes the call cost more than <see cref="MaxCostMicros"/></exception>
+        /// <exception cref="OverflowException">The price makes the call cost less than nothing or more than <see cref="MaxCostMicros"/></exception>
         public static long? CostMicros(IReadOnlyDictionary<string, AiPrice> prices, AiUsageEntity call)
         {
             if (PriceFor(prices, call.Model) is not AiPrice price)
@@ -51,8 +51,8 @@ namespace Blueprint.Api.Services
                     + call.CacheReadTokens * price.CacheReadPerMillion
                     + call.CacheWriteTokens * price.CacheWritePerMillion
                     + call.Images * price.PerImage * 1_000_000m;
-            if (micros > MaxCostMicros)
-                throw new OverflowException($"The call would cost {micros} millionths of a dollar, more than a call can.");
+            if (micros < 0 || micros > MaxCostMicros)
+                throw new OverflowException($"The call would cost {micros} millionths of a dollar, which no call can.");
             return (long)Math.Round(micros);
         }
     }

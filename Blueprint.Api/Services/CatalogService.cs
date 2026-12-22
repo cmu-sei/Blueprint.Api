@@ -202,6 +202,7 @@ namespace Blueprint.Api.Services
                 catalogInject.InjectId = injectIdCrossReference[catalogInject.InjectId];
             }
             // update the inject type and data fields, if necessary
+            var sourceInjectTypeId = catalogEntity.InjectTypeId;
             var dataFieldIdCrossReference = new Dictionary<Guid, Guid>();
             var existingInjectType = await _context.InjectTypes
                 .Include(m => m.DataFields)
@@ -211,24 +212,24 @@ namespace Blueprint.Api.Services
                 if (existingInjectType.Id != catalogEntity.InjectTypeId)
                 {
                     var missingDataFields = "";
-                    foreach (var dataField in catalogEntity.InjectType.DataFields)
+                    // match each data field to one of its own, because a type can have several of the same name
+                    var unmatchedDataFields = existingInjectType.DataFields.OrderBy(m => m.DisplayOrder).ToList();
+                    foreach (var dataField in catalogEntity.InjectType.DataFields.OrderBy(m => m.DisplayOrder))
                     {
-                        var hasMatch = existingInjectType.DataFields.Any(m => m.Name == dataField.Name && m.DataType == dataField.DataType);
-                        if (!hasMatch)
+                        var match = unmatchedDataFields.FirstOrDefault(m => m.Name == dataField.Name && m.DataType == dataField.DataType);
+                        if (match == null)
                         {
                             missingDataFields = missingDataFields + " '" + dataField.Name + "'";
+                            continue;
                         }
+                        unmatchedDataFields.Remove(match);
+                        dataFieldIdCrossReference[dataField.Id] = match.Id;
                     }
                     if (missingDataFields != "")
                     {
                         throw new InvalidDataException("There is an existing Inject Type with the same name, but without matching Data Fields for (" + missingDataFields + ")");
                     }
                     catalogEntity.InjectTypeId = existingInjectType.Id;
-                    foreach (var dataField in catalogEntity.InjectType.DataFields)
-                    {
-                        dataFieldIdCrossReference[dataField.Id] = existingInjectType.DataFields
-                            .First(m => m.Name == dataField.Name && m.DataType == dataField.DataType).Id;
-                    }
                 }
                 catalogEntity.InjectType = null;
             }
@@ -257,20 +258,61 @@ namespace Blueprint.Api.Services
                 }
 
             }
-            // point the new injects at the inject type and data fields the catalog ended up with
-            foreach (var inject in catalogEntity.CatalogInjects.Select(m => m.Inject).Where(m => m != null))
-            {
-                inject.InjectTypeId = catalogEntity.InjectTypeId;
-                foreach (var dataValue in inject.DataValues)
-                {
-                    if (dataFieldIdCrossReference.TryGetValue(dataValue.DataFieldId, out var dataFieldId))
-                        dataValue.DataFieldId = dataFieldId;
-                }
-            }
+            catalogEntity.ListDataFields = RemapDataFieldIds(catalogEntity.ListDataFields, dataFieldIdCrossReference);
+            var newInjects = catalogEntity.CatalogInjects.Select(m => m.Inject).Where(m => m != null).ToList();
+            await JoinInjectsAsync(newInjects, sourceInjectTypeId, catalogEntity, dataFieldIdCrossReference, ct);
             await _context.Catalogs.AddAsync(catalogEntity);
             await _context.SaveChangesAsync();
             return catalogEntity;
         }
+
+        /// <summary>
+        /// Points the new injects of a catalog at the inject type, data fields and prerequisites that are here now.
+        /// </summary>
+        private async Task JoinInjectsAsync(
+            List<InjectEntity> injects,
+            Guid sourceInjectTypeId,
+            CatalogEntity catalog,
+            Dictionary<Guid, Guid> dataFieldIds,
+            CancellationToken ct)
+        {
+            foreach (var inject in injects)
+            {
+                // a catalog can also hold injects of another type, which keep it
+                if (inject.InjectTypeId == sourceInjectTypeId)
+                    inject.InjectTypeId = catalog.InjectTypeId;
+                foreach (var dataValue in inject.DataValues)
+                    dataValue.DataFieldId = dataFieldIds.GetValueOrDefault(dataValue.DataFieldId, dataValue.DataFieldId);
+            }
+            // leave out values of data fields that the inject's type doesn't have
+            var usedDataFieldIds = injects.SelectMany(m => m.DataValues).Select(m => m.DataFieldId).ToHashSet();
+            var injectTypeIds = await _context.DataFields
+                .Where(m => usedDataFieldIds.Contains(m.Id))
+                .ToDictionaryAsync(m => m.Id, m => m.InjectTypeId, ct);
+            foreach (var dataField in catalog.InjectType?.DataFields ?? [])
+                injectTypeIds[dataField.Id] = catalog.InjectTypeId;
+            foreach (var inject in injects)
+            {
+                inject.DataValues = inject.DataValues
+                    .Where(m => injectTypeIds.GetValueOrDefault(m.DataFieldId) == inject.InjectTypeId)
+                    .ToList();
+            }
+            // a prerequisite can be missing from both the file and this installation
+            var requiredInjectIds = injects.Select(m => m.RequiresInjectId).ToHashSet();
+            var availableInjectIds = await _context.Injects
+                .Where(m => requiredInjectIds.Contains(m.Id))
+                .Select(m => m.Id)
+                .ToListAsync(ct);
+            availableInjectIds.AddRange(injects.Select(m => m.Id));
+            foreach (var inject in injects.Where(m => m.RequiresInjectId != null && !availableInjectIds.Contains(m.RequiresInjectId.Value)))
+                inject.RequiresInjectId = null;
+        }
+
+        private static string RemapDataFieldIds(string dataFieldIds, Dictionary<Guid, Guid> newIds) =>
+            dataFieldIds == null
+                ? null
+                : string.Join(',', dataFieldIds.Split(',')
+                    .Select(m => Guid.TryParse(m, out var id) && newIds.TryGetValue(id, out var newId) ? newId.ToString() : m));
 
         public async Task<ViewModels.Catalog> UpdateAsync(Guid id, ViewModels.Catalog catalog, CancellationToken ct)
         {

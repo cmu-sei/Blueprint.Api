@@ -109,14 +109,16 @@ public class OpenAiImageClientTests
     [InlineData(400, """{"error":{"message":"key sk-local cannot use flux"}}""", "The image server answered 400: key *** cannot use flux")]
     [InlineData(401, """{"error":{"message":"Incorrect API key provided: sk-local"}}""", "The image server refused the key (401). Check Ai:Image:ApiKey.")]
     [InlineData(429, """{"error":{"code":"insufficient_quota","message":"You exceeded your quota."}}""", "The image server answered 429: You exceeded your quota.")]
-    [InlineData(502, "Bad Gateway", "The image server answered 502: Bad Gateway")]
+    [InlineData(502, "Bad Gateway", "The image server answered 502.")]
+    [InlineData(400, """{"error":{"code":"contentFilter sk-local","message":"Blocked."}}""", "The image model made no photo (contentFilter ***).")]
     public async Task Photo_WhenTheServerDeclinesOrFails_SaysWhy(int status, string answer, string message)
     {
-        var (client, _) = Client(_ => new HttpResponseMessage((HttpStatusCode)status) { Content = new StringContent(answer) });
+        var (client, handler) = Client(_ => new HttpResponseMessage((HttpStatusCode)status) { Content = new StringContent(answer) });
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => client.PhotoAsync("A flooded street", TestContext.Current.CancellationToken));
 
         Assert.Equal(message, error.Message);
+        Assert.Single(handler.Requests);
         await _usage.DidNotReceive().RecordAsync(Arg.Any<string>(), Arg.Any<JsonElement>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
@@ -172,18 +174,58 @@ public class OpenAiImageClientTests
         if (made)
             AssertKeptPhoto(await client.PhotoAsync("A flooded street", TestContext.Current.CancellationToken));
         else
-            Assert.Equal("The image server answered 429: busy", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Assert.Equal("The image server answered 429.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 client.PhotoAsync("A flooded street", TestContext.Current.CancellationToken))).Message);
 
         Assert.Equal(made ? busyAnswers + 1 : 4, handler.Requests.Count);
         await _usage.Received(made ? 1 : 0).RecordAsync("flux", Arg.Any<JsonElement>(), 1, Arg.Any<CancellationToken>());
     }
 
+    /// <summary>A wait longer than a minute, or than the time left, is not cut short: the photo is given up on at once.</summary>
     [Theory]
-    [InlineData("images.local:8080/v1")]
-    [InlineData("not an address")]
-    [InlineData("http://127.0.0.1:1/v1")]
-    public async Task Photo_WhenTheServerCannotBeReached_NamesTheSetting(string baseUrl)
+    [InlineData(120, 300)]
+    [InlineData(30, 5)]
+    public async Task Photo_WhenTheServerAsksForALongWait_GivesUp(int retryAfterSeconds, int timeoutSeconds)
+    {
+        var (client, handler) = Client(_ => new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+        {
+            Headers = { RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(retryAfterSeconds)) }
+        }, timeoutSeconds: timeoutSeconds);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => client.PhotoAsync("A flooded street", TestContext.Current.CancellationToken));
+
+        Assert.Equal("The image server answered 429.", error.Message);
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public async Task Photo_OfALinkThatGivesUpHttps_DoesNotFollowIt()
+    {
+        var (client, handler) = Client(r => r.Method == HttpMethod.Post ? Json(new { data = new[] { new { url = "https://storage.example.com/1" } } })
+            : new HttpResponseMessage(HttpStatusCode.Found) { Headers = { Location = new Uri("http://storage.example.com/1.png") } });
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => client.PhotoAsync("A flooded street", TestContext.Current.CancellationToken));
+
+        Assert.Equal("The image server answered a link that cannot be read.", error.Message);
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Photo_WhenTheLinksHostIsDown_BlamesTheLink()
+    {
+        var (client, _) = Client(r => r.Method == HttpMethod.Post ? Json(new { data = new[] { new { url = "https://storage.example.com/1" } } })
+            : throw new HttpRequestException(HttpRequestError.NameResolutionError));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => client.PhotoAsync("A flooded street", TestContext.Current.CancellationToken));
+
+        Assert.Equal("The image server made a photo, but its link could not be read (NameResolutionError).", error.Message);
+    }
+
+    [Theory]
+    [InlineData("images.local:8080/v1", "The image server's address cannot be used. Check Ai:Image:BaseUrl.")]
+    [InlineData("not an address", "The image server's address cannot be used. Check Ai:Image:BaseUrl.")]
+    [InlineData("http://127.0.0.1:1/v1", "The image server could not be reached (ConnectionError). Check Ai:Image:BaseUrl.")]
+    public async Task Photo_WhenTheServerCannotBeReached_NamesTheSetting(string baseUrl, string message)
     {
         var options = new AiOptions { Enabled = true, Image = new AiImageOptions { Provider = "OpenAI", ModelId = "flux", BaseUrl = baseUrl } };
         var factory = Substitute.For<IHttpClientFactory>();
@@ -191,7 +233,7 @@ public class OpenAiImageClientTests
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Router(options, factory).PhotoAsync("A flooded street", TestContext.Current.CancellationToken));
 
-        Assert.Equal("The image server could not be reached. Check Ai:Image:BaseUrl.", error.Message);
+        Assert.Equal(message, error.Message);
     }
 
     /// <summary>
@@ -203,7 +245,9 @@ public class OpenAiImageClientTests
     {
         var (client, _) = Client(_ => null, timeoutSeconds: 1);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => client.PhotoAsync("A flooded street", TestContext.Current.CancellationToken));
+        // well under HttpClient's own 100 seconds
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            client.PhotoAsync("A flooded street", TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken));
         Assert.Equal("The image server did not answer in 1 seconds.", error.Message);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.PhotoAsync("A flooded street", new CancellationToken(true)));

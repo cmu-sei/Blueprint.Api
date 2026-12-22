@@ -45,6 +45,8 @@ namespace Blueprint.Api.Services
             using var bitmap = new SKBitmap(new SKImageInfo(codec.Info.Width, codec.Info.Height));
             if (codec.GetPixels(bitmap.Info, bitmap.GetPixels()) != SKCodecResult.Success)
                 throw Unreadable();
+            // shares the pixels, where an image of a bitmap that can change copies them
+            bitmap.SetImmutable();
             using var photo = SKImage.FromBitmap(bitmap);
             // the largest 16:9 part of the photo
             var width = Math.Min(photo.Width, photo.Height * 16f / 9);

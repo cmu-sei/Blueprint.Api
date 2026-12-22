@@ -56,24 +56,33 @@ namespace Blueprint.Api.Services
                 throw new InvalidOperationException("The OpenAI image provider needs Ai:Image:BaseUrl and Ai:Image:ModelId.");
             var model = _options.ImageModel();
             var client = _httpClientFactory.CreateClient(HttpClientName);
-            client.Timeout = TimeSpan.FromSeconds(_options.TimeoutSeconds);
+            // one limit for the whole photo: its retries, the waits between them, and its link
+            client.Timeout = Timeout.InfiniteTimeSpan;
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(_options.TimeoutSeconds);
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(TimeSpan.FromSeconds(_options.TimeoutSeconds));
             client.MaxResponseContentBufferSize = MaxAnswerBytes;
             try
             {
-                return await PhotoAsync(client, model, scene, ct);
+                return await PhotoAsync(client, model, scene, deadline, limit.Token);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                // the client's own timeout, which callers would otherwise take for the planner's cancel
+                // the time limit, which callers would otherwise take for the planner's cancel
                 throw new InvalidOperationException($"The image server did not answer in {_options.TimeoutSeconds} seconds.");
             }
-            catch (Exception ex) when (ex is HttpRequestException or NotSupportedException or UriFormatException)
+            catch (HttpRequestException ex)
             {
-                throw new InvalidOperationException("The image server could not be reached. Check Ai:Image:BaseUrl.", ex);
+                // such as NameResolutionError, or SecureConnectionError for a certificate this server does not trust
+                throw new InvalidOperationException($"The image server could not be reached ({ex.HttpRequestError}). Check Ai:Image:BaseUrl.", ex);
+            }
+            catch (Exception ex) when (ex is NotSupportedException or UriFormatException)
+            {
+                throw new InvalidOperationException("The image server's address cannot be used. Check Ai:Image:BaseUrl.", ex);
             }
         }
 
-        private async Task<string> PhotoAsync(HttpClient client, AiImageOptions model, string scene, CancellationToken ct)
+        private async Task<string> PhotoAsync(HttpClient client, AiImageOptions model, string scene, DateTimeOffset deadline, CancellationToken ct)
         {
             var azure = !string.IsNullOrWhiteSpace(model.ApiVersion);
             // response_format is left out: OpenAI's current models do not take it, and both forms of answer are read
@@ -90,7 +99,7 @@ namespace Blueprint.Api.Services
             var server = new Uri(azure
                 ? $"{root}/openai/deployments/{Uri.EscapeDataString(model.ModelId)}/images/generations?api-version={Uri.EscapeDataString(model.ApiVersion)}"
                 : root + "/images/generations");
-            var (base64, url) = ReadAnswer(await PostAsync(client, model, server, body.ToJsonString(), ct));
+            var (base64, url) = ReadAnswer(await PostAsync(client, model, server, body.ToJsonString(), deadline, ct));
             // the photo is made and paid for, whether or not its link can be read
             if (_usage != null)
                 await _usage.RecordAsync(model.ModelId, default, 1, CancellationToken.None);
@@ -102,7 +111,7 @@ namespace Blueprint.Api.Services
             return "data:image/png;base64," + Convert.ToBase64String(await DownloadAsync(client, model, server, url, ct));
         }
 
-        private static async Task<string> PostAsync(HttpClient client, AiImageOptions model, Uri address, string body, CancellationToken ct)
+        private static async Task<string> PostAsync(HttpClient client, AiImageOptions model, Uri address, string body, DateTimeOffset deadline, CancellationToken ct)
         {
             for (var retry = 0; ; retry++)
             {
@@ -120,10 +129,11 @@ namespace Blueprint.Api.Services
                     return text;
                 // busy, or over its limit; a quota that is used up does not come back in a minute
                 var busy = response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable && !text.Contains("insufficient_quota");
-                if (!busy || retry == MaxRetries)
-                    throw new InvalidOperationException(Failure(response, text, model.ApiKey));
                 var delay = response.Headers.RetryAfter?.Delta ?? response.Headers.RetryAfter?.Date - DateTimeOffset.UtcNow ?? TimeSpan.FromSeconds(5 << retry);
-                await Task.Delay(delay < TimeSpan.Zero ? TimeSpan.Zero : delay > MaxRetryDelay ? MaxRetryDelay : delay, ct);
+                // asking again sooner than the server said to would only be refused again
+                if (!busy || retry == MaxRetries || delay > MaxRetryDelay || DateTimeOffset.UtcNow + delay > deadline)
+                    throw new InvalidOperationException(Failure(response, text, model.ApiKey));
+                await Task.Delay(delay < TimeSpan.Zero ? TimeSpan.Zero : delay, ct);
             }
         }
 
@@ -155,20 +165,34 @@ namespace Blueprint.Api.Services
             for (var hop = 0; ; hop++)
             {
                 // a local server may answer a path of its own
-                if (!Uri.TryCreate(from, url, out var address) || (address.Scheme != Uri.UriSchemeHttp && address.Scheme != Uri.UriSchemeHttps))
+                if (!Uri.TryCreate(from, url, out var address) || (address.Scheme != Uri.UriSchemeHttp && address.Scheme != Uri.UriSchemeHttps)
+                    // a redirect may not give up https
+                    || (hop > 0 && from.Scheme == Uri.UriSchemeHttps && address.Scheme != Uri.UriSchemeHttps))
                     throw new InvalidOperationException("The image server answered a link that cannot be read.");
                 using var request = new HttpRequestMessage(HttpMethod.Get, address);
                 // the key goes to the image server only, never to the storage a link points at
                 var sameServer = Uri.Compare(address, server, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0;
                 if (sameServer && !string.IsNullOrWhiteSpace(model.ApiKey) && string.IsNullOrWhiteSpace(model.ApiVersion))
                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", model.ApiKey);
-                using var response = await client.SendAsync(request, ct);
+                using var response = await SendAsync(request);
                 if (response.IsSuccessStatusCode)
                     return await response.Content.ReadAsByteArrayAsync(ct);
                 if ((int)response.StatusCode is < 300 or >= 400 || response.Headers.Location == null || hop == MaxLinkRedirects)
                     throw new InvalidOperationException($"The image server made a photo, but its link answered {(int)response.StatusCode}.");
                 from = address;
                 url = response.Headers.Location.OriginalString;
+            }
+
+            async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request)
+            {
+                try
+                {
+                    return await client.SendAsync(request, ct);
+                }
+                catch (HttpRequestException ex)
+                {
+                    throw new InvalidOperationException($"The image server made a photo, but its link could not be read ({ex.HttpRequestError}).", ex);
+                }
             }
         }
 
@@ -181,6 +205,8 @@ namespace Blueprint.Api.Services
             // the answer to a refused key may quote it
             if (status == 401)
                 return "The image server refused the key (401). Check Ai:Image:ApiKey.";
+            if (!string.IsNullOrWhiteSpace(apiKey))
+                text = text.Replace(apiKey, "***");
             string code = null, message = null;
             try
             {
@@ -193,16 +219,15 @@ namespace Blueprint.Api.Services
             }
             catch (JsonException)
             {
-                // a proxy's HTML or plain text is shown as it is
+                // a proxy's page, which may name internal hosts; planners see the status alone
             }
             // moderation_blocked, content_policy_violation, and Azure's contentFilter
             var letters = code?.Replace("_", "").ToLowerInvariant() ?? "";
             if (letters.Contains("moderation") || letters.Contains("contentpolicy") || letters.Contains("contentfilter"))
-                return $"The image model made no photo ({code}).";
-            var detail = message ?? text;
-            if (!string.IsNullOrWhiteSpace(apiKey))
-                detail = detail.Replace(apiKey, "***");
-            return $"The image server answered {status}: {(detail.Length > 300 ? detail[..300] : detail)}";
+                return $"The image model made no photo ({(code.Length > 100 ? code[..100] : code)}).";
+            return message == null
+                ? $"The image server answered {status}."
+                : $"The image server answered {status}: {(message.Length > 300 ? message[..300] : message)}";
         }
 
         private static string Text(JsonElement element, string name) =>

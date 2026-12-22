@@ -195,8 +195,10 @@ public class MselBuildLiveTests(DatabaseFixture fixture, LiveBedrockFactory fact
             if (ai.ImageModel().IsComplete)
             {
                 // the build makes the MSEL's picture wherever it has an image model
-                Assert.Equal("image/jpeg", (await db.MselImages.SingleAsync(i => i.MselId == mselId, Ct)).ContentType);
-                Assert.Contains(usage, u => u.Model == ai.ImageModel().ModelId && u.Images == 1);
+                var picture = await db.MselImages.SingleOrDefaultAsync(i => i.MselId == mselId, Ct);
+                Assert.True(picture != null, "The MSEL has no picture; BLUEPRINT_LIVE_LOG says why.\n" + report);
+                Assert.Equal("image/jpeg", picture.ContentType);
+                Assert.Contains(usage, u => u.MselId == mselId && u.Operation == "image" && u.Model == ai.ImageModel().ModelId && u.Images == 1);
             }
         }
         Assert.NotEmpty(msel.CiteActions);

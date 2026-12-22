@@ -33,7 +33,7 @@ namespace Blueprint.Api.ViewModels
     {
         public Guid MselId { get; set; }
         public string MselName { get; set; }
-        /// <summary>Models with calls made while they had no configured price, which the estimate leaves out</summary>
+        /// <summary>Models with calls recorded without a cost, which the estimate leaves out: the model had no configured price then, or one too large to be right</summary>
         public List<string> Unpriced { get; set; } = new List<string>();
         public DateTime? FirstCall { get; set; }
         public DateTime? LastCall { get; set; }

@@ -26,6 +26,16 @@ public class AiUsagePriceTests
         Assert.Null(AiPricing.PriceFor(prices, null));
     }
 
+    /// <summary>A cost a long can hold, but that would overflow the total of a few such calls, is refused as a mistyped price.</summary>
+    [Fact]
+    public void CostMicros_RefusesACostNoCallCanHave()
+    {
+        var prices = new Dictionary<string, AiPrice> { ["m"] = new() { PerImage = 1_000_000 }, ["typo"] = new() { PerImage = 5_000_000_000_000 } };
+
+        Assert.Equal(AiPricing.MaxCostMicros, AiPricing.CostMicros(prices, new AiUsageEntity { Model = "m", Images = 1 }));
+        Assert.Throws<System.OverflowException>(() => AiPricing.CostMicros(prices, new AiUsageEntity { Model = "typo", Images = 1 }));
+    }
+
     /// <summary>A model priced at zero is free; one with no price has no cost to know, and each kind of token has its own rate.</summary>
     [Fact]
     public void CostMicros_ChargesEachKindAndTellsAFreeModelFromAnUnpricedOne()

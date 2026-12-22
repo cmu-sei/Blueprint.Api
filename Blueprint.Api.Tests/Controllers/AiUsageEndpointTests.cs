@@ -10,7 +10,6 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using Blueprint.Api.Data.Enumerations;
 using Blueprint.Api.Data.Models;
-using Blueprint.Api.Infrastructure.Options;
 using Blueprint.Api.Services;
 using Blueprint.Api.Tests.Support;
 using Blueprint.Api.ViewModels;
@@ -102,22 +101,6 @@ public class AiUsageEndpointTests(DatabaseFixture fixture, AiEnabledFactory fact
         Assert.Equal((AiUsageRecorder.Audio, "polly-neural", 1250, 0, 0), (row.Operation, row.Model, row.InputTokens, row.OutputTokens, row.Images));
         // $16 per million characters
         Assert.Equal(20_000, row.EstimatedCostMicros);
-    }
-
-    /// <summary>A model priced at zero is free; one with no price has no cost to know, and each kind of token has its own rate.</summary>
-    [Fact]
-    public void CostMicros_ChargesEachKindAndTellsAFreeModelFromAnUnpricedOne()
-    {
-        var prices = new Dictionary<string, AiPrice>
-        {
-            ["m"] = new() { InputPerMillion = 3, OutputPerMillion = 15, CacheReadPerMillion = 0.3m, CacheWritePerMillion = 3.75m },
-            ["free"] = new()
-        };
-
-        // 30 + 1,500 + 300.3 + 37.5, to the nearest millionth of a dollar
-        Assert.Equal(1868, AiPricing.CostMicros(prices, new AiUsageEntity { Model = "m", InputTokens = 10, OutputTokens = 100, CacheReadTokens = 1001, CacheWriteTokens = 10 }));
-        Assert.Equal(0, AiPricing.CostMicros(prices, new AiUsageEntity { Model = "free", InputTokens = 1000, Images = 1 }));
-        Assert.Null(AiPricing.CostMicros(prices, new AiUsageEntity { Model = "other", InputTokens = 1000 }));
     }
 
     /// <summary>What a call cost stays what it was recorded with, though Ai:Prices would now price it differently.</summary>

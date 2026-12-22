@@ -160,7 +160,7 @@ public class ArticleDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory
     public async Task Draft_WithoutCreateMsels_IsForbidden()
     {
         var template = await SeedTemplate();
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI).SeedAsync();
 
         var response = await Client(actor).PostAsJsonAsync("/api/msels/ai-draft/article", Request(template.Id, 0), JsonOptions, Ct);
 
@@ -179,7 +179,7 @@ public class ArticleDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory
 
     private async Task<HttpResponseMessage> Post(Guid templateId, int index)
     {
-        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).SeedAsync();
         return await Client(planner).PostAsJsonAsync("/api/msels/ai-draft/article", Request(templateId, index), JsonOptions, Ct);
     }
 

@@ -45,7 +45,7 @@ public class DataValueDraftEndpointTests(DatabaseFixture fixture, AiEnabledFacto
     public async Task Draft_ByAnEditor_ReturnsTheModelsValueAndSavesNothing()
     {
         var (msel, title, body, _) = await SeedMsel();
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
 
         var response = await Post(actor, msel.Id, Request(body, title, "Port closure"));
 
@@ -61,7 +61,7 @@ public class DataValueDraftEndpointTests(DatabaseFixture fixture, AiEnabledFacto
     public async Task Draft_WritesFromTheScenarioAndTheOtherInjects()
     {
         var (msel, title, body, _) = await SeedMsel();
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
 
         await Post(actor, msel.Id, Request(body, title, "Port closure", deltaSeconds: 1800));
 
@@ -77,7 +77,7 @@ public class DataValueDraftEndpointTests(DatabaseFixture fixture, AiEnabledFacto
     public async Task Rewrite_AsAGallerySourceType_AsksForThatKindOfText()
     {
         var (msel, title, body, _) = await SeedMsel();
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
         var request = Request(body, title, "Port closure");
         request.Values[body.Id] = "<p>The port is closed.</p>";
         request.Action = DataValueDraftAction.Rewrite;
@@ -97,7 +97,7 @@ public class DataValueDraftEndpointTests(DatabaseFixture fixture, AiEnabledFacto
     public async Task Rewrite_ReadsTheWholeValue_AndRefusesOneTooLongToRead()
     {
         var (msel, title, body, _) = await SeedMsel();
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
         var request = Request(body, title, "Port closure");
         request.Action = DataValueDraftAction.Rewrite;
         // exactly the most it reads, well past the old 12,000
@@ -127,7 +127,7 @@ public class DataValueDraftEndpointTests(DatabaseFixture fixture, AiEnabledFacto
     public async Task Rewrite_OfAnArticleWithPictures_SendsMarkersAndPutsThePicturesBack()
     {
         var (msel, title, body, _) = await SeedMsel(useGallery: true);
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
         var photo = "data:image/jpeg;base64," + new string('A', DataValueDraftService.MaxEditedLength * 4);
         var diagram = "data:image/png;base64," + new string('B', DataValueDraftService.MaxEditedLength * 2);
         var request = Request(body, title, "Port closure");
@@ -209,7 +209,7 @@ public class DataValueDraftEndpointTests(DatabaseFixture fixture, AiEnabledFacto
     public async Task Rewrite_OfAnHtmlFieldWithAPicture_KeepsThePictureAsOnlyItsSourceAndDescription()
     {
         var (msel, title, body, _) = await SeedMsel();
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
         const string src = "data:image/png;base64,QUJD";
         var request = Request(body, title, "Port closure");
         request.Action = DataValueDraftAction.Rewrite;
@@ -256,7 +256,7 @@ public class DataValueDraftEndpointTests(DatabaseFixture fixture, AiEnabledFacto
     public async Task Rewrite_OfAnHtmlField_CountsThePicturesRemovedForTheirSource()
     {
         var (msel, title, body, _) = await SeedMsel();
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
         var request = Request(body, title, "Port closure");
         request.Action = DataValueDraftAction.Rewrite;
         request.Values[body.Id] = "<p>Text</p><img src=\"http://a/1.png\"><img src=\"http://a/2.png\">";
@@ -274,7 +274,7 @@ public class DataValueDraftEndpointTests(DatabaseFixture fixture, AiEnabledFacto
     public async Task Rewrite_OfAnHtmlField_PutsAPictureTheModelLeftOutAtTheEnd()
     {
         var (msel, title, body, _) = await SeedMsel();
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
         const string src = "data:image/png;base64,QUJD";
         var request = Request(body, title, "Port closure");
         request.Action = DataValueDraftAction.Shorten;
@@ -295,7 +295,7 @@ public class DataValueDraftEndpointTests(DatabaseFixture fixture, AiEnabledFacto
     public async Task Rewrite_OfAnArticleOnPaper_PutsAPictureTheModelLeftOutInsideThePaper()
     {
         var (msel, title, body, _) = await SeedMsel(useGallery: true);
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
         const string src = "data:image/png;base64,QUJD";
         var request = Request(body, title, "Port closure");
         request.Action = DataValueDraftAction.Shorten;
@@ -316,7 +316,7 @@ public class DataValueDraftEndpointTests(DatabaseFixture fixture, AiEnabledFacto
     public async Task Rewrite_OfAPlainTextField_SendsAndReturnsItAsTyped()
     {
         var (msel, title, body, _) = await SeedMsel();
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
         var request = Request(title, body, "<p>Body</p>");
         request.Action = DataValueDraftAction.Rewrite;
         request.Values[title.Id] = "Use the <img> tag; fish & chips";
@@ -342,7 +342,7 @@ public class DataValueDraftEndpointTests(DatabaseFixture fixture, AiEnabledFacto
     public async Task Rewrite_OfAnEmptyField_Is500WithoutAskingTheModel()
     {
         var (msel, title, body, _) = await SeedMsel();
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
         var request = Request(body, title, "Port closure");
         request.Action = DataValueDraftAction.Shorten;
 
@@ -364,7 +364,7 @@ public class DataValueDraftEndpointTests(DatabaseFixture fixture, AiEnabledFacto
         _images.PhotoAsync(Arg.Any<string>(), Arg.Any<System.Threading.CancellationToken>()).Returns("data:image/jpeg;base64,PHOTO");
         Answer("""{"value":"<p>[[PHOTO]]</p><p>Port of Avalon closed.</p>","photo":{"scene":"an empty container port under storm clouds","caption":"The port on Monday."}}""");
         var (msel, title, body, _) = await SeedMsel(useGallery: true);
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
 
         var result = await Read<DataValueDraftResult>(await Post(actor, msel.Id, Request(body, title, "Port closure")));
 
@@ -385,7 +385,7 @@ public class DataValueDraftEndpointTests(DatabaseFixture fixture, AiEnabledFacto
         Answer("""{"value":"<table width=\"720\" style=\"x\"><tr><td bgcolor=\"#FDB516\"><font size=\"2\"><b>EXERCISE</b></font></td></tr></table><svg viewBox=\"0 0 40 40\" aria-label=\"Logo\"></svg>"}""");
         var (msel, title, body, _) = await SeedMsel(useGallery: true);
         await Marked(msel, ArticleMarkings.Exercise);
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
 
         var result = await Read<DataValueDraftResult>(await Post(actor, msel.Id, Request(body, title, "Port closure")));
 
@@ -402,7 +402,7 @@ public class DataValueDraftEndpointTests(DatabaseFixture fixture, AiEnabledFacto
     {
         Answer("""{"value":"<p onclick=\"x()\">Closed <a href=\"https://evil.example\">here</a><script>alert(1)</script></p>"}""");
         var (msel, title, body, _) = await SeedMsel();
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
 
         var result = await Read<DataValueDraftResult>(await Post(actor, msel.Id, Request(body, title, "Port closure")));
 
@@ -413,7 +413,7 @@ public class DataValueDraftEndpointTests(DatabaseFixture fixture, AiEnabledFacto
     public async Task Draft_ByAViewerOfTheMsel_Is403()
     {
         var (msel, title, body, _) = await SeedMsel();
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Viewer).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Viewer).SeedAsync();
 
         var response = await Post(actor, msel.Id, Request(body, title, "Port closure"));
 
@@ -425,7 +425,7 @@ public class DataValueDraftEndpointTests(DatabaseFixture fixture, AiEnabledFacto
     public async Task Draft_WithEditMsels_IsAllowedWithoutARole()
     {
         var (msel, title, body, _) = await SeedMsel();
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.EditMsels).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.EditMsels).SeedAsync();
 
         var response = await Post(actor, msel.Id, Request(body, title, "Port closure"));
 
@@ -438,7 +438,7 @@ public class DataValueDraftEndpointTests(DatabaseFixture fixture, AiEnabledFacto
     {
         var (msel, title, _, _) = await SeedMsel();
         var (_, _, otherBody, _) = await SeedMsel();
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
 
         var response = await Post(actor, msel.Id, Request(otherBody, title, "Port closure"));
 
@@ -450,7 +450,7 @@ public class DataValueDraftEndpointTests(DatabaseFixture fixture, AiEnabledFacto
     public async Task Draft_OfAListField_IsRefused()
     {
         var (msel, title, _, sourceType) = await SeedMsel();
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
 
         var response = await Post(actor, msel.Id, Request(sourceType, title, "Port closure"));
 

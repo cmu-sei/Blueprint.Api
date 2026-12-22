@@ -19,8 +19,8 @@ using Xunit;
 namespace Blueprint.Api.Tests.Controllers;
 
 /// <summary>
-/// UseAi is required for every call that reaches an AI model, on top of the permissions the request already needs, and
-/// ViewAiCosts decides whether the AI usage table carries dollar estimates. Neither is implied by the MSEL permissions.
+/// UseAI is required for every call that reaches an AI model, on top of the permissions the request already needs, and
+/// ViewAICosts decides whether the AI usage table carries dollar estimates. Neither is implied by the MSEL permissions.
 /// </summary>
 public class AiPermissionEndpointTests(DatabaseFixture fixture, AiEnabledFactory factory)
     : ApiTestBase(fixture, factory), IClassFixture<AiEnabledFactory>
@@ -56,10 +56,10 @@ public class AiPermissionEndpointTests(DatabaseFixture fixture, AiEnabledFactory
         { "POST", "api/msels/{msel}/image/preview" },
     };
 
-    /// <summary>Whoever may create and edit MSELs, and own this one, is still refused every AI route without UseAi.</summary>
+    /// <summary>Whoever may create and edit MSELs, and own this one, is still refused every AI route without UseAI.</summary>
     [Theory]
     [MemberData(nameof(AiRoutes))]
-    public async Task AiRoute_WithoutUseAi_Is403(string method, string route)
+    public async Task AiRoute_WithoutUseAI_Is403(string method, string route)
     {
         var msel = TestData.Msel();
         await Seed(msel);
@@ -73,32 +73,32 @@ public class AiPermissionEndpointTests(DatabaseFixture fixture, AiEnabledFactory
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
-    /// <summary>With UseAi the same caller gets past the permission check; what the route answers then is its own business.</summary>
+    /// <summary>With UseAI the same caller gets past the permission check; what the route answers then is its own business.</summary>
     [Fact]
-    public async Task AiRoute_WithUseAi_IsNotRefusedForThePermission()
+    public async Task AiRoute_WithUseAI_IsNotRefusedForThePermission()
     {
         var msel = TestData.Msel();
         await Seed(msel);
-        var actor = await Actor().WithSystemPermissions([.. AuthoringWithoutAi, SystemPermission.UseAi]).OnMsel(msel, MselRole.Owner).SeedAsync();
+        var actor = await Actor().WithSystemPermissions([.. AuthoringWithoutAi, SystemPermission.UseAI]).OnMsel(msel, MselRole.Owner).SeedAsync();
 
         var response = await Client(actor).GetAsync($"api/msels/{msel.Id}/ai-draft/audio/available", Ct);
 
         Assert.NotEqual(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
-    /// <summary>The seeded Content Developer role holds neither: an administrator grants UseAi on purpose, as with ViewAiCosts.</summary>
+    /// <summary>The seeded Content Developer role holds neither: an administrator grants UseAI on purpose, as with ViewAICosts.</summary>
     [Fact]
-    public async Task ContentDeveloperRole_HoldsNeitherUseAiNorViewAiCosts()
+    public async Task ContentDeveloperRole_HoldsNeitherUseAINorViewAICosts()
     {
         var role = await Db.SystemRoles.AsNoTracking().SingleAsync(r => r.Id == SystemRoleDefaults.ContentDeveloperRoleId, Ct);
 
-        Assert.DoesNotContain(SystemPermission.UseAi, role.Permissions);
-        Assert.DoesNotContain(SystemPermission.ViewAiCosts, role.Permissions);
+        Assert.DoesNotContain(SystemPermission.UseAI, role.Permissions);
+        Assert.DoesNotContain(SystemPermission.ViewAICosts, role.Permissions);
     }
 
     /// <summary>Using AI is no reason to see what it costs: the MSEL's owner gets calls and tokens and no dollar figures.</summary>
     [Fact]
-    public async Task GetByMsel_WithoutViewAiCosts_LeavesTheCostsOut()
+    public async Task GetByMsel_WithoutViewAICosts_LeavesTheCostsOut()
     {
         var msel = TestData.Msel();
         await Seed(msel, Usage(msel.Id, "draft", "test-model", 1000, 1000), Usage(msel.Id, "assist", "other-model", 1000, 1000));
@@ -113,13 +113,13 @@ public class AiPermissionEndpointTests(DatabaseFixture fixture, AiEnabledFactory
         Assert.Empty(summary.Unpriced);
     }
 
-    /// <summary>With ViewAiCosts the estimates are there, for someone who never used AI themselves.</summary>
+    /// <summary>With ViewAICosts the estimates are there, for someone who never used AI themselves.</summary>
     [Fact]
-    public async Task GetByMsel_WithViewAiCosts_ShowsTheCosts()
+    public async Task GetByMsel_WithViewAICosts_ShowsTheCosts()
     {
         var msel = TestData.Msel();
         await Seed(msel, Usage(msel.Id, "draft", "test-model", 1000, 1000));
-        var auditor = await Actor().WithSystemPermissions(SystemPermission.ViewMsels, SystemPermission.ViewAiCosts).SeedAsync();
+        var auditor = await Actor().WithSystemPermissions(SystemPermission.ViewMsels, SystemPermission.ViewAICosts).SeedAsync();
 
         var summary = await Read<AiUsageSummary>(await Client(auditor).GetAsync($"api/msels/{msel.Id}/ai-usage", Ct));
 
@@ -127,9 +127,9 @@ public class AiPermissionEndpointTests(DatabaseFixture fixture, AiEnabledFactory
         Assert.Equal(12_000, summary.EstimatedCostMicros);
     }
 
-    /// <summary>The all-MSELs list leaves the costs out without ViewAiCosts, and its order does not give them away.</summary>
+    /// <summary>The all-MSELs list leaves the costs out without ViewAICosts, and its order does not give them away.</summary>
     [Fact]
-    public async Task GetAll_WithoutViewAiCosts_LeavesTheCostsOutAndRanksByTokens()
+    public async Task GetAll_WithoutViewAICosts_LeavesTheCostsOutAndRanksByTokens()
     {
         var cheap = TestData.Msel();
         var dear = TestData.Msel();

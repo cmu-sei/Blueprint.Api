@@ -107,7 +107,7 @@ public class AiUsageEndpointTests(DatabaseFixture fixture, AiEnabledFactory fact
         await Seed(msel, Usage(msel.Id, "script", "test-model", 1000, 500),
             Usage(msel.Id, AiUsageRecorder.Audio, "polly-neural", 1250, stopReason: null),
             Usage(msel.Id, AiUsageRecorder.Audio, "polly-neural", 1250, stopReason: null));
-        var owner = await Actor().WithSystemPermissions(SystemPermission.ViewAiCosts).OnMsel(msel, MselRole.Owner).SeedAsync();
+        var owner = await Actor().WithSystemPermissions(SystemPermission.ViewAICosts).OnMsel(msel, MselRole.Owner).SeedAsync();
 
         var summary = await Read<AiUsageSummary>(await Client(owner).GetAsync($"/api/msels/{msel.Id}/ai-usage", Ct));
 
@@ -130,7 +130,7 @@ public class AiUsageEndpointTests(DatabaseFixture fixture, AiEnabledFactory fact
             Usage(msel.Id, "article", "test-model", 2000, 3000),
             Usage(msel.Id, "article", "test-model", 1000, 1000, stopReason: "refusal"),
             Usage(msel.Id, "photo", "test-image", images: 1));
-        var owner = await Actor().WithSystemPermissions(SystemPermission.ViewAiCosts).OnMsel(msel, MselRole.Owner).SeedAsync();
+        var owner = await Actor().WithSystemPermissions(SystemPermission.ViewAICosts).OnMsel(msel, MselRole.Owner).SeedAsync();
 
         var summary = await Read<AiUsageSummary>(await Client(owner).GetAsync($"/api/msels/{msel.Id}/ai-usage", Ct));
 
@@ -149,7 +149,7 @@ public class AiUsageEndpointTests(DatabaseFixture fixture, AiEnabledFactory fact
     {
         var msel = TestData.Msel();
         await Seed(msel, Usage(msel.Id, "draft", "test-model", 1000, 1000), Usage(msel.Id, "assist", "other-model", 1000, 1000));
-        var actor = await Actor().WithSystemPermissions(SystemPermission.ViewMsels, SystemPermission.ViewAiCosts).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.ViewMsels, SystemPermission.ViewAICosts).SeedAsync();
 
         var summary = await Read<AiUsageSummary>(await Client(actor).GetAsync($"/api/msels/{msel.Id}/ai-usage", Ct));
 
@@ -185,7 +185,7 @@ public class AiUsageEndpointTests(DatabaseFixture fixture, AiEnabledFactory fact
         await Dated(last.Id, start.AddDays(3));
         await Dated(large.Id, start.AddHours(36));
         await Dated(larger.Id, start.AddHours(36));
-        var owner = await Actor().WithSystemPermissions(SystemPermission.ViewAiCosts).OnMsel(msel, MselRole.Owner).SeedAsync();
+        var owner = await Actor().WithSystemPermissions(SystemPermission.ViewAICosts).OnMsel(msel, MselRole.Owner).SeedAsync();
 
         var summary = await Read<AiUsageSummary>(await Client(owner).GetAsync($"/api/msels/{msel.Id}/ai-usage", Ct));
 
@@ -219,7 +219,7 @@ public class AiUsageEndpointTests(DatabaseFixture fixture, AiEnabledFactory fact
         var since = new DateTime(2026, 12, 10, 0, 0, 0, DateTimeKind.Utc);
         await Dated(atCutoff.Id, since);
         await Dated(old.Id, since.AddSeconds(-1));
-        var admin = await Actor().WithSystemPermissions(SystemPermission.ViewMsels, SystemPermission.ViewAiCosts).SeedAsync();
+        var admin = await Actor().WithSystemPermissions(SystemPermission.ViewMsels, SystemPermission.ViewAICosts).SeedAsync();
 
         var all = await Read<List<AiUsageSummary>>(await Client(admin).GetAsync($"/api/ai-usage?since={since:O}", Ct));
 
@@ -279,8 +279,8 @@ public class AiUsageEndpointTests(DatabaseFixture fixture, AiEnabledFactory fact
     {
         var template = TestData.Msel(isTemplate: true);
         await Seed(template, TestData.DataField(template.Id, name: "Title", displayOrder: 1));
-        // importing a draft is an AI route, so it needs UseAi
-        var planner = await Actor().WithSystemPermissions(SystemPermission.CreateMsels, SystemPermission.UseAi).SeedAsync();
+        // importing a draft is an AI route, so it needs UseAI
+        var planner = await Actor().WithSystemPermissions(SystemPermission.CreateMsels, SystemPermission.UseAI).SeedAsync();
         var draftId = Guid.NewGuid();
         var mine = Usage(null, "draft", "test-model", 1000, 1000, draftId: draftId, createdBy: planner.Id);
         var theirs = Usage(null, "article", "test-model", 1000, 1000, draftId: draftId, createdBy: Guid.NewGuid());
@@ -308,7 +308,7 @@ public class AiUsageEndpointTests(DatabaseFixture fixture, AiEnabledFactory fact
     {
         var template = TestData.Msel(isTemplate: true);
         await Seed(template, TestData.DataField(template.Id, name: "Title", displayOrder: 1));
-        var planner = await Actor().WithSystemPermissions(SystemPermission.CreateMsels, SystemPermission.UseAi).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.CreateMsels, SystemPermission.UseAI).SeedAsync();
         _model.InvokeToolAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<System.Text.Json.Nodes.JsonObject>(), Arg.Any<System.Threading.CancellationToken>()).Returns(_ =>
             JsonDocument.Parse("""{"name":"Deep Bite","durationMinutes":60,"moves":[],"teams":[],"organizations":[],"injects":[]}""").RootElement.Clone());
 

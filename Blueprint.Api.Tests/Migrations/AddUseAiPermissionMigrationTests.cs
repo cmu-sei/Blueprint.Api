@@ -17,7 +17,7 @@ namespace Blueprint.Api.Tests.Migrations;
 
 /// <summary>
 /// The <c>AddUseAiPermission</c> migration leaves every role as it was: an AI call costs money and sends MSEL content to
-/// the model provider, so an administrator grants UseAi on purpose.
+/// the model provider, so an administrator grants UseAI on purpose.
 /// </summary>
 /// <remarks>
 /// The test takes its own database back to the migration before, seeds a custom role, then migrates to the latest again.
@@ -26,10 +26,10 @@ public class AddUseAiPermissionMigrationTests(DatabaseFixture fixture) : Databas
 {
     /// <summary>
     /// A custom role that can create, edit and manage MSELs keeps exactly the permissions it had, and the seeded Content
-    /// Developer role does not get UseAi either.
+    /// Developer role does not get UseAI either.
     /// </summary>
     [Fact]
-    public async Task Upgrade_GivesNoRoleUseAi()
+    public async Task Upgrade_GivesNoRoleUseAI()
     {
         var custom = new SystemRoleEntity
         {
@@ -41,15 +41,15 @@ public class AddUseAiPermissionMigrationTests(DatabaseFixture fixture) : Databas
         var roles = await Upgrade(custom);
 
         Assert.Equal(custom.Permissions, roles.Single(r => r.Id == custom.Id).Permissions);
-        Assert.DoesNotContain(SystemPermission.UseAi, roles.Single(r => r.Id == SystemRoleDefaults.ContentDeveloperRoleId).Permissions);
+        Assert.DoesNotContain(SystemPermission.UseAI, roles.Single(r => r.Id == SystemRoleDefaults.ContentDeveloperRoleId).Permissions);
     }
 
     /// <summary>Re-applies the migrations from <c>AddUseAiPermission</c> on over <paramref name="role"/> and returns every role.</summary>
     private async Task<List<SystemRoleEntity>> Upgrade(SystemRoleEntity role)
     {
         var migrations = Db.Database.GetMigrations().ToList();
-        var addUseAi = migrations.Single(x => x.EndsWith("_AddUseAiPermission"));
-        var before = migrations[migrations.IndexOf(addUseAi) - 1];
+        var addUseAI = migrations.Single(x => x.EndsWith("_AddUseAiPermission"));
+        var before = migrations[migrations.IndexOf(addUseAI) - 1];
         var migrator = Db.GetService<IMigrator>();
 
         await migrator.MigrateAsync(before, Ct);

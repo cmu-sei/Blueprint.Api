@@ -274,7 +274,7 @@ public class MselBuildIndicatorEndpointTests(DatabaseFixture fixture, AiEnabledF
             TestData.DataField(template.Id, name: "Title", displayOrder: 1),
             TestData.DataField(template.Id, name: "IP Address", dataType: DataFieldType.IpAddress, displayOrder: 2),
             TestData.DataField(template.Id, name: "Network", dataType: DataFieldType.Network, displayOrder: 3));
-        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).SeedAsync();
         var design = await Read<MselDraftResult>(await Client(planner).PostAsJsonAsync("/api/msels/ai-draft/design", new MselDraftRequest
         {
             TemplateMselId = template.Id,

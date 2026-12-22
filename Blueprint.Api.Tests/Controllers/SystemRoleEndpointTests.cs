@@ -96,8 +96,8 @@ public class SystemRoleEndpointTests(DatabaseFixture fixture, BlueprintAppFactor
         Assert.False(developer.AllPermissions);
         Assert.Equal(4, developer.Permissions.Count);
         Assert.Contains(SystemPermission.ManageMsels, developer.Permissions);
-        Assert.DoesNotContain(SystemPermission.UseAi, developer.Permissions);
-        Assert.DoesNotContain(SystemPermission.ViewAiCosts, developer.Permissions);
+        Assert.DoesNotContain(SystemPermission.UseAI, developer.Permissions);
+        Assert.DoesNotContain(SystemPermission.ViewAICosts, developer.Permissions);
         Assert.DoesNotContain(SystemPermission.ManageRoles, developer.Permissions);
     }
 

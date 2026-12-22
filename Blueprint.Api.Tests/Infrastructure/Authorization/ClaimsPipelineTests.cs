@@ -213,7 +213,7 @@ public class ClaimsPipelineTests(DatabaseFixture fixture, BlueprintAppFactory fa
     }
 
     /// <summary>
-    /// The <c>Observer</c> role is every permission whose name begins with <c>View</c>, except ViewAiCosts - the read-only
+    /// The <c>Observer</c> role is every permission whose name begins with <c>View</c>, except ViewAICosts - the read-only
     /// actor most endpoint tests use to prove a 403 on a write. Pinned here so a change to the seeded role
     /// fails once, beside the seed data, rather than everywhere it is used.
     /// </summary>
@@ -226,10 +226,10 @@ public class ClaimsPipelineTests(DatabaseFixture fixture, BlueprintAppFactory fa
 
         Assert.NotEmpty(permissions);
         Assert.All(permissions, x => Assert.StartsWith("View", x.ToString()));
-        // ViewAiCosts is budget information, so the read-only role does not take it
-        Assert.DoesNotContain(SystemPermission.ViewAiCosts, permissions);
+        // ViewAICosts is budget information, so the read-only role does not take it
+        Assert.DoesNotContain(SystemPermission.ViewAICosts, permissions);
         Assert.Equal(
-            Enum.GetValues<SystemPermission>().Count(x => x.ToString().StartsWith("View") && x != SystemPermission.ViewAiCosts),
+            Enum.GetValues<SystemPermission>().Count(x => x.ToString().StartsWith("View") && x != SystemPermission.ViewAICosts),
             permissions.Length);
     }
 

@@ -204,9 +204,9 @@ namespace Blueprint.Api.Data.Enumerations
         ViewPlayerApplications = 29,
         ManagePlayerApplications = 30,
         /// <summary>Use AI: draft and build MSELs, ask AI, write with AI, and make images and audio</summary>
-        UseAi = 31,
+        UseAI = 31,
         /// <summary>See what AI calls cost: the estimated dollar amounts in the AI usage table</summary>
-        ViewAiCosts = 32
+        ViewAICosts = 32
     }
 
     // CITE's own values, as its database stores them. The CITE client numbers its copies of these

@@ -9,16 +9,16 @@ using Blueprint.Api.Infrastructure.Exceptions;
 namespace Blueprint.Api.Infrastructure.Authorization
 {
     /// <summary>
-    /// UseAi is checked on top of whatever the request already needs, because an AI call costs money and sends the MSEL's
+    /// UseAI is checked on top of whatever the request already needs, because an AI call costs money and sends the MSEL's
     /// content to an outside model, so who may make one is decided apart from who may edit MSELs.
     /// </summary>
     public static class AiPermission
     {
-        /// <summary>Refuses a caller without UseAi</summary>
+        /// <summary>Refuses a caller without UseAI</summary>
         /// <exception cref="ForbiddenException"></exception>
-        public static async Task RequireUseAiAsync(IBlueprintAuthorizationService authorizationService, CancellationToken ct)
+        public static async Task RequireUseAIAsync(IBlueprintAuthorizationService authorizationService, CancellationToken ct)
         {
-            if (!await authorizationService.AuthorizeAsync([SystemPermission.UseAi], ct))
+            if (!await authorizationService.AuthorizeAsync([SystemPermission.UseAI], ct))
                 throw new ForbiddenException();
         }
     }

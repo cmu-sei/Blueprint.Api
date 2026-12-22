@@ -151,7 +151,7 @@ namespace Blueprint.Api.Services
     {
         /// <param name="mselId"> The MSEL </param>
         /// <param name="hasSystemPermission"> Whether the caller has ViewMsels </param>
-        /// <param name="includeCosts"> Whether the caller holds ViewAiCosts; without it every cost field is null </param>
+        /// <param name="includeCosts"> Whether the caller holds ViewAICosts; without it every cost field is null </param>
         /// <param name="ct"></param>
         Task<AiUsageSummary> GetByMselAsync(Guid mselId, bool hasSystemPermission, bool includeCosts, CancellationToken ct);
         Task<IEnumerable<AiUsageSummary>> GetAllAsync(DateTime? since, bool includeCosts, CancellationToken ct);
@@ -196,14 +196,14 @@ namespace Blueprint.Api.Services
                 .Select(g => Summarize(g.Key, names.GetValueOrDefault(g.Key), g.ToList(), _aiOptions.Prices))
                 .OrderByDescending(s => s.EstimatedCostMicros ?? 0).ThenByDescending(s => s.InputTokens + s.OutputTokens)
                 .ToList();
-            // ranked by cost above, but a caller without ViewAiCosts must not read the cost off the order, so rank by tokens
+            // ranked by cost above, but a caller without ViewAICosts must not read the cost off the order, so rank by tokens
             return includeCosts
                 ? summaries
                 : summaries.OrderByDescending(s => s.InputTokens + s.OutputTokens).Select(WithoutCosts).ToList();
         }
 
         /// <summary>
-        /// A summary with no dollar estimates, for a caller without ViewAiCosts. Unpriced is cleared too, since the models with
+        /// A summary with no dollar estimates, for a caller without ViewAICosts. Unpriced is cleared too, since the models with
         /// no price are the server's price list showing through.
         /// </summary>
         public static AiUsageSummary WithoutCosts(AiUsageSummary summary)

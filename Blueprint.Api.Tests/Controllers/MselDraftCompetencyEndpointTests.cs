@@ -141,7 +141,7 @@ public class MselDraftCompetencyEndpointTests(DatabaseFixture fixture, AiEnabled
     // ---------------------------------------------------------------------------------------------
 
     private Task<TestActor> Planner() =>
-        Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+        Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).SeedAsync();
 
     private void Answer(string json) =>
         _model.InvokeToolAsync(default, default, default, default, default, default)

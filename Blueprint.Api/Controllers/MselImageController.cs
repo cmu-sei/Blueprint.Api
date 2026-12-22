@@ -85,7 +85,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "generateMselImage")]
         public async Task<IActionResult> Generate(Guid id, [FromBody] MselImageRequest request, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
             var msel = await _mselImageService.GenerateAsync(id, request?.Prompt, hasSystemPermission, ct);
             return Ok(msel);
@@ -106,7 +106,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "previewMselImage")]
         public async Task<IActionResult> Preview(Guid id, [FromBody] MselImageRequest request, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
             return Ok(await _mselImageService.PreviewAsync(id, request?.Prompt, hasSystemPermission, ct));
         }

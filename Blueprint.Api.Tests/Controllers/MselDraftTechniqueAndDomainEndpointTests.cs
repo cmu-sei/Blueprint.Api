@@ -34,7 +34,7 @@ public class MselDraftTechniqueAndDomainEndpointTests(DatabaseFixture fixture, A
         var team = TestData.Team(template.Id);
         team.ShortName = "SOC";
         await Seed(template, kept, team, TestData.DataField(template.Id, name: "Title", displayOrder: 1));
-        var planner = await Actor().WithSystemPermissions(SystemPermission.CreateMsels, SystemPermission.UseAi).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.CreateMsels, SystemPermission.UseAI).SeedAsync();
         var draft = Draft(new { organization = "ACME", domain = "Acme.Example.COM" }, new { organization = "HAND", domain = "other.example.com" },
             new { organization = "BAD", domain = "real-company.com" }, new { organization = "SOC", domain = "soc.example.org" });
 
@@ -53,7 +53,7 @@ public class MselDraftTechniqueAndDomainEndpointTests(DatabaseFixture fixture, A
     public async Task Import_PutsKnownTechniquesInThePoolAndTheInjectsColumn()
     {
         var (template, release) = await SeedTemplate(withColumn: true, withRelease: true);
-        var planner = await Actor().WithSystemPermissions(SystemPermission.CreateMsels, SystemPermission.UseAi).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.CreateMsels, SystemPermission.UseAI).SeedAsync();
 
         var result = await Import(planner, template, Draft(techniques: ["T1059 Command and Scripting Interpreter", "T9999 Made up"]));
 
@@ -82,7 +82,7 @@ public class MselDraftTechniqueAndDomainEndpointTests(DatabaseFixture fixture, A
         var newerTechnique = new TechniqueEntity { Id = Guid.NewGuid(), TechniqueReleaseId = newer.Id, ExternalId = "T1059", Name = "Command and Scripting Interpreter" };
         var old = release.Techniques.Single();
         await Seed(newer, newerTechnique, new MselTechniqueEntity(template.Id, old.Id) { Id = Guid.NewGuid() });
-        var planner = await Actor().WithSystemPermissions(SystemPermission.CreateMsels, SystemPermission.UseAi).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.CreateMsels, SystemPermission.UseAI).SeedAsync();
 
         var result = await Import(planner, template, Draft(techniques: ["T1059 Command and Scripting Interpreter"]));
 
@@ -97,7 +97,7 @@ public class MselDraftTechniqueAndDomainEndpointTests(DatabaseFixture fixture, A
     public async Task Import_WithNoReleaseLoaded_SaysSoAndAddsNothing()
     {
         var (template, _) = await SeedTemplate(withColumn: true, withRelease: false);
-        var planner = await Actor().WithSystemPermissions(SystemPermission.CreateMsels, SystemPermission.UseAi).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.CreateMsels, SystemPermission.UseAI).SeedAsync();
 
         var result = await Import(planner, template, Draft(techniques: ["T1059 Command and Scripting Interpreter"]));
 
@@ -114,7 +114,7 @@ public class MselDraftTechniqueAndDomainEndpointTests(DatabaseFixture fixture, A
     public async Task Import_WithoutATechniqueColumn_PoolsTheTechniquesAndKeepsThemInTheText()
     {
         var (template, release) = await SeedTemplate(withColumn: false, withRelease: true);
-        var planner = await Actor().WithSystemPermissions(SystemPermission.CreateMsels, SystemPermission.UseAi).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.CreateMsels, SystemPermission.UseAI).SeedAsync();
 
         var result = await Import(planner, template, Draft(techniques: ["T1059 Command and Scripting Interpreter"]));
 

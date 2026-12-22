@@ -42,7 +42,7 @@ public class MselAssistTechniqueEndpointTests(DatabaseFixture fixture, AiEnabled
     {
         var (msel, _, release, _) = await SeedMsel(pool: "T1003");
         Answer(new { reply = "Nothing to do.", changes = Array.Empty<object>() });
-        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Owner).SeedAsync();
+        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Owner).SeedAsync();
 
         await Ask(owner, msel.Id);
 
@@ -59,7 +59,7 @@ public class MselAssistTechniqueEndpointTests(DatabaseFixture fixture, AiEnabled
     {
         var (msel, _, release, _) = await SeedMsel();
         Answer(new { reply = "Here you go.", changes = new object[] { new { op = "technique.add", technique = "T1059", domain = release.Domain } } });
-        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
 
         var result = await Read<MselAssistResult>(await Ask(editor, msel.Id));
 
@@ -81,7 +81,7 @@ public class MselAssistTechniqueEndpointTests(DatabaseFixture fixture, AiEnabled
                 new { op = "inject.update", target = "E1", values = new Dictionary<string, string> { ["Techniques"] = "T1059 Command and Scripting Interpreter" } }
             }
         });
-        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Owner).SeedAsync();
+        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Owner).SeedAsync();
         var proposal = await Read<MselAssistResult>(await Ask(owner, msel.Id));
 
         var result = await Read<MselAssistApplyResult>(await Apply(owner, msel.Id, proposal.Changes.ToArray()));
@@ -102,7 +102,7 @@ public class MselAssistTechniqueEndpointTests(DatabaseFixture fixture, AiEnabled
     public async Task Apply_TurnsAColumnOfTechniqueNamesIntoATechniqueColumn()
     {
         var (msel, fields, _, events) = await SeedMsel(pool: "T1003");
-        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Owner).SeedAsync();
+        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Owner).SeedAsync();
 
         var result = await Read<MselAssistApplyResult>(await Apply(owner, msel.Id,
             new MselChange { Op = "column.update", Target = "Mapped", DataType = "AttackTechnique" }));

@@ -2629,7 +2629,7 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
                             Description = "Can create and manage their own MSELs.",
                             Immutable = false,
                             Name = "Content Developer",
-                            Permissions = new[] { 1, 2, 3, 4, 31 }
+                            Permissions = new[] { 1, 2, 3, 4 }
                         },
                         new
                         {

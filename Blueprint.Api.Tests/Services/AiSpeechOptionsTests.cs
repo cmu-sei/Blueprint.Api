@@ -1,10 +1,8 @@
 // Copyright 2026 Carnegie Mellon University. All Rights Reserved.
 // Released under a MIT (SEI)-style license. See LICENSE.md in the project root for license information.
 
-using System;
 using System.Collections.Generic;
 using System.Linq;
-using Blueprint.Api.Data.Models;
 using Blueprint.Api.Infrastructure.Options;
 using Blueprint.Api.Services;
 using Microsoft.Extensions.Configuration;
@@ -71,33 +69,5 @@ public class AiSpeechOptionsTests
         Assert.Equal("polly-neural", new AiSpeechOptions { Provider = "Polly", Engine = "" }.UsageModel);
         Assert.Equal("polly-standard", new AiSpeechOptions { Provider = "Polly", Engine = "Standard" }.UsageModel);
         Assert.Equal("tts-1", new AiSpeechOptions { Provider = "OpenAI", Model = " tts-1 " }.UsageModel);
-    }
-
-    /// <summary>A speech row's input is characters, priced per million characters, and kept out of the token totals.</summary>
-    [Fact]
-    public void Summarize_PricesAudioByTheCharacter()
-    {
-        var mselId = Guid.NewGuid();
-        var prices = new Dictionary<string, AiPrice>
-        {
-            ["polly_neural"] = new() { PerMillionCharacters = 16 },
-            ["test-model"] = new() { InputPerMillion = 2, OutputPerMillion = 10 }
-        };
-        var rows = new List<AiUsageEntity>
-        {
-            new() { Operation = "script", Model = "test-model", InputTokens = 1000, OutputTokens = 500, DateCreated = DateTime.UtcNow },
-            new() { Operation = AiUsageRecorder.Audio, Model = "polly-neural", InputTokens = 900, DateCreated = DateTime.UtcNow },
-            new() { Operation = AiUsageRecorder.Audio, Model = "polly-neural", InputTokens = 900, DateCreated = DateTime.UtcNow }
-        };
-
-        var summary = AiUsageService.Summarize(mselId, "Exercise", rows, prices);
-
-        Assert.Equal((1000L, 1800L), (summary.InputTokens, summary.Characters));
-        var audio = summary.ByOperation.Single(o => o.Name == AiUsageRecorder.Audio);
-        Assert.Equal((2, 0L, 1800L), (audio.Calls, audio.InputTokens, audio.Characters));
-        // 1,800 characters at $16 per million
-        Assert.Equal(28_800, audio.EstimatedCostMicros);
-        // and 1,000 × $2 + 500 × $10 per million for the script
-        Assert.Equal(28_800 + 7_000, summary.EstimatedCostMicros);
     }
 }

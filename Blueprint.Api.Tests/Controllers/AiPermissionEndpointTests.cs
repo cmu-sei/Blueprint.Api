@@ -145,6 +145,34 @@ public class AiPermissionEndpointTests(DatabaseFixture fixture, AiEnabledFactory
         Assert.Equal([cheap.Id, dear.Id], mine.Select(s => s.MselId));
     }
 
+    /// <summary>The names the UI reads the AI permissions by, exactly as they are sent.</summary>
+    [Fact]
+    public async Task MySystemPermissions_NamesTheAiPermissionsAsTheUiReadsThem()
+    {
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.ViewAICosts).SeedAsync();
+
+        var body = await Client(actor).GetStringAsync("api/me/systemPermissions", Ct);
+
+        Assert.Contains("\"UseAI\"", body);
+        Assert.Contains("\"ViewAICosts\"", body);
+    }
+
+    /// <summary>MSELs that used as many tokens as each other are not left in cost order for a caller who may not see costs.</summary>
+    [Fact]
+    public async Task GetAll_WithoutViewAICosts_DoesNotRankEqualTokensByCost()
+    {
+        var msels = Enumerable.Range(0, 6).Select(_ => TestData.Msel()).OrderBy(m => m.Id).ToArray();
+        await Seed(msels);
+        // the later the ID, the higher the cost, so a cost ranking is the reverse of the ID order
+        await Seed(msels.Select((m, i) => Usage(m.Id, "draft", "test-model", 1000, 1000, cost: 1000 * (i + 1))).ToArray());
+        var viewer = await Actor().WithSystemPermissions(SystemPermission.ViewMsels).SeedAsync();
+
+        var all = await Read<List<AiUsageSummary>>(await Client(viewer).GetAsync("api/ai-usage", Ct));
+
+        var ids = msels.Select(m => m.Id).ToList();
+        Assert.Equal(ids, all.Where(s => ids.Contains(s.MselId)).Select(s => s.MselId));
+    }
+
     private static AiUsageEntity Usage(Guid mselId, string operation, string model, int input = 0, int output = 0, int images = 0, long? cost = null) => new()
     {
         Id = Guid.NewGuid(),

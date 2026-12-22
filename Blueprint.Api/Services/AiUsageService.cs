@@ -197,10 +197,11 @@ namespace Blueprint.Api.Services
                 .Select(g => Summarize(g.Key, names.GetValueOrDefault(g.Key), g.ToList()))
                 .OrderByDescending(s => s.EstimatedCostMicros ?? 0).ThenByDescending(s => s.InputTokens + s.OutputTokens)
                 .ToList();
-            // ranked by cost above, but a caller without ViewAICosts must not read the cost off the order, so rank by tokens
+            // ranked by cost above, but a caller without ViewAICosts must not read the cost off the order, so rank by tokens,
+            // and equal tokens by ID rather than in the cost order they were left in
             return includeCosts
                 ? summaries
-                : summaries.OrderByDescending(s => s.InputTokens + s.OutputTokens).Select(WithoutCosts).ToList();
+                : summaries.OrderByDescending(s => s.InputTokens + s.OutputTokens).ThenBy(s => s.MselId).Select(WithoutCosts).ToList();
         }
 
         /// <summary>

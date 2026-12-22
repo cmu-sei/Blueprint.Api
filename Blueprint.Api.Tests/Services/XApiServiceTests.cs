@@ -927,18 +927,16 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
         Assert.Contains($"{ApiUrl}msel/{graph.Msel.Id}/moves/2/groups/3", grouping);
     }
 
-    /// <summary>A group given without a move is named under the MSEL, not under move zero, which is a real move.</summary>
+    /// <summary>A group is numbered within its move, so one given without a move is refused.</summary>
     [Fact]
-    public async Task AssertCompetency_AboutAGroupWithNoMove_NamesItUnderTheMsel()
+    public async Task AssertCompetency_AboutAGroupWithNoMove_IsRefusedAndQueuesNothing()
     {
         var graph = await SeedAssertionGraph();
 
-        await Service().AssertCompetencyAsync(Assertion(graph, groupNumber: 3), true, Ct);
+        await Assert.ThrowsAsync<BadRequestException>(
+            () => Service().AssertCompetencyAsync(Assertion(graph, groupNumber: 3), true, Ct));
 
-        Assert.Contains(
-            $"{ApiUrl}msel/{graph.Msel.Id}/groups/3",
-            Items(await QueuedStatement(), "context.contextActivities.grouping")
-                .Select(x => Text(x, "id")));
+        Assert.Equal(0, await QueuedCount());
     }
 
     [Fact]

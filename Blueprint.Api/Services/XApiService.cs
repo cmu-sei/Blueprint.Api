@@ -535,6 +535,10 @@ namespace Blueprint.Api.Services
 
             EnsureAgentInitialized();
 
+            // a group is numbered within its move, so without one it names nothing a reader could find
+            if (assertion.GroupNumber.HasValue && !assertion.MoveNumber.HasValue)
+                throw new BadRequestException("A competency assertion that names a group must name its move");
+
             // the learner is a member of the assessed team, so an assertion without a team names nobody
             if (!assertion.TeamId.HasValue || assertion.TeamId.Value == Guid.Empty)
                 throw new BadRequestException("A competency assertion must name the team being assessed");
@@ -667,10 +671,7 @@ namespace Blueprint.Api.Services
             if (assertion.GroupNumber.HasValue)
             {
                 var groupActivity = new Activity();
-                // a group given without a move is named under the MSEL: move zero is a real move
-                groupActivity.Id = MselActivityId(msel.Id) +
-                    (assertion.MoveNumber.HasValue ? "/moves/" + assertion.MoveNumber.Value : "") +
-                    "/groups/" + assertion.GroupNumber.Value;
+                groupActivity.Id = MselActivityId(msel.Id) + "/moves/" + assertion.MoveNumber.Value + "/groups/" + assertion.GroupNumber.Value;
                 groupActivity.Definition = new ActivityDefinition();
                 groupActivity.Definition.Type = new Uri("http://id.tincanapi.com/activitytype/group-assignment");
                 groupActivity.Definition.Name = new LanguageMap();

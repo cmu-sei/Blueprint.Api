@@ -58,8 +58,8 @@ namespace Blueprint.Api.Controllers
         /// Queues one xAPI "asserted" statement per assessed member of the team, recording an assessor's
         /// competency rating. The member is the actor and the assessor is the context instructor. By default
         /// every member except observers and the assessor is assessed; <c>UserIds</c> narrows it, and an id
-        /// that is not an eligible member of the team is a 400. When xAPI is off nothing is queued and the
-        /// answer is a 204.
+        /// that is not an eligible member of the team is a 400, as is a group number without its move number.
+        /// When xAPI is off nothing is queued and the answer is a 204.
         /// </remarks>
         [HttpPost("xapi/assertions")]
         [ProducesResponseType((int)HttpStatusCode.OK)]

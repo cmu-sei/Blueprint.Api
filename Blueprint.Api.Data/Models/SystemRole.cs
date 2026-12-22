@@ -56,14 +56,12 @@ namespace Blueprint.Api.Data.Models
                     Immutable = false,
                     Permissions = new List<SystemPermission>
                     {
-                        SystemPermission.CreateMsels,
-                        SystemPermission.ViewMsels,
-                        SystemPermission.EditMsels,
+                        // a system permission covers every MSEL, so only Create: a MSEL's creator is its owner.
                         // not UseAi: an AI call costs money and sends MSEL content to the model provider, so an
                         // administrator grants it on purpose, as with ViewAiCosts
-                        SystemPermission.ManageMsels
+                        SystemPermission.CreateMsels
                     },
-                    Description = "Can create, view, edit, and manage all MSELs."
+                    Description = "Can create and manage their own MSELs."
                 },
                 new SystemRoleEntity
                 {

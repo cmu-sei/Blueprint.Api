@@ -316,7 +316,8 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "uploadXlsx")]
         public async Task<IActionResult> UploadXlsxAsync([FromForm] FileForm form, CancellationToken ct)
         {
-            if (!await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct))
+            // it creates a MSEL, as a json upload does
+            if (!await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels, SystemPermission.EditMsels], ct))
                 throw new ForbiddenException();
 
             var result = await _mselService.UploadXlsxAsync(form, ct);
@@ -605,10 +606,8 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "downloadJsonMsel")]
         public async Task<IActionResult> DownloadJsonAsync(Guid id, CancellationToken ct)
         {
-            if (!await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct))
-                throw new ForbiddenException();
-
-            (var stream, var fileName) = await _mselService.DownloadJsonAsync(id, ct);
+            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
+            (var stream, var fileName) = await _mselService.DownloadJsonAsync(id, hasSystemPermission, ct);
 
             // If this is wrapped in an Ok, it throws an exception
             return File(stream, "application/octet-stream", fileName);

@@ -24,10 +24,10 @@ namespace Blueprint.Api.Services
         Task<ViewModels.CardTeam> GetAsync(Guid id, bool hasSystemPermission, CancellationToken ct);
         Task<IEnumerable<ViewModels.CardTeam>> GetByCardAsync(Guid cardId, bool hasSystemPermission, CancellationToken ct);
         Task<IEnumerable<ViewModels.CardTeam>> GetByMselAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
-        Task<ViewModels.CardTeam> CreateAsync(ViewModels.CardTeamCreate cardTeam, CancellationToken ct);
-        Task<ViewModels.CardTeam> UpdateAsync(Guid id, ViewModels.CardTeamEdit cardTeam, CancellationToken ct);
-        Task<bool> DeleteAsync(Guid id, CancellationToken ct);
-        Task<bool> DeleteByIdsAsync(Guid cardId, Guid teamId, CancellationToken ct);
+        Task<ViewModels.CardTeam> CreateAsync(ViewModels.CardTeamCreate cardTeam, bool hasSystemPermission, CancellationToken ct);
+        Task<ViewModels.CardTeam> UpdateAsync(Guid id, ViewModels.CardTeamEdit cardTeam, bool hasSystemPermission, CancellationToken ct);
+        Task<bool> DeleteAsync(Guid id, bool hasSystemPermission, CancellationToken ct);
+        Task<bool> DeleteByIdsAsync(Guid cardId, Guid teamId, bool hasSystemPermission, CancellationToken ct);
     }
 
     public class CardTeamService : ICardTeamService
@@ -100,10 +100,11 @@ namespace Blueprint.Api.Services
             return items.Select(x => x.ToCardTeam()).ToList();
         }
 
-        public async Task<ViewModels.CardTeam> CreateAsync(ViewModels.CardTeamCreate cardTeam, CancellationToken ct)
+        public async Task<ViewModels.CardTeam> CreateAsync(ViewModels.CardTeamCreate cardTeam, bool hasSystemPermission, CancellationToken ct)
         {
             // the card and the team must belong to the same MSEL
             var card = await _context.Cards.SingleOrDefaultAsync(c => c.Id == cardTeam.CardId, ct);
+            await EnsureCanEditAsync(card?.MselId, hasSystemPermission);
             if (card == null)
                 throw new EntityNotFoundException<Card>();
             await ServiceUtilities.EnsureTeamIsInMselAsync(cardTeam.TeamId, card.MselId, _context, ct);
@@ -117,10 +118,10 @@ namespace Blueprint.Api.Services
             return await GetAsync(cardTeamEntity.Id, true, ct);
         }
 
-        public async Task<ViewModels.CardTeam> UpdateAsync(Guid id, ViewModels.CardTeamEdit cardTeam, CancellationToken ct)
+        public async Task<ViewModels.CardTeam> UpdateAsync(Guid id, ViewModels.CardTeamEdit cardTeam, bool hasSystemPermission, CancellationToken ct)
         {
-            var cardTeamToUpdate = await _context.CardTeams.SingleOrDefaultAsync(v => v.Id == id, ct);
-
+            var cardTeamToUpdate = await _context.CardTeams.Include(v => v.Card).SingleOrDefaultAsync(v => v.Id == id, ct);
+            await EnsureCanEditAsync(cardTeamToUpdate?.Card.MselId, hasSystemPermission);
             if (cardTeamToUpdate == null)
                 throw new EntityNotFoundException<CardTeam>();
 
@@ -132,10 +133,10 @@ namespace Blueprint.Api.Services
             return await GetAsync(cardTeamToUpdate.Id, true, ct);
         }
 
-        public async Task<bool> DeleteAsync(Guid id, CancellationToken ct)
+        public async Task<bool> DeleteAsync(Guid id, bool hasSystemPermission, CancellationToken ct)
         {
-            var cardTeamToDelete = await _context.CardTeams.SingleOrDefaultAsync(v => v.Id == id, ct);
-
+            var cardTeamToDelete = await _context.CardTeams.Include(v => v.Card).SingleOrDefaultAsync(v => v.Id == id, ct);
+            await EnsureCanEditAsync(cardTeamToDelete?.Card.MselId, hasSystemPermission);
             if (cardTeamToDelete == null)
                 throw new EntityNotFoundException<CardTeam>();
 
@@ -145,10 +146,10 @@ namespace Blueprint.Api.Services
             return true;
         }
 
-        public async Task<bool> DeleteByIdsAsync(Guid cardId, Guid teamId, CancellationToken ct)
+        public async Task<bool> DeleteByIdsAsync(Guid cardId, Guid teamId, bool hasSystemPermission, CancellationToken ct)
         {
-            var cardTeamToDelete = await _context.CardTeams.SingleOrDefaultAsync(v => (v.TeamId == teamId) && (v.CardId == cardId), ct);
-
+            var cardTeamToDelete = await _context.CardTeams.Include(v => v.Card).SingleOrDefaultAsync(v => (v.TeamId == teamId) && (v.CardId == cardId), ct);
+            await EnsureCanEditAsync(cardTeamToDelete?.Card.MselId, hasSystemPermission);
             if (cardTeamToDelete == null)
                 throw new EntityNotFoundException<CardTeam>();
 
@@ -158,6 +159,15 @@ namespace Blueprint.Api.Services
             return true;
         }
 
+        // the same rule as the card itself; an id that is not there is a 403 without the permission
+        private async Task EnsureCanEditAsync(Guid? mselId, bool hasSystemPermission)
+        {
+            if (hasSystemPermission)
+                return;
+            // a template card, or a row that is not there, has no MSEL and so no owner
+            if (!mselId.HasValue || !(await MselOwnerRequirement.IsMet(_user.GetId(), mselId, _context) ||
+                await MselEditorRequirement.IsMet(_user.GetId(), mselId, _context)))
+                throw new ForbiddenException();
+        }
     }
 }
-

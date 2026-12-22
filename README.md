@@ -92,11 +92,8 @@ Higher concurrency improves MSEL push performance but consumes more database con
 
 **Administrator** - Full system access, all permissions enabled
 
-**Content Developer** - Can create MSELs, and view, edit, manage, and push any MSEL:
+**Content Developer** - Can create MSELs, and view, edit, manage, and push their own:
 * CreateMsels
-* ViewMsels
-* EditMsels
-* ManageMsels
 
 **Observer** - Read-only access to all system resources:
 * ViewMsels, ViewUnits, ViewOrganizations, ViewDataFields

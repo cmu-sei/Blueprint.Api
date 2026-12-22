@@ -56,7 +56,7 @@ namespace Blueprint.Api.Services
         Task<MselImportResult> ImportDraftAsync(MselDraftImport draftImport, bool hasEditMselsPermission, CancellationToken ct);
         /// <summary>Creates a MSEL from a reviewed AI design, ready for its injects, articles and profiles to be written into it</summary>
         Task<MselImportResult> CreateFromDesignAsync(MselDesignBuild build, bool hasEditMselsPermission, CancellationToken ct);
-        Task<Tuple<MemoryStream, string>> DownloadJsonAsync(Guid mselId, CancellationToken ct);
+        Task<Tuple<MemoryStream, string>> DownloadJsonAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
         Task<ViewModels.Msel> PushIntegrationsAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
         Task<ViewModels.Msel> PullIntegrationsAsync(Guid mselId, MselItemStatus finalStatus, bool hasSystemPermission, CancellationToken ct);
         Task<ViewModels.Msel> RetryCasterAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
@@ -2258,8 +2258,12 @@ namespace Blueprint.Api.Services
             return sb.ToString().Replace("\n", "<br>");
         }
 
-        public async Task<Tuple<MemoryStream, string>> DownloadJsonAsync(Guid mselId, CancellationToken ct)
+        public async Task<Tuple<MemoryStream, string>> DownloadJsonAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct)
         {
+            // the file holds the whole MSEL, its teams' users included
+            if (!hasSystemPermission && !(await MselOwnerRequirement.IsMet(_user.GetId(), mselId, _context)))
+                throw new ForbiddenException();
+
             // A Caster directory's id is local to this Caster, so the file carries a copy of the directory, taken
             // now so it is the topology as it is; the copy replaces the one the MSEL had
             await _casterExportService.RefreshForDownloadAsync(mselId, ct);

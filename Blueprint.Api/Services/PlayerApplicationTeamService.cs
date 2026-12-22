@@ -25,10 +25,10 @@ namespace Blueprint.Api.Services
         Task<ViewModels.PlayerApplicationTeam> GetAsync(Guid id, bool hasSystemPermission, CancellationToken ct);
         Task<IEnumerable<ViewModels.PlayerApplicationTeam>> GetByPlayerApplicationAsync(Guid playerApplicationId, bool hasSystemPermission, CancellationToken ct);
         Task<IEnumerable<ViewModels.PlayerApplicationTeam>> GetByMselAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
-        Task<ViewModels.PlayerApplicationTeam> CreateAsync(ViewModels.PlayerApplicationTeamCreate playerApplicationTeam, CancellationToken ct);
-        Task<ViewModels.PlayerApplicationTeam> UpdateAsync(Guid id, ViewModels.PlayerApplicationTeamEdit playerApplicationTeam, CancellationToken ct);
-        Task<bool> DeleteAsync(Guid id, CancellationToken ct);
-        Task<bool> DeleteByIdsAsync(Guid playerApplicationId, Guid teamId, CancellationToken ct);
+        Task<ViewModels.PlayerApplicationTeam> CreateAsync(ViewModels.PlayerApplicationTeamCreate playerApplicationTeam, bool hasSystemPermission, CancellationToken ct);
+        Task<ViewModels.PlayerApplicationTeam> UpdateAsync(Guid id, ViewModels.PlayerApplicationTeamEdit playerApplicationTeam, bool hasSystemPermission, CancellationToken ct);
+        Task<bool> DeleteAsync(Guid id, bool hasSystemPermission, CancellationToken ct);
+        Task<bool> DeleteByIdsAsync(Guid playerApplicationId, Guid teamId, bool hasSystemPermission, CancellationToken ct);
     }
 
     public class PlayerApplicationTeamService : IPlayerApplicationTeamService
@@ -103,10 +103,11 @@ namespace Blueprint.Api.Services
             return items.Select(x => x.ToPlayerApplicationTeam()).ToList();
         }
 
-        public async Task<ViewModels.PlayerApplicationTeam> CreateAsync(ViewModels.PlayerApplicationTeamCreate playerApplicationTeam, CancellationToken ct)
+        public async Task<ViewModels.PlayerApplicationTeam> CreateAsync(ViewModels.PlayerApplicationTeamCreate playerApplicationTeam, bool hasSystemPermission, CancellationToken ct)
         {
             // the application and the team must belong to the same MSEL
             var playerApplication = await _context.PlayerApplications.SingleOrDefaultAsync(pa => pa.Id == playerApplicationTeam.PlayerApplicationId, ct);
+            await EnsureCanEditAsync(playerApplication?.MselId, hasSystemPermission);
             if (playerApplication == null)
                 throw new EntityNotFoundException<PlayerApplication>();
             await ServiceUtilities.EnsureTeamIsInMselAsync(playerApplicationTeam.TeamId, playerApplication.MselId, _context, ct);
@@ -133,10 +134,10 @@ namespace Blueprint.Api.Services
             return await GetAsync(playerApplicationTeamEntity.Id, true, ct);
         }
 
-        public async Task<ViewModels.PlayerApplicationTeam> UpdateAsync(Guid id, ViewModels.PlayerApplicationTeamEdit playerApplicationTeam, CancellationToken ct)
+        public async Task<ViewModels.PlayerApplicationTeam> UpdateAsync(Guid id, ViewModels.PlayerApplicationTeamEdit playerApplicationTeam, bool hasSystemPermission, CancellationToken ct)
         {
-            var playerApplicationTeamToUpdate = await _context.PlayerApplicationTeams.SingleOrDefaultAsync(v => v.Id == id, ct);
-
+            var playerApplicationTeamToUpdate = await _context.PlayerApplicationTeams.Include(v => v.PlayerApplication).SingleOrDefaultAsync(v => v.Id == id, ct);
+            await EnsureCanEditAsync(playerApplicationTeamToUpdate?.PlayerApplication.MselId, hasSystemPermission);
             if (playerApplicationTeamToUpdate == null)
                 throw new EntityNotFoundException<PlayerApplicationTeam>();
 
@@ -157,10 +158,10 @@ namespace Blueprint.Api.Services
             return await GetAsync(playerApplicationTeamToUpdate.Id, true, ct);
         }
 
-        public async Task<bool> DeleteAsync(Guid id, CancellationToken ct)
+        public async Task<bool> DeleteAsync(Guid id, bool hasSystemPermission, CancellationToken ct)
         {
-            var playerApplicationTeamToDelete = await _context.PlayerApplicationTeams.SingleOrDefaultAsync(v => v.Id == id, ct);
-
+            var playerApplicationTeamToDelete = await _context.PlayerApplicationTeams.Include(v => v.PlayerApplication).SingleOrDefaultAsync(v => v.Id == id, ct);
+            await EnsureCanEditAsync(playerApplicationTeamToDelete?.PlayerApplication.MselId, hasSystemPermission);
             if (playerApplicationTeamToDelete == null)
                 throw new EntityNotFoundException<PlayerApplicationTeam>();
 
@@ -177,10 +178,10 @@ namespace Blueprint.Api.Services
             return true;
         }
 
-        public async Task<bool> DeleteByIdsAsync(Guid playerApplicationId, Guid teamId, CancellationToken ct)
+        public async Task<bool> DeleteByIdsAsync(Guid playerApplicationId, Guid teamId, bool hasSystemPermission, CancellationToken ct)
         {
-            var playerApplicationTeamToDelete = await _context.PlayerApplicationTeams.SingleOrDefaultAsync(v => (v.TeamId == teamId) && (v.PlayerApplicationId == playerApplicationId), ct);
-
+            var playerApplicationTeamToDelete = await _context.PlayerApplicationTeams.Include(v => v.PlayerApplication).SingleOrDefaultAsync(v => (v.TeamId == teamId) && (v.PlayerApplicationId == playerApplicationId), ct);
+            await EnsureCanEditAsync(playerApplicationTeamToDelete?.PlayerApplication.MselId, hasSystemPermission);
             if (playerApplicationTeamToDelete == null)
                 throw new EntityNotFoundException<PlayerApplicationTeam>();
 
@@ -231,6 +232,16 @@ namespace Blueprint.Api.Services
                     item.DisplayOrder = index + 2;
                 }
             }
+        }
+
+        // the same rule as the application itself; an id that is not there is a 403 without the permission
+        private async Task EnsureCanEditAsync(Guid? mselId, bool hasSystemPermission)
+        {
+            if (hasSystemPermission)
+                return;
+            // a template, or a row that is not there, has no MSEL and so no owner
+            if (!mselId.HasValue || !await MselOwnerRequirement.IsMet(_user.GetId(), mselId, _context))
+                throw new ForbiddenException();
         }
     }
 }

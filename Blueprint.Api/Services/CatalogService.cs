@@ -8,6 +8,7 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using System.Linq;
 using System.Security.Claims;
 using System.Security.Principal;
@@ -17,6 +18,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Blueprint.Api.Data;
 using Blueprint.Api.Data.Models;
+using Blueprint.Api.Infrastructure;
 using Blueprint.Api.Infrastructure.Authorization;
 using Blueprint.Api.Infrastructure.Exceptions;
 using Blueprint.Api.Infrastructure.Extensions;
@@ -325,7 +327,8 @@ namespace Blueprint.Api.Services
             }
             var options = new JsonSerializerOptions()
             {
-                ReferenceHandler = ReferenceHandler.Preserve
+                ReferenceHandler = ReferenceHandler.Preserve,
+                TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { ImportFileContent.OfCatalog } }
             };
             var catalogEntity = JsonSerializer.Deserialize<CatalogEntity>(catalogJson, options);
             // make a copy of the catalog and add it to the database

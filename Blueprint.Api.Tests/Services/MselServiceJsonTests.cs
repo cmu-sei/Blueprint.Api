@@ -568,6 +568,41 @@ public class MselServiceJsonTests(DatabaseFixture fixture, BlueprintAppFactory f
     }
 
     /// <summary>
+    /// Only the MSEL's own content is saved. Whatever else a file links to, at any depth, is left out, and the
+    /// importer is the imported MSEL's only owner.
+    /// </summary>
+    [Fact]
+    public async Task Upload_SavesNothingButTheMselsOwnContent()
+    {
+        var actor = await Actor().WithSystemPermissions(SystemPermission.CreateMsels).SeedAsync();
+        var other = TestData.Msel();
+        await Seed(other);
+        UserEntity User() => new() { Id = Guid.NewGuid(), Name = "From the file" };
+        TeamEntity OtherTeam() => new() { Id = Guid.NewGuid(), Name = "From the file", ShortName = "F", MselId = other.Id };
+        var file = Exported(m =>
+        {
+            var team = new TeamEntity { Id = Guid.NewGuid(), Name = "Blue", ShortName = "B", MselId = m.Id };
+            team.TeamUsers.Add(new TeamUserEntity { Id = Guid.NewGuid(), TeamId = team.Id, User = User() });
+            team.Invitations.Add(new InvitationEntity { Id = Guid.NewGuid(), Team = OtherTeam() });
+            m.Teams.Add(team);
+            m.UserMselRoles.Add(new UserMselRoleEntity { Id = Guid.NewGuid(), Role = MselRole.Owner, User = User() });
+            m.MselUnits.Add(new MselUnitEntity { Id = Guid.NewGuid(), Unit = new UnitEntity { Id = Guid.NewGuid(), Name = "From the file", ShortName = "F" } });
+            m.Invitations.Add(new InvitationEntity { Id = Guid.NewGuid(), Team = OtherTeam() });
+        });
+        var before = await Counts();
+
+        var imported = await Upload(Client(actor), file);
+
+        Assert.Equal(before, await Counts());
+        Assert.Equal("Blue", (await ReadBack(rb => rb.Teams.SingleAsync(Ct))).Name);
+        Assert.Equal(actor.Id, (await ReadBack(rb => rb.Msels.SingleAsync(x => x.Id == imported.Id, Ct))).CreatedBy);
+
+        Task<(int, int, int, int, int)> Counts() => ReadBack(async rb => (
+            await rb.Users.CountAsync(Ct), await rb.Units.CountAsync(Ct), await rb.MselUnits.CountAsync(Ct),
+            await rb.UserMselRoles.CountAsync(Ct), await rb.Invitations.CountAsync(Ct)));
+    }
+
+    /// <summary>
     /// The graph is renumbered on the way in, exactly as a copy is, so an import can never collide with
     /// something already here that shares its ids.
     /// </summary>

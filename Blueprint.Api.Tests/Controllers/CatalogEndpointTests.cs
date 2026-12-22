@@ -9,6 +9,8 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using Blueprint.Api.Data.Enumerations;
 using Blueprint.Api.Data.Models;
@@ -341,6 +343,31 @@ public class CatalogEndpointTests(DatabaseFixture fixture, BlueprintAppFactory f
         Assert.Equal($"{catalog.Name} - Uploader", uploaded.Name);
         Assert.False(uploaded.IsPublic);
         Assert.Equal(2, await ReadBack(rb => rb.Catalogs.CountAsync(Ct)));
+    }
+
+    /// <summary>Only the catalog's own content is saved; units and users a file links to are left out.</summary>
+    [Fact]
+    public async Task UploadJson_SavesNothingButTheCatalogsOwnContent()
+    {
+        var actor = await Actor().WithSystemPermissions(SystemPermission.ManageCatalogs).SeedAsync();
+        var unit = new UnitEntity { Id = Guid.NewGuid(), Name = "From the file", ShortName = "F" };
+        unit.UnitUsers.Add(new UnitUserEntity { Id = Guid.NewGuid(), User = new UserEntity { Id = Guid.NewGuid(), Name = "From the file" } });
+        var injectType = TestData.InjectType();
+        var catalog = TestData.Catalog(injectType.Id);
+        catalog.InjectType = injectType;
+        catalog.CatalogUnits.Add(new CatalogUnitEntity { Id = Guid.NewGuid(), Unit = unit });
+        var file = JsonSerializer.Serialize(catalog, new JsonSerializerOptions { ReferenceHandler = ReferenceHandler.Preserve });
+        var before = await Counts();
+
+        var response = await UploadJson(Client(actor), file);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(before, await Counts());
+        var stored = await ReadBack(rb => rb.Catalogs.Include(x => x.InjectType).SingleAsync(Ct));
+        Assert.Equal(injectType.Name, stored.InjectType.Name);
+
+        Task<(int, int, int)> Counts() => ReadBack(async rb => (
+            await rb.Users.CountAsync(Ct), await rb.Units.CountAsync(Ct), await rb.CatalogUnits.CountAsync(Ct)));
     }
 
     private async Task<(InjectTypeEntity InjectType, CatalogEntity Catalog)> SeedCatalog(

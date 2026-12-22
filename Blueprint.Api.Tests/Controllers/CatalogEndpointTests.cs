@@ -370,6 +370,60 @@ public class CatalogEndpointTests(DatabaseFixture fixture, BlueprintAppFactory f
             await rb.Users.CountAsync(Ct), await rb.Units.CountAsync(Ct), await rb.CatalogUnits.CountAsync(Ct)));
     }
 
+    /// <summary>
+    /// A file from another installation: nothing in it is here yet, or only an inject type and data field of the
+    /// same names. All of the catalog's content is saved and joined up, as the uploader's.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UploadJson_FromAnotherInstallation_SavesAllOfTheCatalogsContent(bool hasSameNamedInjectType)
+    {
+        var actor = await Actor().WithSystemPermissions(SystemPermission.ManageCatalogs).SeedAsync();
+        var injectType = TestData.InjectType();
+        var dataField = TestData.DataField(injectTypeId: injectType.Id, isTemplate: true);
+        dataField.DataOptions.Add(TestData.DataOption(dataField.Id));
+        injectType.DataFields.Add(dataField);
+        var inject = TestData.Inject(injectType.Id);
+        inject.DataValues.Add(TestData.DataValueOnInject(dataField.Id, inject.Id));
+        var catalog = TestData.Catalog(injectType.Id);
+        catalog.InjectType = injectType;
+        catalog.ParentId = Guid.NewGuid();
+        catalog.CatalogInjects.Add(new CatalogInjectEntity { Id = Guid.NewGuid(), CatalogId = catalog.Id, InjectId = inject.Id, Inject = inject });
+        var file = JsonSerializer.Serialize(catalog, new JsonSerializerOptions { ReferenceHandler = ReferenceHandler.Preserve });
+        var here = TestData.InjectType();
+        if (hasSameNamedInjectType)
+        {
+            here.Name = injectType.Name;
+            await Seed(here);
+            await Seed(TestData.DataField(injectTypeId: here.Id, name: dataField.Name, dataType: dataField.DataType));
+        }
+
+        var response = await UploadJson(Client(actor), file);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var stored = await ReadBack(rb => rb.Catalogs
+            .Include(x => x.InjectType).ThenInclude(x => x.DataFields).ThenInclude(x => x.DataOptions)
+            .Include(x => x.CatalogInjects).ThenInclude(x => x.Inject).ThenInclude(x => x.DataValues)
+            .AsSplitQuery()
+            .SingleAsync(Ct));
+        Assert.Null(stored.ParentId);
+        var storedField = Assert.Single(stored.InjectType.DataFields);
+        var storedInject = Assert.Single(stored.CatalogInjects).Inject;
+        var storedValue = Assert.Single(storedInject.DataValues);
+        Assert.Equal(stored.InjectTypeId, storedInject.InjectTypeId);
+        Assert.Equal(storedField.Id, storedValue.DataFieldId);
+        Assert.Equal([actor.Id, actor.Id], new[] { storedInject.CreatedBy, storedValue.CreatedBy });
+        if (hasSameNamedInjectType)
+        {
+            Assert.Equal(here.Id, stored.InjectTypeId);
+            return;
+        }
+        Assert.False(storedField.IsTemplate);
+        var storedOption = Assert.Single(storedField.DataOptions);
+        Assert.Equal([actor.Id, actor.Id, actor.Id], new[] { stored.InjectType.CreatedBy, storedField.CreatedBy, storedOption.CreatedBy });
+    }
+
     private async Task<(InjectTypeEntity InjectType, CatalogEntity Catalog)> SeedCatalog(
         bool isPublic = false)
     {

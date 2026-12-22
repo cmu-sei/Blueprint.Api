@@ -187,12 +187,14 @@ namespace Blueprint.Api.Services
                     // null the objects that would have caused exceptions by creating a duplicate
                     catalogInject.Inject.InjectType = null;
                     catalogInject.Inject.RequiresInject = null;
+                    catalogInject.Inject.CreatedBy = currentUserId;
                     // loop through the inject data values
                     foreach (var dataValue in catalogInject.Inject.DataValues)
                     {
                         dataValue.Inject = null;
                         dataValue.DataField = null;
                         dataValue.ScenarioEvent = null;
+                        dataValue.CreatedBy = currentUserId;
                     }
                 }
                 catalogInject.Id = Guid.NewGuid();
@@ -222,12 +224,10 @@ namespace Blueprint.Api.Services
                         throw new InvalidDataException("There is an existing Inject Type with the same name, but without matching Data Fields for (" + missingDataFields + ")");
                     }
                     catalogEntity.InjectTypeId = existingInjectType.Id;
-                    foreach (var catalogInject in catalogEntity.CatalogInjects)
+                    foreach (var dataField in catalogEntity.InjectType.DataFields)
                     {
-                        if (catalogInject.Inject != null)
-                        {
-                            catalogInject.Inject.InjectTypeId = existingInjectType.Id;
-                        }
+                        dataFieldIdCrossReference[dataField.Id] = existingInjectType.DataFields
+                            .First(m => m.Name == dataField.Name && m.DataType == dataField.DataType).Id;
                     }
                 }
                 catalogEntity.InjectType = null;
@@ -237,18 +237,35 @@ namespace Blueprint.Api.Services
                 var newId = Guid.NewGuid();
                 catalogEntity.InjectTypeId = newId;
                 catalogEntity.InjectType.Id = newId;
+                catalogEntity.InjectType.CreatedBy = currentUserId;
                 foreach (var df in catalogEntity.InjectType.DataFields)
                 {
+                    var fileDataFieldId = df.Id;
                     df.Id = Guid.NewGuid();
+                    dataFieldIdCrossReference[fileDataFieldId] = df.Id;
                     df.InjectTypeId = newId;
                     df.InjectType = null;
+                    // the field belongs to the inject type, not to the shared templates
+                    df.IsTemplate = false;
+                    df.CreatedBy = currentUserId;
                     foreach (var dataOption in df.DataOptions)
                     {
                         dataOption.Id = Guid.NewGuid();
                         dataOption.DataFieldId = df.Id;
+                        dataOption.CreatedBy = currentUserId;
                     }
                 }
 
+            }
+            // point the new injects at the inject type and data fields the catalog ended up with
+            foreach (var inject in catalogEntity.CatalogInjects.Select(m => m.Inject).Where(m => m != null))
+            {
+                inject.InjectTypeId = catalogEntity.InjectTypeId;
+                foreach (var dataValue in inject.DataValues)
+                {
+                    if (dataFieldIdCrossReference.TryGetValue(dataValue.DataFieldId, out var dataFieldId))
+                        dataValue.DataFieldId = dataFieldId;
+                }
             }
             await _context.Catalogs.AddAsync(catalogEntity);
             await _context.SaveChangesAsync();
@@ -331,6 +348,9 @@ namespace Blueprint.Api.Services
                 TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { ImportFileContent.OfCatalog(_context.Model) } }
             };
             var catalogEntity = JsonSerializer.Deserialize<CatalogEntity>(catalogJson, options);
+            // a parent on the installation the file came from may not be here
+            if (!await _context.Catalogs.AnyAsync(m => m.Id == catalogEntity.ParentId, ct))
+                catalogEntity.ParentId = null;
             // make a copy of the catalog and add it to the database
             catalogEntity = await privateCatalogCopyAsync(catalogEntity, ct);
 

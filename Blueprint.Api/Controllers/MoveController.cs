@@ -43,7 +43,8 @@ namespace Blueprint.Api.Controllers
         public async Task<IActionResult> GetByMsel(Guid mselId, CancellationToken ct)
         {
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.ViewMsels], ct);
-            var list = await _moveService.GetByMselAsync(mselId, hasSystemPermission, ct);
+            var hasCreateMselsPermission = await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct);
+            var list = await _moveService.GetByMselAsync(mselId, hasSystemPermission, hasCreateMselsPermission, ct);
             return Ok(list);
         }
 
@@ -62,7 +63,8 @@ namespace Blueprint.Api.Controllers
         public async Task<IActionResult> Get(Guid id, CancellationToken ct)
         {
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.ViewMsels], ct);
-            var move = await _moveService.GetAsync(id, hasSystemPermission, ct);
+            var hasCreateMselsPermission = await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct);
+            var move = await _moveService.GetAsync(id, hasSystemPermission, hasCreateMselsPermission, ct);
 
             if (move == null)
                 throw new EntityNotFoundException<Move>();
@@ -76,7 +78,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Creates a new Move with the attributes specified
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner or a Move Editor
         /// </remarks>
         /// <param name="move">The data used to create the Move</param>
         /// <param name="ct"></param>
@@ -97,7 +99,7 @@ namespace Blueprint.Api.Controllers
         /// Updates a Move with the attributes specified.
         /// The Move stays in its MSEL: the MSEL cannot be changed
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner or a Move Editor
         /// </remarks>
         /// <param name="id">The Id of the Move to update</param>
         /// <param name="move">The updated Move values</param>
@@ -118,7 +120,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Deletes a  Move with the specified id
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner or a Move Editor
         /// </remarks>
         /// <param name="id">The id of the Move to delete</param>
         /// <param name="ct"></param>

@@ -22,8 +22,8 @@ namespace Blueprint.Api.Services
 {
     public interface IDataValueService
     {
-        Task<IEnumerable<ViewModels.DataValue>> GetByMselAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
-        Task<ViewModels.DataValue> GetAsync(Guid id, bool hasSystemPermission, CancellationToken ct);
+        Task<IEnumerable<ViewModels.DataValue>> GetByMselAsync(Guid mselId, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct);
+        Task<ViewModels.DataValue> GetAsync(Guid id, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct);
         Task<ViewModels.DataValue> CreateAsync(ViewModels.DataValueCreate dataValue, bool hasMselPermission, bool hasDataFieldPermission, CancellationToken ct);
         Task<ViewModels.DataValue> UpdateAsync(Guid id, ViewModels.DataValueEdit dataValue, bool hasMselPermission, bool hasDataFieldPermission, CancellationToken ct);
         Task<bool> DeleteAsync(Guid id, bool hasMselPermission, bool hasDataFieldPermission, CancellationToken ct);
@@ -45,10 +45,10 @@ namespace Blueprint.Api.Services
             _xApiService = xApiService;
         }
 
-        public async Task<IEnumerable<ViewModels.DataValue>> GetByMselAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct)
+        public async Task<IEnumerable<ViewModels.DataValue>> GetByMselAsync(Guid mselId, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct)
         {
             // the cells are the MSEL's contents, so the caller must be able to view the MSEL, the same as for its events
-            if (!hasSystemPermission && !await MselViewRequirement.IsMet(_user.GetId(), mselId, _context))
+            if (!hasSystemPermission && !await MselViewRequirement.IsMet(_user.GetId(), mselId, hasCreateMselsPermission, _context))
                 throw new ForbiddenException();
 
             // a participant is sent only the cells the Exercise View shows: those of shown events and shown Data Fields
@@ -66,7 +66,7 @@ namespace Blueprint.Api.Services
             return dataValueEntities.Select(x => x.ToDataValue()).ToList();;
         }
 
-        public async Task<ViewModels.DataValue> GetAsync(Guid id, bool hasSystemPermission, CancellationToken ct)
+        public async Task<ViewModels.DataValue> GetAsync(Guid id, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct)
         {
             var item = await _context.DataValues
                 .Include(dv => dv.DataField)
@@ -74,7 +74,7 @@ namespace Blueprint.Api.Services
             if (item == null)
                 throw new EntityNotFoundException<DataValueEntity>("DataValue not found: " + id);
 
-            if (!hasSystemPermission && !await MselViewRequirement.IsMet(_user.GetId(), item.DataField.MselId, _context))
+            if (!hasSystemPermission && !await MselViewRequirement.IsMet(_user.GetId(), item.DataField.MselId, hasCreateMselsPermission, _context))
                 throw new ForbiddenException();
 
             // a participant is shown only a cell the Exercise View shows
@@ -117,7 +117,7 @@ namespace Blueprint.Api.Services
             // update the MSEL modified info
             await ServiceUtilities.SetMselModifiedAsync(mselId, dataValueEntity.CreatedBy, DateTime.UtcNow, _context, ct);
 
-            return await GetAsync(dataValueEntity.Id, true, ct);
+            return await GetAsync(dataValueEntity.Id, true, false, ct);
         }
 
         public async Task<ViewModels.DataValue> UpdateAsync(Guid id, ViewModels.DataValueEdit dataValue, bool hasMselPermission, bool hasDataFieldPermission, CancellationToken ct)
@@ -181,7 +181,7 @@ namespace Blueprint.Api.Services
                 }
             }
 
-            return await GetAsync(dataValueToUpdate.Id, true, ct);
+            return await GetAsync(dataValueToUpdate.Id, true, false, ct);
         }
 
         public async Task<bool> DeleteAsync(Guid id, bool hasMselPermission, bool hasDataFieldPermission, CancellationToken ct)

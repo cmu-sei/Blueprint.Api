@@ -120,8 +120,11 @@ namespace Blueprint.Api.Services
 
         public async Task<ViewModels.CardTeam> UpdateAsync(Guid id, ViewModels.CardTeamEdit cardTeam, bool hasSystemPermission, CancellationToken ct)
         {
-            var cardTeamToUpdate = await _context.CardTeams.Include(v => v.Card).SingleOrDefaultAsync(v => v.Id == id, ct);
+            var cardTeamToUpdate = await _context.CardTeams.Include(v => v.Card).Include(v => v.Team).SingleOrDefaultAsync(v => v.Id == id, ct);
             await EnsureCanEditAsync(cardTeamToUpdate?.Card.MselId, hasSystemPermission);
+            // a stored assignment can join a team on another MSEL, and then that MSEL changes too
+            if (cardTeamToUpdate?.Team.MselId != cardTeamToUpdate?.Card.MselId)
+                await EnsureCanEditAsync(cardTeamToUpdate.Team.MselId, hasSystemPermission);
             if (cardTeamToUpdate == null)
                 throw new EntityNotFoundException<CardTeam>();
 
@@ -135,8 +138,11 @@ namespace Blueprint.Api.Services
 
         public async Task<bool> DeleteAsync(Guid id, bool hasSystemPermission, CancellationToken ct)
         {
-            var cardTeamToDelete = await _context.CardTeams.Include(v => v.Card).SingleOrDefaultAsync(v => v.Id == id, ct);
+            var cardTeamToDelete = await _context.CardTeams.Include(v => v.Card).Include(v => v.Team).SingleOrDefaultAsync(v => v.Id == id, ct);
             await EnsureCanEditAsync(cardTeamToDelete?.Card.MselId, hasSystemPermission);
+            // a stored assignment can join a team on another MSEL, and then that MSEL changes too
+            if (cardTeamToDelete?.Team.MselId != cardTeamToDelete?.Card.MselId)
+                await EnsureCanEditAsync(cardTeamToDelete.Team.MselId, hasSystemPermission);
             if (cardTeamToDelete == null)
                 throw new EntityNotFoundException<CardTeam>();
 
@@ -148,8 +154,11 @@ namespace Blueprint.Api.Services
 
         public async Task<bool> DeleteByIdsAsync(Guid cardId, Guid teamId, bool hasSystemPermission, CancellationToken ct)
         {
-            var cardTeamToDelete = await _context.CardTeams.Include(v => v.Card).SingleOrDefaultAsync(v => (v.TeamId == teamId) && (v.CardId == cardId), ct);
+            var cardTeamToDelete = await _context.CardTeams.Include(v => v.Card).Include(v => v.Team).SingleOrDefaultAsync(v => (v.TeamId == teamId) && (v.CardId == cardId), ct);
             await EnsureCanEditAsync(cardTeamToDelete?.Card.MselId, hasSystemPermission);
+            // a stored assignment can join a team on another MSEL, and then that MSEL changes too
+            if (cardTeamToDelete?.Team.MselId != cardTeamToDelete?.Card.MselId)
+                await EnsureCanEditAsync(cardTeamToDelete.Team.MselId, hasSystemPermission);
             if (cardTeamToDelete == null)
                 throw new EntityNotFoundException<CardTeam>();
 

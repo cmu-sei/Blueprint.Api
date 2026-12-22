@@ -35,6 +35,13 @@ public class LimitContentDeveloperRoleMigrationTests(DatabaseFixture fixture) : 
         Assert.Equal(New.Order(), await Cross([.. Old.Reverse()], revert: false));
     }
 
+    /// <summary>Earlier builds and administrators add UseAi to the seeded permissions.</summary>
+    [Fact]
+    public async Task Up_limits_the_seeded_role_with_UseAi_and_keeps_UseAi()
+    {
+        Assert.Equal([SystemPermission.CreateMsels, SystemPermission.UseAi], await Cross([.. Old, SystemPermission.UseAi], revert: false));
+    }
+
     [Fact]
     public async Task Up_keeps_a_role_an_administrator_added_to()
     {
@@ -47,10 +54,11 @@ public class LimitContentDeveloperRoleMigrationTests(DatabaseFixture fixture) : 
         Assert.Equal(Old.Skip(1).Order(), await Cross([.. Old.Skip(1)], revert: false));
     }
 
+    /// <summary>An administrator can have limited the role before the upgrade did, and a rollback must not widen it.</summary>
     [Fact]
-    public async Task Down_restores_the_old_permissions()
+    public async Task Down_keeps_the_limited_role()
     {
-        Assert.Equal(Old.Order(), await Cross(New, revert: true));
+        Assert.Equal(New.Order(), await Cross(New, revert: true));
     }
 
     [Fact]

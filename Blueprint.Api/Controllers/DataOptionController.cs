@@ -99,7 +99,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Creates a new DataOption with the attributes specified
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner or an Editor; for a template, the ManageDataFields permission
         /// </remarks>
         /// <param name="dataOption">The data used to create the DataOption</param>
         /// <param name="ct"></param>
@@ -121,7 +121,7 @@ namespace Blueprint.Api.Controllers
         /// Updates a DataOption with the attributes specified.
         /// The DataOption stays on its DataField; that cannot be changed.
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner or an Editor; for a template, the ManageDataFields permission
         /// </remarks>
         /// <param name="id">The Id of the DataOption to update</param>
         /// <param name="dataOption">The updated DataOption values</param>
@@ -143,7 +143,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Deletes a  DataOption with the specified id
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner or an Editor; for a template, the ManageDataFields permission
         /// </remarks>
         /// <param name="id">The id of the DataOption to delete</param>
         /// <param name="ct"></param>
@@ -166,7 +166,7 @@ namespace Blueprint.Api.Controllers
         /// Shows which options already exist and which are new.
         /// Supports formats: JSON (arrays or NICE Framework), CSV, XLSX/XLS.
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being able to view the MSEL; for a template, the ManageDataFields permission
         /// </remarks>
         /// <param name="dataFieldId">The id of the DataField to import options for</param>
         /// <param name="file">The file to parse (JSON, CSV, or XLSX)</param>

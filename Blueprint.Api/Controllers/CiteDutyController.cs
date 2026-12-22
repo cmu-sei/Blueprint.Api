@@ -43,7 +43,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "getCiteDutyTemplates")]
         public async Task<IActionResult> GetCiteDutyTemplates(CancellationToken ct)
         {
-            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.ViewCiteDuties, SystemPermission.ManageCiteDuties, SystemPermission.ViewMsels], ct);
+            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.ViewCiteDuties, SystemPermission.ManageCiteDuties, SystemPermission.ViewMsels, SystemPermission.CreateMsels], ct);
             var list = await _citeDutyService.GetTemplatesAsync(hasSystemPermission, ct);
             return Ok(list);
         }
@@ -82,7 +82,8 @@ namespace Blueprint.Api.Controllers
         public async Task<IActionResult> Get(Guid id, CancellationToken ct)
         {
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.ViewMsels], ct);
-            var citeDuty = await _citeDutyService.GetAsync(id, hasSystemPermission, ct);
+            var hasCreateMselsPermission = await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct);
+            var citeDuty = await _citeDutyService.GetAsync(id, hasSystemPermission, hasCreateMselsPermission, ct);
 
             if (citeDuty == null)
                 throw new EntityNotFoundException<CiteDuty>();
@@ -96,7 +97,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Creates a new CiteDuty with the attributes specified
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner or an Editor; for a template, the ManageCiteDuties permission
         /// </remarks>
         /// <param name="citeDuty">The data used to create the CiteDuty</param>
         /// <param name="ct"></param>
@@ -118,7 +119,7 @@ namespace Blueprint.Api.Controllers
         /// Updates a CiteDuty with the attributes specified.
         /// The CiteDuty stays where it is: its MSEL and template flag cannot be changed
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner or an Editor; for a template, the ManageCiteDuties permission
         /// </remarks>
         /// <param name="id">The Id of the CiteDuty to update</param>
         /// <param name="citeDuty">The updated CiteDuty values</param>
@@ -140,7 +141,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Deletes a  CiteDuty with the specified id
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner or an Editor; for a template, the ManageCiteDuties permission
         /// </remarks>
         /// <param name="id">The id of the CiteDuty to delete</param>
         /// <param name="ct"></param>

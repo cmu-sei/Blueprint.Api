@@ -191,9 +191,9 @@ namespace Blueprint.Api.Services
                 .Include(mu => mu.Msel.UserMselRoles.Where(r => r.UserId == userId))
                 .Select(mu => mu.Msel)
                 .ToListAsync(ct);
-            // always include msels created by user
+            // always include msels created by user, archived ones too, so the user can still open and restore them
             var myMselList = await _context.Msels
-                .Where(m => m.CreatedBy == userId && m.Status != MselItemStatus.Archived)
+                .Where(m => m.CreatedBy == userId)
                 .Include(m => m.UserMselRoles.Where(r => r.UserId == userId))
                 .ToListAsync(ct);
             // also include all templates, if user can view all msels or can create msels (so they can copy from templates)

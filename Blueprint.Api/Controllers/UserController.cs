@@ -112,7 +112,8 @@ namespace Blueprint.Api.Controllers
         public async Task<IActionResult> GetByTeam(Guid teamId, CancellationToken ct)
         {
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.ViewMsels], ct);
-            var list = await _userService.GetByTeamAsync(teamId, hasSystemPermission, ct);
+            var hasCreateMselsPermission = await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct);
+            var list = await _userService.GetByTeamAsync(teamId, hasSystemPermission, hasCreateMselsPermission, ct);
             return Ok(list);
         }
 
@@ -169,7 +170,7 @@ namespace Blueprint.Api.Controllers
         /// Updates a User with the attributes specified.
         /// The ID from the route MUST MATCH the ID contained in the user parameter
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the ManageUsers permission
         /// </remarks>
         /// <param name="id">The Id of the User to update</param>
         /// <param name="user">The updated User values</param>

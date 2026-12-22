@@ -328,7 +328,7 @@ namespace Blueprint.Api.Services
             var options = new JsonSerializerOptions()
             {
                 ReferenceHandler = ReferenceHandler.Preserve,
-                TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { ImportFileContent.OfCatalog } }
+                TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { ImportFileContent.OfCatalog(_context.Model) } }
             };
             var catalogEntity = JsonSerializer.Deserialize<CatalogEntity>(catalogJson, options);
             // make a copy of the catalog and add it to the database

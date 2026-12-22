@@ -2,11 +2,10 @@
 // Released under a MIT (SEI)-style license. See LICENSE.md in the project root for license information.
 
 using System;
-using System.Collections;
 using System.Collections.Generic;
-using System.Linq;
 using System.Text.Json.Serialization.Metadata;
 using Blueprint.Api.Data.Models;
+using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace Blueprint.Api.Infrastructure;
 
@@ -43,7 +42,6 @@ public static class ImportFileContent
         (typeof(ScenarioEventEntity), nameof(ScenarioEventEntity.DataValues)),
         (typeof(ScenarioEventEntity), nameof(ScenarioEventEntity.SteamfitterTask)),
         (typeof(TeamEntity), nameof(TeamEntity.TeamUsers)),
-        (typeof(TeamEntity), nameof(TeamEntity.UserTeamRoles)),
         (typeof(TeamEntity), nameof(TeamEntity.TeamCompetencies)),
         (typeof(NetworkEntity), nameof(NetworkEntity.Links)),
         (typeof(HostEntity), nameof(HostEntity.Interfaces)),
@@ -70,26 +68,21 @@ public static class ImportFileContent
     ];
 
     /// <summary>A type info modifier that reads only a MSEL's own content from a MSEL file.</summary>
-    public static void OfMsel(JsonTypeInfo typeInfo) => KeepOnly(typeInfo, _msel);
+    public static Action<JsonTypeInfo> OfMsel(IModel model) => typeInfo => KeepOnly(typeInfo, model, _msel);
 
     /// <summary>A type info modifier that reads only a catalog's own content from a catalog file.</summary>
-    public static void OfCatalog(JsonTypeInfo typeInfo) => KeepOnly(typeInfo, _catalog);
+    public static Action<JsonTypeInfo> OfCatalog(IModel model) => typeInfo => KeepOnly(typeInfo, model, _catalog);
 
-    private static void KeepOnly(JsonTypeInfo typeInfo, HashSet<(Type, string)> content)
+    private static void KeepOnly(JsonTypeInfo typeInfo, IModel model, HashSet<(Type, string)> content)
     {
-        if (typeInfo.Kind != JsonTypeInfoKind.Object)
+        var entityType = model.FindEntityType(typeInfo.Type);
+        if (entityType == null)
             return;
         foreach (var property in typeInfo.Properties)
         {
-            if (property.Set != null && LinksToAnEntity(property.PropertyType) && !content.Contains((typeInfo.Type, property.Name)))
+            var isLink = entityType.FindNavigation(property.Name) != null || entityType.FindSkipNavigation(property.Name) != null;
+            if (isLink && !content.Contains((typeInfo.Type, property.Name)))
                 property.Set = (_, _) => { };
         }
-    }
-
-    private static bool LinksToAnEntity(Type type)
-    {
-        if (type.IsGenericType && typeof(IEnumerable).IsAssignableFrom(type))
-            type = type.GetGenericArguments().Last();
-        return type.Namespace == typeof(MselEntity).Namespace && type.Name.EndsWith("Entity");
     }
 }

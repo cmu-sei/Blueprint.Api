@@ -2414,7 +2414,7 @@ namespace Blueprint.Api.Services
             var options = new JsonSerializerOptions()
             {
                 ReferenceHandler = ReferenceHandler.Preserve,
-                TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { KeepEmptyCollectionForNull, ImportFileContent.OfMsel } }
+                TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { KeepEmptyCollectionForNull, ImportFileContent.OfMsel(_context.Model) } }
             };
             MselEntity mselEntity;
             try
@@ -2446,7 +2446,6 @@ namespace Blueprint.Api.Services
             foreach (var team in mselEntity.Teams)
             {
                 team.TeamUsers = [];
-                team.UserTeamRoles = [];
             }
             await MatchImportedCompetenciesAsync(mselEntity, result, ct);
 

@@ -603,6 +603,28 @@ public class MselServiceJsonTests(DatabaseFixture fixture, BlueprintAppFactory f
     }
 
     /// <summary>
+    /// A file can define an object under a link the import does not follow and refer to it from one it does, so
+    /// the unfollowed link is still read.
+    /// </summary>
+    [Fact]
+    public async Task Upload_KeepsContentDefinedUnderALinkItDoesNotFollow()
+    {
+        var actor = await Actor().WithSystemPermissions(SystemPermission.CreateMsels).SeedAsync();
+        var (teamId, cardId) = (Guid.NewGuid(), Guid.NewGuid());
+        var file = $$$"""
+        {"$id":"1","Id":"{{{Guid.NewGuid()}}}","Name":"References",
+         "Teams":{"$id":"2","$values":[{"$id":"3","Id":"{{{teamId}}}","Name":"Blue","ShortName":"B",
+           "CardTeams":{"$id":"4","$values":[{"$id":"5","TeamId":"{{{teamId}}}","CardId":"{{{cardId}}}"}]}}]},
+         "Cards":{"$id":"6","$values":[{"$id":"7","Id":"{{{cardId}}}","Name":"Card","CardTeams":{"$id":"8","$values":[{"$ref":"5"}]}}]}}
+        """;
+
+        var imported = await Upload(Client(actor), file);
+
+        var cardTeam = await ReadBack(rb => rb.CardTeams.Include(x => x.Card).Include(x => x.Team).SingleAsync(Ct));
+        Assert.Equal((imported.Id, imported.Id), (cardTeam.Card.MselId, cardTeam.Team.MselId));
+    }
+
+    /// <summary>
     /// The graph is renumbered on the way in, exactly as a copy is, so an import can never collide with
     /// something already here that shares its ids.
     /// </summary>

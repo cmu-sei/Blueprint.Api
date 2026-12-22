@@ -13,6 +13,10 @@ using System.Threading.Tasks;
 using Blueprint.Api.Infrastructure.Options;
 using Blueprint.Api.Services;
 using Blueprint.Api.Tests.Support;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using SkiaSharp;
 using Xunit;
@@ -140,6 +144,46 @@ public class OpenAiImageClientTests
         Assert.Equal("The image server did not answer in 30 seconds.", error.Message);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.PhotoAsync("A flooded street", new CancellationToken(true)));
+    }
+
+    /// <summary>Over real HTTP: a redirect to another host is an error, and that host never hears from Blueprint.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("2025-04-01-preview")]
+    public async Task Photo_WhenTheServerRedirects_DoesNotFollow(string apiVersion)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var reached = 0;
+        await using var other = await Serve(c => { Interlocked.Increment(ref reached); return Task.CompletedTask; }, ct);
+        await using var server = await Serve(c =>
+        {
+            c.Response.StatusCode = 307;
+            c.Response.Headers.Location = other.Urls.Single() + "/steal";
+            return Task.CompletedTask;
+        }, ct);
+        var services = new ServiceCollection();
+        services.AddHttpClient(OpenAiImageClient.HttpClientName).ConfigurePrimaryHttpMessageHandler(OpenAiImageClient.CreateHandler);
+        await using var provider = services.BuildServiceProvider();
+        var options = new AiOptions
+        {
+            Enabled = true,
+            Image = new AiImageOptions { Provider = "OpenAI", BaseUrl = server.Urls.Single(), ApiKey = "sk-local", ModelId = "flux", ApiVersion = apiVersion }
+        };
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Router(options, provider.GetRequiredService<IHttpClientFactory>()).PhotoAsync("A flooded street", ct));
+
+        Assert.StartsWith("The image server answered 307", error.Message);
+        Assert.Equal(0, reached);
+
+        static async Task<WebApplication> Serve(RequestDelegate answer, CancellationToken ct)
+        {
+            var builder = WebApplication.CreateSlimBuilder();
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
+            var app = builder.Build();
+            app.Run(answer);
+            await app.StartAsync(ct);
+            return app;
+        }
     }
 
     /// <summary>The settings from before Ai:Image still choose Bedrock, and never name another provider's model.</summary>

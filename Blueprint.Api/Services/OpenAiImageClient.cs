@@ -37,6 +37,12 @@ namespace Blueprint.Api.Services
             _usage = usage;
         }
 
+        /// <summary>
+        /// The handler of the client named <see cref="HttpClientName"/>. It follows no redirect: one would carry Azure's api-key
+        /// header to whatever host it names, where only the Authorization header is dropped.
+        /// </summary>
+        public static HttpMessageHandler CreateHandler() => new SocketsHttpHandler { AllowAutoRedirect = false };
+
         public bool IsConfigured => _options.Enabled && _options.ImageModel() is { Provider: AiOptions.OpenAi, IsComplete: true };
 
         public async Task<string> PhotoAsync(string scene, CancellationToken ct)
@@ -103,22 +109,22 @@ namespace Blueprint.Api.Services
         }
 
         /// <summary>The first picture of an answer, in base64 or as a link; Open WebUI answers the list without the data around it</summary>
-        public static (string Base64, string Url) ReadAnswer(string text)
+        private static (string Base64, string Url) ReadAnswer(string text)
         {
-            JsonElement answer;
+            string base64, url;
             try
             {
                 using var document = JsonDocument.Parse(text);
-                answer = document.RootElement.Clone();
+                var answer = document.RootElement;
+                var list = answer.ValueKind == JsonValueKind.Object && answer.TryGetProperty("data", out var data) ? data : answer;
+                var image = list.ValueKind == JsonValueKind.Array ? list.EnumerateArray().FirstOrDefault() : default;
+                base64 = Text(image, "b64_json");
+                url = Text(image, "url");
             }
             catch (JsonException)
             {
                 throw new InvalidOperationException("The image server's answer is not JSON. Check Ai:Image:BaseUrl.");
             }
-            var list = answer.ValueKind == JsonValueKind.Object && answer.TryGetProperty("data", out var data) ? data : answer;
-            var image = list.ValueKind == JsonValueKind.Array ? list.EnumerateArray().FirstOrDefault() : default;
-            var base64 = Text(image, "b64_json");
-            var url = Text(image, "url");
             return base64 == null && url == null
                 ? throw new InvalidOperationException("The image model made no photo.")
                 : (base64, url);

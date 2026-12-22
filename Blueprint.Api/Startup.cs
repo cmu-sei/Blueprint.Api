@@ -307,6 +307,7 @@ public class Startup
         services.AddScoped<IXApiQueueService, XApiQueueService>();
         services.AddScoped<ILmtService, LmtService>();
         services.AddHttpClient();
+        services.AddHttpClient(OpenAiImageClient.HttpClientName).ConfigurePrimaryHttpMessageHandler(OpenAiImageClient.CreateHandler);
 
         // Register xAPI Background Service
         services.AddHostedService<Services.XApiBackgroundService>();

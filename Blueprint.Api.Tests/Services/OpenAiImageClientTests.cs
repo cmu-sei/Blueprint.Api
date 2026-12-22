@@ -109,6 +109,8 @@ public class OpenAiImageClientTests
     [InlineData(400, """{"error":{"message":"key sk-local cannot use flux"}}""", "The image server answered 400: key *** cannot use flux")]
     [InlineData(401, """{"error":{"message":"Incorrect API key provided: sk-local"}}""", "The image server refused the key (401). Check Ai:Image:ApiKey.")]
     [InlineData(429, """{"error":{"code":"insufficient_quota","message":"You exceeded your quota."}}""", "The image server answered 429: You exceeded your quota.")]
+    [InlineData(400, """{"error":{"message":"key sk\u002dlocal cannot use flux"}}""", "The image server answered 400: key *** cannot use flux")]
+    [InlineData(400, """{"detail":"Image generation is off"}""", "The image server answered 400: Image generation is off")]
     [InlineData(502, "Bad Gateway", "The image server answered 502.")]
     [InlineData(400, """{"error":{"code":"contentFilter sk-local","message":"Blocked."}}""", "The image model made no photo (contentFilter ***).")]
     public async Task Photo_WhenTheServerDeclinesOrFails_SaysWhy(int status, string answer, string message)
@@ -208,6 +210,17 @@ public class OpenAiImageClientTests
 
         Assert.Equal("The image server answered a link that cannot be read.", error.Message);
         Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Photo_WhenTheLinkNeverAnswers_BlamesTheLink()
+    {
+        var (client, _) = Client(r => r.Method == HttpMethod.Post ? Json(new { data = new[] { new { url = "https://storage.example.com/1" } } }) : null, timeoutSeconds: 1);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            client.PhotoAsync("A flooded street", TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken));
+
+        Assert.Equal("The image server made a photo, but its link did not answer in time.", error.Message);
     }
 
     [Fact]

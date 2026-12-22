@@ -64,7 +64,7 @@ namespace Blueprint.Api.Services
             client.MaxResponseContentBufferSize = MaxAnswerBytes;
             try
             {
-                return await PhotoAsync(client, model, scene, deadline, limit.Token);
+                return await PhotoAsync(client, model, scene, deadline, limit.Token, ct);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
@@ -82,7 +82,7 @@ namespace Blueprint.Api.Services
             }
         }
 
-        private async Task<string> PhotoAsync(HttpClient client, AiImageOptions model, string scene, DateTimeOffset deadline, CancellationToken ct)
+        private async Task<string> PhotoAsync(HttpClient client, AiImageOptions model, string scene, DateTimeOffset deadline, CancellationToken ct, CancellationToken planner)
         {
             var azure = !string.IsNullOrWhiteSpace(model.ApiVersion);
             // response_format is left out: OpenAI's current models do not take it, and both forms of answer are read
@@ -108,7 +108,7 @@ namespace Blueprint.Api.Services
             // some gateways answer a data URI as the url
             if (url.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
                 return url;
-            return "data:image/png;base64," + Convert.ToBase64String(await DownloadAsync(client, model, server, url, ct));
+            return "data:image/png;base64," + Convert.ToBase64String(await DownloadAsync(client, model, server, url, ct, planner));
         }
 
         private static async Task<string> PostAsync(HttpClient client, AiImageOptions model, Uri address, string body, DateTimeOffset deadline, CancellationToken ct)
@@ -159,7 +159,7 @@ namespace Blueprint.Api.Services
                 : (base64, url);
         }
 
-        private static async Task<byte[]> DownloadAsync(HttpClient client, AiImageOptions model, Uri server, string url, CancellationToken ct)
+        private static async Task<byte[]> DownloadAsync(HttpClient client, AiImageOptions model, Uri server, string url, CancellationToken ct, CancellationToken planner)
         {
             var from = server;
             for (var hop = 0; ; hop++)
@@ -193,6 +193,10 @@ namespace Blueprint.Api.Services
                 {
                     throw new InvalidOperationException($"The image server made a photo, but its link could not be read ({ex.HttpRequestError}).", ex);
                 }
+                catch (OperationCanceledException) when (!planner.IsCancellationRequested)
+                {
+                    throw new InvalidOperationException("The image server made a photo, but its link did not answer in time.");
+                }
             }
         }
 
@@ -205,17 +209,18 @@ namespace Blueprint.Api.Services
             // the answer to a refused key may quote it
             if (status == 401)
                 return "The image server refused the key (401). Check Ai:Image:ApiKey.";
-            if (!string.IsNullOrWhiteSpace(apiKey))
-                text = text.Replace(apiKey, "***");
             string code = null, message = null;
             try
             {
                 using var document = JsonDocument.Parse(text);
                 if (document.RootElement.ValueKind == JsonValueKind.Object && document.RootElement.TryGetProperty("error", out var error))
                 {
-                    code = Text(error, "code");
-                    message = error.ValueKind == JsonValueKind.String ? error.GetString() : Text(error, "message");
+                    code = WithoutKey(Text(error, "code"));
+                    message = WithoutKey(error.ValueKind == JsonValueKind.String ? error.GetString() : Text(error, "message"));
                 }
+                else
+                    // Open WebUI's
+                    message = WithoutKey(Text(document.RootElement, "detail"));
             }
             catch (JsonException)
             {
@@ -228,6 +233,9 @@ namespace Blueprint.Api.Services
             return message == null
                 ? $"The image server answered {status}."
                 : $"The image server answered {status}: {(message.Length > 300 ? message[..300] : message)}";
+
+            // once decoded, since JSON may escape the key's characters
+            string WithoutKey(string value) => string.IsNullOrWhiteSpace(apiKey) ? value : value?.Replace(apiKey, "***");
         }
 
         private static string Text(JsonElement element, string name) =>

@@ -22,9 +22,12 @@ namespace Blueprint.Api.Infrastructure.Options
         // the most competencies a draft may choose from; each one is a line of the prompt
         public int MaxCompetencies { get; set; } = 2500;
         public int TimeoutSeconds { get; set; } = 600;
-        // Bedrock image model for news photos, e.g. stability.stable-image-core-v1:1; empty for no photos
+        // where news photos come from; its empty Bedrock settings are the two below
+        public AiImageOptions Image { get; set; } = new AiImageOptions();
+        // Bedrock image model for news photos, e.g. stability.stable-image-core-v1:1; empty for no photos.
+        // The older name of Image:ModelId, for Bedrock only
         public string ImageModelId { get; set; }
-        // Stability's image models are offered in fewer regions than the text models
+        // Stability's image models are offered in fewer regions than the text models. The older name of Image:Region
         public string ImageRegion { get; set; } = "us-west-2";
         // what each model costs, keyed by model or inference profile id, so the AI usage of a MSEL can be priced;
         // a model without a price is counted in tokens only
@@ -45,6 +48,27 @@ namespace Blueprint.Api.Infrastructure.Options
         public const string Bedrock = "Bedrock";
         public const string OpenAi = "OpenAI";
 
+        /// <summary>Where photos come from: the Image settings, with ImageModelId and ImageRegion where Bedrock's are empty</summary>
+        public AiImageOptions ImageModel()
+        {
+            var image = Image ?? new AiImageOptions();
+            var bedrock = string.IsNullOrWhiteSpace(image.Provider) || string.Equals(image.Provider.Trim(), Bedrock, StringComparison.OrdinalIgnoreCase);
+            var openAi = string.Equals(image.Provider?.Trim(), OpenAi, StringComparison.OrdinalIgnoreCase);
+            return new AiImageOptions
+            {
+                Provider = bedrock ? Bedrock : openAi ? OpenAi : image.Provider.Trim(),
+                // ImageModelId names a Bedrock model, so another provider does not take it
+                ModelId = Pick(image.ModelId, bedrock ? ImageModelId : null),
+                Region = Pick(image.Region, ImageRegion),
+                BaseUrl = image.BaseUrl?.Trim(),
+                ApiKey = image.ApiKey?.Trim(),
+                ApiVersion = image.ApiVersion?.Trim(),
+                Size = Pick(image.Size, AiImageOptions.DefaultSize)
+            };
+        }
+
+        private static string Pick(string value, string fallback) => string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
+
         /// <summary>The provider and model a task's calls go to: its own settings where it has them, the defaults where not</summary>
         public AiTaskModel ModelFor(string task)
         {
@@ -64,9 +88,33 @@ namespace Blueprint.Api.Infrastructure.Options
                 Effort = Pick(own?.Effort, Effort),
                 Strict = own?.Strict ?? Strict
             };
-
-            static string Pick(string value, string fallback) => string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
         }
+    }
+
+    /// <summary>Where news photos come from. Ai:Image in configuration.</summary>
+    public class AiImageOptions
+    {
+        // three to two, the widest size every current OpenAI image model takes; photos are cropped to 16:9
+        public const string DefaultSize = "1536x1024";
+
+        // Bedrock, the default, or OpenAI for any server that offers OpenAI's images/generations
+        public string Provider { get; set; }
+        // the image model; for Azure OpenAI with an ApiVersion, the deployment's name. Empty for no photos
+        public string ModelId { get; set; }
+        // Bedrock's region
+        public string Region { get; set; }
+        // an OpenAI-style endpoint, e.g. https://api.openai.com/v1; images/generations is added to it.
+        // With an ApiVersion, the Azure OpenAI resource, e.g. https://my-resource.openai.azure.com
+        public string BaseUrl { get; set; }
+        public string ApiKey { get; set; }
+        // Azure OpenAI's api-version. Set, requests take Azure's deployment path and api-key header
+        public string ApiVersion { get; set; }
+        // the width and height an OpenAI-style server is asked for
+        public string Size { get; set; }
+
+        /// <summary>Whether a known provider has what it needs</summary>
+        public bool IsComplete => !string.IsNullOrWhiteSpace(ModelId)
+            && (Provider == AiOptions.Bedrock || (Provider == AiOptions.OpenAi && !string.IsNullOrWhiteSpace(BaseUrl)));
     }
 
     /// <summary>Where one task's model calls go</summary>

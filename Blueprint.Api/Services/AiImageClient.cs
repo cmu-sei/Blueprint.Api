@@ -24,6 +24,31 @@ namespace Blueprint.Api.Services
         Task<string> PhotoAsync(string scene, CancellationToken ct);
     }
 
+    /// <summary>Asks the provider Ai:Image names for each photo, and makes it the size and format Blueprint keeps</summary>
+    public class AiImageRouter : IAiImageClient
+    {
+        private readonly AiOptions _options;
+        private readonly BedrockAiImageClient _bedrock;
+        private readonly OpenAiImageClient _openAi;
+
+        public AiImageRouter(AiOptions options, BedrockAiImageClient bedrock, OpenAiImageClient openAi)
+        {
+            _options = options;
+            _bedrock = bedrock;
+            _openAi = openAi;
+        }
+
+        public bool IsConfigured => _options.Enabled && _options.ImageModel().IsComplete;
+
+        public async Task<string> PhotoAsync(string scene, CancellationToken ct)
+        {
+            if (!IsConfigured)
+                throw new InvalidOperationException("No image model is configured on this server.");
+            IAiImageClient client = _options.ImageModel().Provider == AiOptions.OpenAi ? _openAi : _bedrock;
+            return AiPhoto.Prepare(await client.PhotoAsync(scene, ct));
+        }
+    }
+
     /// <summary>
     /// News photos from a Stability image model on Bedrock. The models cannot spell, so the photos are asked to hold no
     /// text at all; anything with words in it (logos, maps, charts) stays an SVG the article model draws.
@@ -44,12 +69,13 @@ namespace Blueprint.Api.Services
             _usage = usage;
         }
 
-        public bool IsConfigured => _options.Enabled && !string.IsNullOrWhiteSpace(_options.ImageModelId);
+        public bool IsConfigured => _options.Enabled && _options.ImageModel() is { Provider: AiOptions.Bedrock, IsComplete: true };
 
         public async Task<string> PhotoAsync(string scene, CancellationToken ct)
         {
             if (!IsConfigured)
                 throw new InvalidOperationException("No image model is configured on this server.");
+            var model = _options.ImageModel();
             var body = new JsonObject
             {
                 ["prompt"] = string.Format(Style, scene.Trim().TrimEnd('.')),
@@ -59,19 +85,19 @@ namespace Blueprint.Api.Services
             };
             var config = new AmazonBedrockRuntimeConfig
             {
-                RegionEndpoint = RegionEndpoint.GetBySystemName(_options.ImageRegion),
+                RegionEndpoint = RegionEndpoint.GetBySystemName(model.Region),
                 Timeout = TimeSpan.FromSeconds(_options.TimeoutSeconds)
             };
             using var client = new AmazonBedrockRuntimeClient(config);
             var response = await client.InvokeModelAsync(new InvokeModelRequest
             {
-                ModelId = _options.ImageModelId,
+                ModelId = model.ModelId,
                 ContentType = "application/json",
                 Accept = "application/json",
                 Body = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(body))
             }, ct);
             if (_usage != null)
-                await _usage.RecordAsync(_options.ImageModelId, default, 1, CancellationToken.None);
+                await _usage.RecordAsync(model.ModelId, default, 1, CancellationToken.None);
             return ReadPhoto(JsonDocument.Parse(response.Body).RootElement);
         }
 

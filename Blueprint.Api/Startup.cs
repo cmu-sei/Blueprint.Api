@@ -256,7 +256,9 @@ public class Startup
         services.AddScoped<BedrockAiModelClient>();
         services.AddScoped<OpenAiModelClient>();
         services.AddScoped<IAiModelClient, AiModelRouter>();
-        services.AddScoped<IAiImageClient, BedrockAiImageClient>();
+        services.AddScoped<BedrockAiImageClient>();
+        services.AddScoped<OpenAiImageClient>();
+        services.AddScoped<IAiImageClient, AiImageRouter>();
         services.AddScoped<PollySpeechClient>();
         services.AddScoped<OpenAiSpeechClient>();
         services.AddScoped<IAiSpeechClient, AiSpeechRouter>();

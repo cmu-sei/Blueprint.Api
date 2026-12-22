@@ -50,6 +50,8 @@
     <PackageReference Include="Player.Api.Client" />
     <PackageReference Include="steamfitter.api.client" />
     <PackageReference Include="HtmlSanitizer" />
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
     <PackageReference Include="Crucible.Common.ServiceDefaults"/>
     <PackageReference Include="TinCanStandard" />
     <PackageReference Include="Newtonsoft.Json" />

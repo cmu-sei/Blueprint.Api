@@ -23,6 +23,10 @@ using TinCan;
 
 namespace Blueprint.Api.Services
 {
+    /// <remarks>
+    /// Each method that records a statement answers whether one was queued: false when xAPI is off or
+    /// <see cref="XApiOptions.CanRecord"/> is not met.
+    /// </remarks>
     public interface IXApiService
     {
         bool IsConfigured();
@@ -54,6 +58,11 @@ namespace Blueprint.Api.Services
         private readonly XApiOptions _xApiOptions;
         private readonly IXApiQueueService _queueService;
         private readonly Infrastructure.Options.ClientOptions _clientOptions;
+        private readonly IHttpClientFactory _httpClientFactory;
+        /// <summary><c>ApiUrl</c> ending in exactly one slash, ready for a relative path.</summary>
+        private readonly string _apiUrl;
+        /// <summary><c>UiUrl</c> with no trailing slash, ready for a rooted path.</summary>
+        private readonly string _uiUrl;
         private Agent _agent;
         private AgentAccount _account;
         private Context _xApiContext;
@@ -71,6 +80,7 @@ namespace Blueprint.Api.Services
             XApiOptions xApiOptions,
             IXApiQueueService queueService,
             Infrastructure.Options.ClientOptions clientOptions,
+            IHttpClientFactory httpClientFactory,
             ILogger<XApiService> logger)
         {
             _context = context;
@@ -78,6 +88,9 @@ namespace Blueprint.Api.Services
             _xApiOptions = xApiOptions;
             _queueService = queueService;
             _clientOptions = clientOptions;
+            _httpClientFactory = httpClientFactory;
+            _apiUrl = xApiOptions.ApiUrl?.TrimEnd('/') + "/";
+            _uiUrl = xApiOptions.UiUrl?.TrimEnd('/');
             _logger = logger;
         }
 
@@ -116,7 +129,32 @@ namespace Blueprint.Api.Services
 
         public bool IsConfigured()
         {
-            return _xApiOptions.Enabled && !string.IsNullOrWhiteSpace(_xApiOptions.Username);
+            return _xApiOptions.IsConfigured;
+        }
+
+        private bool CanRecord()
+        {
+            if (_xApiOptions.CanRecord)
+                return true;
+
+            _logger.LogInformation("xAPI is off or not fully configured, so no statement was queued");
+            return false;
+        }
+
+        /// <summary>The MSEL's activity id, the same in every statement that names it.</summary>
+        private string MselActivityId(Guid mselId) => _apiUrl + "msel/" + mselId;
+
+        /// <summary>A move of the MSEL as a grouping activity, the same in every statement that names it.</summary>
+        private Activity BuildMoveActivity(Guid mselId, int moveNumber, string name = null)
+        {
+            var activity = new Activity();
+            activity.Id = MselActivityId(mselId) + "/moves/" + moveNumber;
+            activity.Definition = new ActivityDefinition();
+            // the type CITE, Gallery and Steamfitter give a move
+            activity.Definition.Type = new Uri("http://id.tincanapi.com/activitytype/collection-simple");
+            activity.Definition.Name = new LanguageMap();
+            activity.Definition.Name.Add("en-US", name ?? "Move " + moveNumber);
+            return activity;
         }
 
         public async Task<bool> CreateAsync(
@@ -130,10 +168,9 @@ namespace Blueprint.Api.Services
             Guid? teamId,
             CancellationToken ct)
         {
-            if (!IsConfigured())
+            if (!CanRecord())
             {
-                _logger.LogInformation("xAPI Service not configured");
-                return true;
+                return false;
             }
 
             // Initialize agent lazily (only when needed, not in constructor)
@@ -145,12 +182,12 @@ namespace Blueprint.Api.Services
             verb.Display.Add("en-US", verb.Id.Segments.Last());
 
             var activity = new Activity();
-            activity.Id = _xApiOptions.ApiUrl + activityData["type"] + "/" + activityData["id"];
+            activity.Id = _apiUrl + activityData["type"] + "/" + activityData["id"];
             activity.Definition = new TinCan.ActivityDefinition();
             activity.Definition.Type = new Uri(activityData["activityType"]);
             if (activityData.ContainsKey("moreInfo"))
             {
-                activity.Definition.MoreInfo = new Uri(_xApiOptions.UiUrl + activityData["moreInfo"]);
+                activity.Definition.MoreInfo = new Uri(_uiUrl + activityData["moreInfo"]);
             }
             activity.Definition.Name = new LanguageMap();
             activity.Definition.Name.Add("en-US", activityData["name"]);
@@ -192,7 +229,7 @@ namespace Blueprint.Api.Services
             if (parentData != null && parentData.Count > 0)
             {
                 var parent = new Activity();
-                parent.Id = _xApiOptions.ApiUrl + parentData["type"] + "/" + parentData["id"];
+                parent.Id = _apiUrl + parentData["type"] + "/" + parentData["id"];
                 parent.Definition = new ActivityDefinition();
                 parent.Definition.Name = new LanguageMap();
                 parent.Definition.Name.Add("en-US", parentData["name"]);
@@ -201,7 +238,7 @@ namespace Blueprint.Api.Services
                 parent.Definition.Type = new Uri(parentData["activityType"]);
                 if (parentData.ContainsKey("moreInfo"))
                 {
-                    parent.Definition.MoreInfo = new Uri(_xApiOptions.UiUrl + parentData["moreInfo"]);
+                    parent.Definition.MoreInfo = new Uri(_uiUrl + parentData["moreInfo"]);
                 }
                 contextActivities.Parent = new List<Activity>();
                 contextActivities.Parent.Add(parent);
@@ -210,7 +247,7 @@ namespace Blueprint.Api.Services
             if (otherData != null && otherData.Count > 0)
             {
                 var other = new TinCan.Activity();
-                other.Id = _xApiOptions.ApiUrl + otherData["type"] + "/" + otherData["id"];
+                other.Id = _apiUrl + otherData["type"] + "/" + otherData["id"];
                 other.Definition = new ActivityDefinition();
                 other.Definition.Name = new LanguageMap();
                 other.Definition.Name.Add("en-US", otherData["name"]);
@@ -219,7 +256,7 @@ namespace Blueprint.Api.Services
                 other.Definition.Type = new Uri(otherData["activityType"]);
                 if (otherData.ContainsKey("moreInfo"))
                 {
-                    other.Definition.MoreInfo = new Uri(_xApiOptions.UiUrl + otherData["moreInfo"]);
+                    other.Definition.MoreInfo = new Uri(_uiUrl + otherData["moreInfo"]);
                 }
                 contextActivities.Other = new List<Activity>();
                 context.ContextActivities.Other.Add(other);
@@ -234,7 +271,7 @@ namespace Blueprint.Api.Services
                     {
                         var grouping = new TinCan.Activity();
                         // Use apiUrl from groupingItem if available, otherwise use Blueprint API URL
-                        var apiUrl = groupingItem.ContainsKey("apiUrl") ? groupingItem["apiUrl"] : _xApiOptions.ApiUrl;
+                        var apiUrl = groupingItem.ContainsKey("apiUrl") ? groupingItem["apiUrl"] : _apiUrl;
                         grouping.Id = apiUrl + groupingItem["type"] + "/" + groupingItem["id"];
                         grouping.Definition = new ActivityDefinition();
                         grouping.Definition.Name = new LanguageMap();
@@ -244,7 +281,7 @@ namespace Blueprint.Api.Services
                         grouping.Definition.Type = new Uri(groupingItem["activityType"]);
                         if (groupingItem.ContainsKey("moreInfo") && !string.IsNullOrEmpty(groupingItem["moreInfo"]))
                         {
-                            grouping.Definition.MoreInfo = new Uri(_xApiOptions.UiUrl + groupingItem["moreInfo"]);
+                            grouping.Definition.MoreInfo = new Uri(_uiUrl + groupingItem["moreInfo"]);
                         }
                         context.ContextActivities.Grouping.Add(grouping);
                     }
@@ -254,7 +291,7 @@ namespace Blueprint.Api.Services
             if (categoryData != null && categoryData.Count > 0)
             {
                 var category = new TinCan.Activity();
-                category.Id = _xApiOptions.ApiUrl + categoryData["type"] + "/" + categoryData["id"];
+                category.Id = _apiUrl + categoryData["type"] + "/" + categoryData["id"];
                 category.Definition = new ActivityDefinition();
                 category.Definition.Name = new LanguageMap();
                 category.Definition.Name.Add("en-US", categoryData["name"]);
@@ -263,7 +300,7 @@ namespace Blueprint.Api.Services
                 category.Definition.Type = new Uri(categoryData["activityType"]);
                 if (categoryData.ContainsKey("moreInfo"))
                 {
-                    category.Definition.MoreInfo = new Uri(_xApiOptions.UiUrl + categoryData["moreInfo"]);
+                    category.Definition.MoreInfo = new Uri(_uiUrl + categoryData["moreInfo"]);
                 }
                 contextActivities.Category = new List<Activity>();
                 context.ContextActivities.Category.Add(category);
@@ -296,9 +333,9 @@ namespace Blueprint.Api.Services
 
         public async Task<bool> MselViewedAsync(MselEntity msel, CancellationToken ct)
         {
-            if (!IsConfigured())
+            if (!CanRecord())
             {
-                return true;
+                return false;
             }
 
             var verb = new Uri("http://id.tincanapi.com/verb/viewed");
@@ -330,9 +367,7 @@ namespace Blueprint.Api.Services
         {
             var msel = await _context.Msels.FindAsync(id, ct);
             if (msel == null)
-            {
-                return false;
-            }
+                throw new EntityNotFoundException<MselEntity>($"MSEL {id} not found");
             if (!hasSystemPermission && !await MselUserRequirement.IsMet(_user.GetId(), msel.Id, _context))
                 throw new ForbiddenException();
 
@@ -341,9 +376,9 @@ namespace Blueprint.Api.Services
 
         public async Task<bool> ExerciseStartedAsync(MselEntity msel, CancellationToken ct)
         {
-            if (!IsConfigured())
+            if (!CanRecord())
             {
-                return true;
+                return false;
             }
 
             var verb = new Uri("http://adlnet.gov/expapi/verbs/launched");
@@ -373,9 +408,9 @@ namespace Blueprint.Api.Services
 
         public async Task<bool> ExerciseStoppedAsync(MselEntity msel, CancellationToken ct)
         {
-            if (!IsConfigured())
+            if (!CanRecord())
             {
-                return true;
+                return false;
             }
 
             var verb = new Uri("http://adlnet.gov/expapi/verbs/terminated");
@@ -405,9 +440,9 @@ namespace Blueprint.Api.Services
 
         public async Task<bool> JoinPageViewedAsync(CancellationToken ct)
         {
-            if (!IsConfigured())
+            if (!CanRecord())
             {
-                return true;
+                return false;
             }
 
             var verb = new Uri("http://id.tincanapi.com/verb/viewed");
@@ -436,9 +471,9 @@ namespace Blueprint.Api.Services
 
         public async Task<bool> MselJoinedAsync(MselEntity msel, CancellationToken ct)
         {
-            if (!IsConfigured())
+            if (!CanRecord())
             {
-                return true;
+                return false;
             }
 
             var verb = new Uri("http://activitystrea.ms/schema/1.0/join");
@@ -466,33 +501,43 @@ namespace Blueprint.Api.Services
             return await CreateAsync(verb, activity, category, grouping, parent, other, msel.Id, teamId, ct);
         }
 
+        /// <summary>
+        /// The caller's team on the MSEL, or null when they are on none. A caller on several is always given
+        /// the same one, the lowest id, so their statements are not split between teams.
+        /// </summary>
         private async Task<Guid?> GetUserTeamIdAsync(Guid mselId, CancellationToken ct)
         {
             return await _context.TeamUsers
                 .Where(tu => tu.UserId == _user.GetId() && tu.Team.MselId == mselId)
+                .OrderBy(tu => tu.TeamId)
                 .Select(tu => (Guid?)tu.TeamId)
                 .FirstOrDefaultAsync(ct);
         }
 
         public async Task<bool> AssertCompetencyAsync(ViewModels.CompetencyAssertion assertion, bool hasSystemPermission, CancellationToken ct)
         {
-            if (!IsConfigured())
-            {
-                _logger.LogInformation("xAPI Service not configured");
-                return true;
-            }
-
-            EnsureAgentInitialized();
-
             var msel = await _context.Msels.FirstOrDefaultAsync(m => m.Id == assertion.MselId, ct);
             if (msel == null)
-                throw new ArgumentException($"MSEL {assertion.MselId} not found");
+                throw new EntityNotFoundException<MselEntity>($"MSEL {assertion.MselId} not found");
 
             // only MSEL owners and evaluators can assert competencies
             if (!hasSystemPermission &&
                 !await MselOwnerRequirement.IsMet(_user.GetId(), msel.Id, _context) &&
                 !await EvaluatorRequirement.IsMet(_user.GetId(), msel.Id, _context))
                 throw new ForbiddenException();
+
+            // after the checks above, so a MSEL that is not there and a caller who may not assert are told so
+            // whether or not xAPI is on
+            if (!CanRecord())
+            {
+                return false;
+            }
+
+            EnsureAgentInitialized();
+
+            // a group is numbered within its move, so without one it names nothing a reader could find
+            if (assertion.GroupNumber.HasValue && !assertion.MoveNumber.HasValue)
+                throw new BadRequestException("A competency assertion that names a group must name its move");
 
             // the learner is a member of the assessed team, so an assertion without a team names nobody
             if (!assertion.TeamId.HasValue || assertion.TeamId.Value == Guid.Empty)
@@ -549,7 +594,7 @@ namespace Blueprint.Api.Services
             var competencyIri = competency.IdNumber;
             if (string.IsNullOrEmpty(competencyIri) || !competencyIri.StartsWith("http"))
             {
-                competencyIri = _xApiOptions.ApiUrl + "competencies/" + competency.Id;
+                competencyIri = _apiUrl + "competencies/" + competency.Id;
             }
 
             var activity = new Activity();
@@ -599,7 +644,7 @@ namespace Blueprint.Api.Services
             // Parent: the MSEL
             contextActivities.Parent = new List<Activity>();
             var parentActivity = new Activity();
-            parentActivity.Id = _xApiOptions.ApiUrl + "msel/" + msel.Id;
+            parentActivity.Id = MselActivityId(msel.Id);
             parentActivity.Definition = new ActivityDefinition();
             parentActivity.Definition.Type = new Uri("http://adlnet.gov/expapi/activities/simulation");
             parentActivity.Definition.Name = new LanguageMap();
@@ -612,7 +657,7 @@ namespace Blueprint.Api.Services
             if (scenarioEvent != null)
             {
                 var eventActivity = new Activity();
-                eventActivity.Id = _xApiOptions.ApiUrl + "scenarioevents/" + scenarioEvent.Id;
+                eventActivity.Id = _apiUrl + "scenarioevents/" + scenarioEvent.Id;
                 eventActivity.Definition = new ActivityDefinition();
                 eventActivity.Definition.Type = new Uri("http://id.tincanapi.com/activitytype/step");
                 contextActivities.Grouping.Add(eventActivity);
@@ -620,19 +665,13 @@ namespace Blueprint.Api.Services
 
             if (assertion.MoveNumber.HasValue)
             {
-                var moveActivity = new Activity();
-                moveActivity.Id = _xApiOptions.ApiUrl + "msels/" + msel.Id + "/moves/" + assertion.MoveNumber.Value;
-                moveActivity.Definition = new ActivityDefinition();
-                moveActivity.Definition.Type = new Uri("http://id.tincanapi.com/activitytype/phase");
-                moveActivity.Definition.Name = new LanguageMap();
-                moveActivity.Definition.Name.Add("en-US", "Move " + assertion.MoveNumber.Value);
-                contextActivities.Grouping.Add(moveActivity);
+                contextActivities.Grouping.Add(BuildMoveActivity(msel.Id, assertion.MoveNumber.Value));
             }
 
             if (assertion.GroupNumber.HasValue)
             {
                 var groupActivity = new Activity();
-                groupActivity.Id = _xApiOptions.ApiUrl + "msels/" + msel.Id + "/moves/" + (assertion.MoveNumber ?? 0) + "/groups/" + assertion.GroupNumber.Value;
+                groupActivity.Id = MselActivityId(msel.Id) + "/moves/" + assertion.MoveNumber.Value + "/groups/" + assertion.GroupNumber.Value;
                 groupActivity.Definition = new ActivityDefinition();
                 groupActivity.Definition.Type = new Uri("http://id.tincanapi.com/activitytype/group-assignment");
                 groupActivity.Definition.Name = new LanguageMap();
@@ -645,7 +684,7 @@ namespace Blueprint.Api.Services
             {
                 var frameworkIri = competency.CompetencyFramework.IdNumber;
                 if (string.IsNullOrEmpty(frameworkIri) || !frameworkIri.StartsWith("http"))
-                    frameworkIri = _xApiOptions.ApiUrl + "competency-frameworks/" + competency.CompetencyFrameworkId;
+                    frameworkIri = _apiUrl + "competency-frameworks/" + competency.CompetencyFrameworkId;
                 var frameworkActivity = new Activity();
                 frameworkActivity.Id = frameworkIri;
                 frameworkActivity.Definition = new ActivityDefinition();
@@ -660,7 +699,7 @@ namespace Blueprint.Api.Services
             {
                 if (ig.Count > 0)
                 {
-                    var apiUrl = ig.ContainsKey("apiUrl") ? ig["apiUrl"] : _xApiOptions.ApiUrl;
+                    var apiUrl = ig.ContainsKey("apiUrl") ? ig["apiUrl"] : _apiUrl;
                     var igActivity = new Activity();
                     igActivity.Id = apiUrl + ig["type"] + "/" + ig["id"];
                     igActivity.Definition = new ActivityDefinition();
@@ -803,10 +842,9 @@ namespace Blueprint.Api.Services
 
         public async Task<bool> RecordCheckboxChangeAsync(Guid mselId, Guid eventId, Guid dataFieldId, string dataFieldName, bool isChecked, CancellationToken ct)
         {
-            if (!IsConfigured())
+            if (!CanRecord())
             {
-                _logger.LogInformation("xAPI Service not configured");
-                return true;
+                return false;
             }
 
             EnsureAgentInitialized();
@@ -815,9 +853,9 @@ namespace Blueprint.Api.Services
             if (msel == null)
                 throw new ArgumentException($"MSEL {mselId} not found");
 
-            var scenarioEvent = await _context.ScenarioEvents.FirstOrDefaultAsync(se => se.Id == eventId, ct);
+            var scenarioEvent = await _context.ScenarioEvents.FirstOrDefaultAsync(se => se.Id == eventId && se.MselId == mselId, ct);
             if (scenarioEvent == null)
-                throw new ArgumentException($"Scenario event {eventId} not found");
+                throw new ArgumentException($"Scenario event {eventId} not found on MSEL {mselId}");
 
             var verb = new Verb();
             if (isChecked)
@@ -834,7 +872,7 @@ namespace Blueprint.Api.Services
             }
 
             var activity = new Activity();
-            activity.Id = _xApiOptions.ApiUrl + "scenarioevents/" + eventId + "/datafields/" + dataFieldId;
+            activity.Id = _apiUrl + "scenarioevents/" + eventId + "/datafields/" + dataFieldId;
             activity.Definition = new ActivityDefinition();
             activity.Definition.Type = new Uri("http://id.tincanapi.com/activitytype/checklist-item");
             activity.Definition.Name = new LanguageMap();
@@ -855,7 +893,7 @@ namespace Blueprint.Api.Services
             // Parent: MSEL
             contextActivities.Parent = new List<Activity>();
             var mselActivity = new Activity();
-            mselActivity.Id = _xApiOptions.ApiUrl + "msels/" + msel.Id;
+            mselActivity.Id = MselActivityId(msel.Id);
             mselActivity.Definition = new ActivityDefinition();
             mselActivity.Definition.Type = new Uri("http://adlnet.gov/expapi/activities/simulation");
             mselActivity.Definition.Name = new LanguageMap();
@@ -865,7 +903,7 @@ namespace Blueprint.Api.Services
             // Grouping: Event
             contextActivities.Grouping = new List<Activity>();
             var eventActivity = new Activity();
-            eventActivity.Id = _xApiOptions.ApiUrl + "scenarioevents/" + scenarioEvent.Id;
+            eventActivity.Id = _apiUrl + "scenarioevents/" + scenarioEvent.Id;
             eventActivity.Definition = new ActivityDefinition();
             eventActivity.Definition.Type = new Uri("http://id.tincanapi.com/activitytype/step");
             eventActivity.Definition.Name = new LanguageMap();
@@ -879,13 +917,7 @@ namespace Blueprint.Api.Services
                 .FirstOrDefaultAsync(ct);
             if (move != null)
             {
-                var moveActivity = new Activity();
-                moveActivity.Id = _xApiOptions.ApiUrl + "moves/" + move.Id;
-                moveActivity.Definition = new ActivityDefinition();
-                moveActivity.Definition.Type = new Uri("http://id.tincanapi.com/activitytype/collection-simple");
-                moveActivity.Definition.Name = new LanguageMap();
-                moveActivity.Definition.Name.Add("en-US", move.Description ?? "Move " + move.MoveNumber);
-                contextActivities.Grouping.Add(moveActivity);
+                contextActivities.Grouping.Add(BuildMoveActivity(msel.Id, move.MoveNumber, move.Description));
             }
 
             // Integration groupings
@@ -893,7 +925,7 @@ namespace Blueprint.Api.Services
             {
                 if (ig.Count > 0)
                 {
-                    var apiUrl = ig.ContainsKey("apiUrl") ? ig["apiUrl"] : _xApiOptions.ApiUrl;
+                    var apiUrl = ig.ContainsKey("apiUrl") ? ig["apiUrl"] : _apiUrl;
                     var igActivity = new Activity();
                     igActivity.Id = apiUrl + ig["type"] + "/" + ig["id"];
                     igActivity.Definition = new ActivityDefinition();
@@ -929,7 +961,7 @@ namespace Blueprint.Api.Services
             {
                 Id = Guid.NewGuid(),
                 StatementJson = statementJson,
-                Verb = "completed",
+                Verb = verb.Id.Segments.Last(),
                 ActivityId = activity.Id,
                 MselId = mselId,
                 TeamId = null
@@ -971,7 +1003,7 @@ namespace Blueprint.Api.Services
                 return "{\"statements\":[]}";
             }
 
-            using var httpClient = new HttpClient();
+            using var httpClient = _httpClientFactory.CreateClient();
             var credentials = Convert.ToBase64String(System.Text.Encoding.ASCII.GetBytes($"{_xApiOptions.Username}:{_xApiOptions.Password}"));
             httpClient.DefaultRequestHeaders.Add("Authorization", $"Basic {credentials}");
             httpClient.DefaultRequestHeaders.Add("X-Experience-API-Version", "1.0.3");
@@ -1008,9 +1040,10 @@ namespace Blueprint.Api.Services
         /// <summary>
         /// Every page of one registration's statements: the first query, then each <c>more</c> link until the
         /// LRS sends an empty one or none, a link repeats, or <c>MaxStatementsPerRegistration</c> is reached.
-        /// A page the LRS refuses ends the paging with the pages already read; an LRS that cannot be reached
-        /// on the first page throws, as it always has, and on a later page keeps the pages already read.
+        /// When the LRS cannot be reached, times out or refuses the query, the first page throws, because no
+        /// statements would read as nobody having done anything; a later page keeps the pages already read.
         /// </summary>
+        /// <exception cref="LrsUnavailableException">The first page could not be read.</exception>
         private async Task<List<string>> GetStatementPagesAsync(HttpClient httpClient, string registrationId, string firstUrl, CancellationToken ct)
         {
             var pages = new List<string>();
@@ -1030,8 +1063,11 @@ namespace Blueprint.Api.Services
                 {
                     response = await httpClient.GetAsync(url, ct);
                 }
-                catch (HttpRequestException ex) when (pages.Count > 0)
+                catch (Exception ex) when (IsLrsFailure(ex, ct))
                 {
+                    if (pages.Count == 0)
+                        throw new LrsUnavailableException("The LRS could not be reached.", ex);
+
                     _logger.LogWarning(ex, "Failed to read the next page of LRS statements for registration {RegistrationId} after {Count} statements", registrationId, count);
                     break;
                 }
@@ -1041,6 +1077,8 @@ namespace Blueprint.Api.Services
                     if (!response.IsSuccessStatusCode)
                     {
                         _logger.LogWarning("Failed to query LRS for registration {RegistrationId}: HTTP {StatusCode}", registrationId, response.StatusCode);
+                        if (pages.Count == 0)
+                            throw new LrsUnavailableException($"The LRS refused the query for statements: HTTP {(int)response.StatusCode}.");
                         break;
                     }
 
@@ -1049,8 +1087,11 @@ namespace Blueprint.Api.Services
                     {
                         json = await response.Content.ReadAsStringAsync(ct);
                     }
-                    catch (Exception ex) when ((ex is HttpRequestException || ex is System.IO.IOException) && pages.Count > 0)
+                    catch (Exception ex) when (IsLrsFailure(ex, ct))
                     {
+                        if (pages.Count == 0)
+                            throw new LrsUnavailableException("The LRS's answer could not be read.", ex);
+
                         _logger.LogWarning(ex, "Failed to read the next page of LRS statements for registration {RegistrationId} after {Count} statements", registrationId, count);
                         break;
                     }
@@ -1093,6 +1134,11 @@ namespace Blueprint.Api.Services
 
             return pages;
         }
+
+        /// <summary>A failed or timed-out LRS call, as opposed to the request itself being cancelled.</summary>
+        private static bool IsLrsFailure(Exception ex, CancellationToken ct) =>
+            ex is HttpRequestException or System.IO.IOException ||
+            (ex is OperationCanceledException && !ct.IsCancellationRequested);
 
         /// <summary>Whether a page is a statement list, how many statements it holds, and its <c>more</c> link, if it has one.</summary>
         private static (bool IsStatementList, int Count, string More) ReadPage(string json)
@@ -1327,11 +1373,24 @@ namespace Blueprint.Api.Services
             return System.Text.Encoding.UTF8.GetString(ms.ToArray());
         }
 
+        /// <summary>
+        /// Whether an integration's api url is set. Without it a statement cannot name the integration the MSEL
+        /// is pushed to, and reads the same as one for a MSEL that is not, so the gap is logged.
+        /// </summary>
+        private bool HasUrl(string apiUrl, string integration, Guid mselId)
+        {
+            if (!string.IsNullOrEmpty(apiUrl))
+                return true;
+
+            _logger.LogWarning("MSEL {MselId} is pushed to {Integration}, whose API url is not configured, so its xAPI statement does not name it", mselId, integration);
+            return false;
+        }
+
         private List<Dictionary<string, string>> BuildIntegrationGroupings(MselEntity msel)
         {
             var grouping = new List<Dictionary<string, string>>();
 
-            if (msel.PlayerViewId.HasValue && !string.IsNullOrEmpty(_clientOptions.PlayerApiUrl))
+            if (msel.PlayerViewId.HasValue && HasUrl(_clientOptions.PlayerApiUrl, "Player", msel.Id))
             {
                 var playerApiUrl = _clientOptions.PlayerApiUrl.EndsWith("/")
                     ? _clientOptions.PlayerApiUrl + "api/"
@@ -1348,7 +1407,7 @@ namespace Blueprint.Api.Services
                 grouping.Add(playerIntegration);
             }
 
-            if (msel.GalleryExhibitId.HasValue && !string.IsNullOrEmpty(_clientOptions.GalleryApiUrl))
+            if (msel.GalleryExhibitId.HasValue && HasUrl(_clientOptions.GalleryApiUrl, "Gallery", msel.Id))
             {
                 var galleryApiUrl = _clientOptions.GalleryApiUrl.EndsWith("/")
                     ? _clientOptions.GalleryApiUrl + "api/"
@@ -1365,7 +1424,7 @@ namespace Blueprint.Api.Services
                 grouping.Add(galleryIntegration);
             }
 
-            if (msel.CiteEvaluationId.HasValue && !string.IsNullOrEmpty(_clientOptions.CiteApiUrl))
+            if (msel.CiteEvaluationId.HasValue && HasUrl(_clientOptions.CiteApiUrl, "CITE", msel.Id))
             {
                 var citeApiUrl = _clientOptions.CiteApiUrl.EndsWith("/")
                     ? _clientOptions.CiteApiUrl + "api/"
@@ -1382,7 +1441,7 @@ namespace Blueprint.Api.Services
                 grouping.Add(citeIntegration);
             }
 
-            if (msel.SteamfitterScenarioId.HasValue && !string.IsNullOrEmpty(_clientOptions.SteamfitterApiUrl))
+            if (msel.SteamfitterScenarioId.HasValue && HasUrl(_clientOptions.SteamfitterApiUrl, "Steamfitter", msel.Id))
             {
                 var steamfitterApiUrl = _clientOptions.SteamfitterApiUrl.EndsWith("/")
                     ? _clientOptions.SteamfitterApiUrl + "api/"

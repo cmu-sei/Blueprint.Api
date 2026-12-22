@@ -15,8 +15,8 @@ namespace Blueprint.Api.Tests.Support;
 
 /// <summary>
 /// An LRS on loopback for the one route that reads from the LRS on the request thread,
-/// <c>GetStatementsAsync</c>. <c>XApiService</c> news up its own <c>HttpClient</c>, so a listening socket is
-/// the only seam it has. It answers every request with the same statement list, or with whatever a
+/// <c>GetStatementsAsync</c>, reached over a real socket so that paging, headers and dropped connections are
+/// the real thing. It answers every request with the same statement list, or with whatever a
 /// responder says for each request, and keeps every request it got.
 /// </summary>
 public sealed class FakeLrs : IDisposable

@@ -32,9 +32,11 @@ namespace Blueprint.Api.Controllers
         /// Queries the LRS for xAPI statements related to the MSEL's integrations.
         /// When source is omitted, queries all configured integrations (Blueprint, CITE, Steamfitter, Player, Gallery).
         /// When source is specified, queries only that integration's activity ID.
+        /// An LRS that cannot be reached or refuses the query is a 502.
         /// </remarks>
         [HttpGet("xapi/statements")]
         [ProducesResponseType(typeof(string), (int)HttpStatusCode.OK)]
+        [ProducesResponseType((int)HttpStatusCode.BadGateway)]
         [SwaggerOperation(OperationId = "getXApiStatements")]
         public async Task<IActionResult> GetStatements(
             [FromQuery] Guid mselId,
@@ -56,16 +58,18 @@ namespace Blueprint.Api.Controllers
         /// Queues one xAPI "asserted" statement per assessed member of the team, recording an assessor's
         /// competency rating. The member is the actor and the assessor is the context instructor. By default
         /// every member except observers and the assessor is assessed; <c>UserIds</c> narrows it, and an id
-        /// that is not an eligible member of the team is a 400.
+        /// that is not an eligible member of the team is a 400, as is a group number without its move number.
+        /// When xAPI is off nothing is queued and the answer is a 204.
         /// </remarks>
         [HttpPost("xapi/assertions")]
         [ProducesResponseType((int)HttpStatusCode.OK)]
+        [ProducesResponseType((int)HttpStatusCode.NoContent)]
+        [ProducesResponseType((int)HttpStatusCode.NotFound)]
         [SwaggerOperation(OperationId = "createCompetencyAssertion")]
         public async Task<IActionResult> CreateAssertion([FromBody] CompetencyAssertion assertion, CancellationToken ct)
         {
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
-            await _xApiService.AssertCompetencyAsync(assertion, hasSystemPermission, ct);
-            return Ok();
+            return Recorded(await _xApiService.AssertCompetencyAsync(assertion, hasSystemPermission, ct));
         }
 
         /// <summary>
@@ -74,27 +78,35 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Writes an xAPI statement with the "viewed" verb to the LRS when a user views an MSEL.
         /// This endpoint is called explicitly from the UI when viewing an MSEL, not when building.
+        /// When xAPI is off nothing is queued and the answer is a 204.
         /// </remarks>
         [HttpPost("xapi/viewed/msel/{id}")]
         [ProducesResponseType((int)HttpStatusCode.OK)]
+        [ProducesResponseType((int)HttpStatusCode.NoContent)]
+        [ProducesResponseType((int)HttpStatusCode.NotFound)]
         [SwaggerOperation(OperationId = "viewedMsel")]
         public async Task<IActionResult> Viewed(Guid id, CancellationToken ct)
         {
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.ViewMsels], ct);
-            await _xApiService.MselViewedAsync(id, hasSystemPermission, ct);
-            return Ok();
+            return Recorded(await _xApiService.MselViewedAsync(id, hasSystemPermission, ct));
         }
 
         /// <summary>
         /// Writes an xAPI statement when a user views the join page
         /// </summary>
+        /// <remarks>
+        /// When xAPI is off nothing is queued and the answer is a 204.
+        /// </remarks>
         [HttpPost("xapi/viewed/joinpage")]
         [ProducesResponseType((int)HttpStatusCode.OK)]
+        [ProducesResponseType((int)HttpStatusCode.NoContent)]
         [SwaggerOperation(OperationId = "viewedJoinPage")]
         public async Task<IActionResult> ViewedJoinPage(CancellationToken ct)
         {
-            await _xApiService.JoinPageViewedAsync(ct);
-            return Ok();
+            return Recorded(await _xApiService.JoinPageViewedAsync(ct));
         }
+
+        /// <summary>200 when a statement was queued, 204 when xAPI is off or not fully configured and none was.</summary>
+        private IActionResult Recorded(bool queued) => queued ? Ok() : NoContent();
     }
 }

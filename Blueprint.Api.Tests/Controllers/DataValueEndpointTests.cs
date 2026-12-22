@@ -1300,6 +1300,26 @@ public class DataValueXApiTests(DatabaseFixture fixture, XApiEnabledFactory fact
         await AssertRecordedNothing();
     }
 
+    /// <summary>
+    /// A cell whose field and event are on different MSELs is saved, but no statement is filed, since it
+    /// would go under a registration the event is not part of.
+    /// </summary>
+    [Fact]
+    public async Task Update_ACheckboxOnAnotherMselsEvent_IsSavedAndRecordsNothing()
+    {
+        var cell = await SeedCell(DataFieldType.Checkbox, value: "false");
+        var other = await SeedCell();
+        var stray = TestData.DataValue(cell.Field.Id, other.Event.Id, "false");
+        await Seed(stray);
+        var actor = await Actor().OnMsel(cell.Msel, MselRole.Owner).SeedAsync();
+
+        var response = await Put(Client(actor), stray.Id, BodyFor(stray) with { Value = "true" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("true", (await Stored(stray.Id)).Value);
+        await AssertRecordedNothing();
+    }
+
     /// <summary>The checkbox's data field name, which the statement carries as its object's name.</summary>
     private static string FieldNameOf(XApiQueuedStatementEntity row)
     {

@@ -52,14 +52,14 @@ public class XApiLiveEndpointTests(DatabaseFixture fixture, XApiEnabledFactory f
         Assert.Equal(TestConfiguration.Issuer, Text(statement, "actor.account.homePage"));
     }
 
-    /// <summary>Viewing a MSEL that is not there is answered 200 and queues nothing.</summary>
+    /// <summary>Viewing a MSEL that is not there is a 404 and queues nothing.</summary>
     [Fact]
-    public async Task Viewed_ForAMselThatIsNotThere_Is200AndQueuesNothing()
+    public async Task Viewed_ForAMselThatIsNotThere_Is404AndQueuesNothing()
     {
         var response = await Client(await Actor().SeedAsync())
             .PostAsync(XApiEndpointTests.Viewed(Guid.NewGuid()), null, Ct);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Equal(0, await QueuedCount());
     }
 
@@ -203,15 +203,15 @@ public class XApiLiveEndpointTests(DatabaseFixture fixture, XApiEnabledFactory f
         Assert.Equal(0, await QueuedCount());
     }
 
-    /// <summary>An empty JSON object binds with all-zero ids and is answered with a 500 naming the all-zeros MSEL.</summary>
+    /// <summary>An empty JSON object binds with all-zero ids and is answered with a 404 naming the all-zeros MSEL.</summary>
     [Fact]
-    public async Task CreateAssertion_WithAnEmptyJsonObject_Is500NamingTheAllZerosMsel()
+    public async Task CreateAssertion_WithAnEmptyJsonObject_Is404NamingTheAllZerosMsel()
     {
         using var content = new StringContent("{}", Encoding.UTF8, "application/json");
 
         var response = await Client(await Actor().SeedAsync()).PostAsync(XApiEndpointTests.Assertions, content, Ct);
 
-        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Equal($"MSEL {Guid.Empty} not found", await Title(response));
         Assert.Equal(0, await QueuedCount());
     }
@@ -263,9 +263,9 @@ public class XApiLiveEndpointTests(DatabaseFixture fixture, XApiEnabledFactory f
 
         var groupings = GroupingIds(statement);
         Assert.Contains(XApiEnabledFactory.ApiUrl + "scenarioevents/" + scenarioEvent.Id, groupings);
-        Assert.Contains($"{XApiEnabledFactory.ApiUrl}msels/{graph.MselId}/moves/{AssertedMove}", groupings);
+        Assert.Contains($"{XApiEnabledFactory.ApiUrl}msel/{graph.MselId}/moves/{AssertedMove}", groupings);
         Assert.Contains(
-            $"{XApiEnabledFactory.ApiUrl}msels/{graph.MselId}/moves/{AssertedMove}/groups/{AssertedGroup}",
+            $"{XApiEnabledFactory.ApiUrl}msel/{graph.MselId}/moves/{AssertedMove}/groups/{AssertedGroup}",
             groupings);
     }
 
@@ -499,7 +499,7 @@ public class XApiLiveEndpointTests(DatabaseFixture fixture, XApiEnabledFactory f
 
     // Same case as XApiServiceTests.AssertCompetency_AboutSomethingThatIsNotThere_Throws.
     [Fact]
-    public async Task CreateAssertion_ForAMselThatIsNotThere_Is500NamingTheMsel()
+    public async Task CreateAssertion_ForAMselThatIsNotThere_Is404NamingTheMsel()
     {
         var mselId = Guid.NewGuid();
 
@@ -508,7 +508,7 @@ public class XApiLiveEndpointTests(DatabaseFixture fixture, XApiEnabledFactory f
             new { mselId, competencyId = Guid.NewGuid(), proficiencyLevelId = Guid.NewGuid() },
             Ct);
 
-        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Equal($"MSEL {mselId} not found", await Title(response));
         Assert.Equal(0, await QueuedCount());
     }
@@ -541,20 +541,22 @@ public class XApiLiveEndpointTests(DatabaseFixture fixture, XApiEnabledFactory f
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("{\"statements\":[]}", await response.Content.ReadAsStringAsync(Ct));
+        Assert.Empty(Factory.OutboundHttp.Sent);
     }
 
-    // Same case as XApiServiceTests.GetStatements_WithAnLrsThatCannotBeReached_ThrowsWhereANonSuccessStatusIsSwallowed.
+    // Same case as XApiServiceTests.GetStatements_WithAnLrsThatCannotBeReached_Throws.
     [Fact]
-    public async Task GetStatements_WhenTheLrsCannotBeReached_Is500()
+    public async Task GetStatements_WhenTheLrsCannotBeReached_Is502()
     {
         var msel = TestData.Msel();
         await Seed(msel);
+        Factory.OutboundHttp.Throws("GET xapi/statements");
 
         var response = await Client(await Actor().OnMsel(msel, MselRole.Evaluator).SeedAsync())
             .GetAsync($"{XApiEndpointTests.Statements}?mselId={msel.Id}", Ct);
 
-        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-        Assert.Contains("127.0.0.1:1", await Title(response));
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        Assert.Equal("The LRS could not be reached.", await Title(response));
     }
 
     /// <summary>The statements go to the roles that can open the Assessor View and to nobody else on the

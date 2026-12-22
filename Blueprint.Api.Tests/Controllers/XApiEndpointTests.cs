@@ -43,13 +43,30 @@ public class XApiEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fact
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
+    /// <summary>Each recording route is a 200 when a statement was queued and a 204 when none was.</summary>
+    [Theory]
+    [InlineData(true, HttpStatusCode.OK)]
+    [InlineData(false, HttpStatusCode.NoContent)]
+    public async Task EveryRecordingRoute_SaysWhetherAStatementWasQueued(bool queued, HttpStatusCode expected)
+    {
+        Factory.XApi.AssertCompetencyAsync(default, default, Ct).ReturnsForAnyArgs(queued);
+        Factory.XApi.MselViewedAsync(default(Guid), default, Ct).ReturnsForAnyArgs(queued);
+        Factory.XApi.JoinPageViewedAsync(Ct).ReturnsForAnyArgs(queued);
+        var client = Client(await Actor().SeedAsync());
+        using var content = EmptyJsonObject();
+
+        Assert.Equal(expected, (await client.PostAsync(Assertions, content, Ct)).StatusCode);
+        Assert.Equal(expected, (await client.PostAsync(ViewedSomeMsel, null, Ct)).StatusCode);
+        Assert.Equal(expected, (await client.PostAsync(ViewedJoinPage, null, Ct)).StatusCode);
+    }
+
     /// <summary>The join-page statement names no MSEL and needs nothing beyond being signed in.</summary>
     [Fact]
-    public async Task ViewedJoinPage_ForACallerWithNoPermissions_Is200()
+    public async Task ViewedJoinPage_ForACallerWithNoPermissions_IsAllowed()
     {
         var response = await Client(await Actor().SeedAsync()).PostAsync(ViewedJoinPage, null, Ct);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.IsSuccessStatusCode);
     }
 
     /// <summary>The statements route tells the service whether the caller holds <c>ViewMsels</c>; holding
@@ -98,7 +115,7 @@ public class XApiEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fact
 
         var response = await Client(actor).PostAsync(Assertions, content, Ct);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.IsSuccessStatusCode);
         await Factory.XApi.Received(1).AssertCompetencyAsync(
             Arg.Any<CompetencyAssertion>(), expected, Arg.Any<CancellationToken>());
     }
@@ -111,7 +128,7 @@ public class XApiEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fact
 
         var response = await Client(actor).PostAsync(Assertions, content, Ct);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.IsSuccessStatusCode);
         await Factory.XApi.Received(1).AssertCompetencyAsync(
             Arg.Any<CompetencyAssertion>(), false, Arg.Any<CancellationToken>());
     }
@@ -128,7 +145,7 @@ public class XApiEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fact
 
         var response = await Client(actor).PostAsync(ViewedSomeMsel, null, Ct);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.IsSuccessStatusCode);
         await Factory.XApi.Received(1).MselViewedAsync(
             Arg.Any<Guid>(), expected, Arg.Any<CancellationToken>());
     }
@@ -140,7 +157,7 @@ public class XApiEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fact
 
         var response = await Client(actor).PostAsync(ViewedSomeMsel, null, Ct);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.IsSuccessStatusCode);
         await Factory.XApi.Received(1).MselViewedAsync(
             Arg.Any<Guid>(), false, Arg.Any<CancellationToken>());
     }
@@ -253,7 +270,7 @@ public class XApiEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fact
             .AssertCompetencyAsync(Arg.Any<CompetencyAssertion>(), Arg.Any<bool>(), Cancellable);
     }
 
-    // Same case as XApiLiveEndpointTests.CreateAssertion_WithAnEmptyJsonObject_Is500NamingTheAllZerosMsel.
+    // Same case as XApiLiveEndpointTests.CreateAssertion_WithAnEmptyJsonObject_Is404NamingTheAllZerosMsel.
     [Fact]
     public async Task CreateAssertion_WithAnEmptyJsonObject_IsForwardedWithAllZeroIds()
     {
@@ -261,7 +278,7 @@ public class XApiEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fact
 
         var response = await Client(await Actor().SeedAsync()).PostAsync(Assertions, content, Ct);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.IsSuccessStatusCode);
         await Factory.XApi.Received(1).AssertCompetencyAsync(
             Arg.Is<CompetencyAssertion>(x =>
                 x.MselId == Guid.Empty &&

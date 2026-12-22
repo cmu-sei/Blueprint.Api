@@ -102,7 +102,7 @@ namespace Blueprint.Api.Services
             usage.MselId = _context.MselId;
             usage.DraftId = _context.DraftId;
             usage.CreatedBy = UserId();
-            usage.EstimatedCostMicros = AiPricing.CostMicros(_aiOptions.Prices, usage);
+            usage.EstimatedCostMicros = CostMicros(usage);
             try
             {
                 using var scope = _scopeFactory.CreateScope();
@@ -114,6 +114,20 @@ namespace Blueprint.Api.Services
             {
                 // the call already happened; losing its record must not lose the planner's draft
                 _logger.LogWarning(ex, "Could not record the AI usage of a {Operation} call on {Model}", usage.Operation, model);
+            }
+        }
+
+        // the call already happened, so a price too large to total leaves it uncosted rather than failing it
+        private long? CostMicros(AiUsageEntity usage)
+        {
+            try
+            {
+                return AiPricing.CostMicros(_aiOptions.Prices, usage);
+            }
+            catch (OverflowException ex)
+            {
+                _logger.LogWarning(ex, "The Ai:Prices of {Model} are too large to cost a {Operation} call", usage.Model, usage.Operation);
+                return null;
             }
         }
 
@@ -189,7 +203,13 @@ namespace Blueprint.Api.Services
         {
             var query = _context.AiUsages.AsNoTracking().Where(u => u.MselId != null);
             if (since.HasValue)
-                query = query.Where(u => u.DateCreated >= since.Value);
+            {
+                // a date sent with no time zone is taken as UTC, which is all PostgreSQL compares a timestamptz with
+                var from = since.Value.Kind == DateTimeKind.Unspecified
+                    ? DateTime.SpecifyKind(since.Value, DateTimeKind.Utc)
+                    : since.Value.ToUniversalTime();
+                query = query.Where(u => u.DateCreated >= from);
+            }
             var buckets = await Buckets(query, ct);
             var ids = buckets.Select(b => b.MselId.Value).Distinct().ToList();
             var names = await _context.Msels.AsNoTracking().Where(m => ids.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.Name, ct);

@@ -79,6 +79,30 @@ public class AiUsageEndpointTests(DatabaseFixture fixture, AiEnabledFactory fact
         Assert.Equal([700L, 40_000L, 40_000L], rows.Select(r => r.EstimatedCostMicros.Value));
     }
 
+    /// <summary>The call already happened, so a price too large to cost it with leaves it recorded without a cost instead of failing it.</summary>
+    [Fact]
+    public async Task Record_WithAPriceTooLargeToTotal_SavesTheCallWithNoCost()
+    {
+        var msel = TestData.Msel();
+        await Seed(msel);
+        var accessor = Factory.Services.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>();
+        var request = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        request.Request.Headers[TestSessions.HeaderName] = SessionId;
+        accessor.HttpContext = request;
+        using (var scope = Factory.Services.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<IAiUsageContext>().Use("draft", msel.Id);
+            await scope.ServiceProvider.GetRequiredService<IAiUsageRecorder>()
+                .RecordAsync("overflow-model", JsonDocument.Parse("""{"usage":{"input_tokens":1000}}""").RootElement, 0, Ct);
+        }
+        accessor.HttpContext = null;
+
+        await using var db = NewContext();
+        var row = await db.AiUsages.SingleAsync(u => u.MselId == msel.Id, Ct);
+        Assert.Equal(1000, row.InputTokens);
+        Assert.Null(row.EstimatedCostMicros);
+    }
+
     /// <summary>A speech request is an audio row, whatever the request is for, counting the characters it voiced.</summary>
     [Fact]
     public async Task RecordSpeech_SavesAnAudioRowOfCharacters()
@@ -251,6 +275,24 @@ public class AiUsageEndpointTests(DatabaseFixture fixture, AiEnabledFactory fact
         Assert.Equal(["other-model"], summary.Unpriced);
     }
 
+    /// <summary>A date with no time zone is read as UTC, where PostgreSQL would refuse it.</summary>
+    [Fact]
+    public async Task GetAll_ReadsASinceWithNoTimeZoneAsUtc()
+    {
+        var msel = TestData.Msel();
+        var before = Usage(msel.Id, "draft", "test-model", 1000);
+        var after = Usage(msel.Id, "draft", "test-model", 2000);
+        await Seed(msel, before, after);
+        var midnight = new DateTime(2026, 12, 10, 0, 0, 0, DateTimeKind.Utc);
+        await Dated(before.Id, midnight.AddSeconds(-1));
+        await Dated(after.Id, midnight);
+        var admin = await Actor().WithSystemPermissions(SystemPermission.ViewMsels).SeedAsync();
+
+        var all = await Read<List<AiUsageSummary>>(await Client(admin).GetAsync("/api/ai-usage?since=2026-12-10", Ct));
+
+        Assert.Equal(2000, all.Single(s => s.MselId == msel.Id).InputTokens);
+    }
+
     private Task Dated(Guid usageId, DateTime when) =>
         Db.AiUsages.Where(u => u.Id == usageId).ExecuteUpdateAsync(u => u.SetProperty(x => x.DateCreated, when), Ct);
 
@@ -269,14 +311,15 @@ public class AiUsageEndpointTests(DatabaseFixture fixture, AiEnabledFactory fact
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
-    /// <summary>Every MSEL's totals, most expensive first, with ViewMsels only.</summary>
+    /// <summary>Every MSEL's totals, most expensive first, for a ViewMsels holder who may see costs.</summary>
     [Fact]
     public async Task GetAll_ListsEachMselMostExpensiveFirst()
     {
         var cheap = TestData.Msel();
         var dear = TestData.Msel();
-        await Seed(cheap, dear, Usage(cheap.Id, "draft", "test-model", 1000, 1000, cost: 12_000), Usage(dear.Id, "draft", "test-model", 100000, 100000, cost: 1_200_000));
-        var admin = await Actor().WithSystemPermissions(SystemPermission.ViewMsels).SeedAsync();
+        // the dearer MSEL used fewer tokens, so a token ranking would put it last
+        await Seed(cheap, dear, Usage(cheap.Id, "draft", "test-model", 5000, 500, cost: 15_000), Usage(dear.Id, "photo", "test-image", images: 20, cost: 800_000));
+        var admin = await Actor().WithSystemPermissions(SystemPermission.ViewMsels, SystemPermission.ViewAICosts).SeedAsync();
         var creator = await Actor().WithSystemPermissions(SystemPermission.CreateMsels).SeedAsync();
 
         var all = await Read<List<AiUsageSummary>>(await Client(admin).GetAsync("/api/ai-usage", Ct));

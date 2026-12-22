@@ -47,7 +47,7 @@ namespace Blueprint.Api.Controllers
 
         /// <summary> What building each MSEL with AI used, most expensive first </summary>
         /// <remarks> With ViewMsels. Cost estimates are left out (null) unless the caller has ViewAICosts. </remarks>
-        /// <param name="since"> Only calls on or after this time </param>
+        /// <param name="since"> Only calls on or after this time, read as UTC when it has no time zone </param>
         /// <param name="ct"></param>
         [HttpGet("ai-usage")]
         [ProducesResponseType(typeof(IEnumerable<AiUsageSummary>), (int)HttpStatusCode.OK)]

@@ -104,17 +104,24 @@ namespace Blueprint.Api.Services
                 $"<font color=\"{InkColor}\">{html}</font></td></tr></tbody></table>";
         }
 
-        // the paper: one white table, holding one cell, holding only the ink
-        private static bool IsOnPaper(string html)
+        private static bool IsOnPaper(string html) => Ink(Parser.ParseDocument($"<body>{html}</body>").Body) != null;
+
+        /// <summary>
+        /// The ink, when the body is on paper: one white table, holding one cell, holding only the ink. Null when it isn't,
+        /// so something added to a document on paper can go inside it rather than after it.
+        /// </summary>
+        public static IElement Ink(IElement body)
         {
-            var body = Parser.ParseDocument($"<body>{html}</body>").Body;
             if (body.ChildElementCount != 1 || body.FirstElementChild is not { LocalName: "table" } table
                 || !string.Equals(table.GetAttribute("bgcolor"), PaperColor, StringComparison.OrdinalIgnoreCase))
-                return false;
+                return null;
             var cells = table.QuerySelectorAll("td").Where(td => td.Closest("table") == table).ToList();
             return cells.Count == 1 && cells[0].ChildElementCount == 1 && cells[0].FirstElementChild is { LocalName: "font" } ink
-                && string.Equals(ink.GetAttribute("color"), InkColor, StringComparison.OrdinalIgnoreCase);
+                && string.Equals(ink.GetAttribute("color"), InkColor, StringComparison.OrdinalIgnoreCase) ? ink : null;
         }
+
+        /// <summary>The elements the sanitizer removes together with everything inside them</summary>
+        public static IReadOnlyCollection<string> DroppedWithContent => _droppedWithContent;
 
         /// <summary>The problems that would keep the HTML from showing in Gallery as written, empty when there are none</summary>
         public static List<string> Problems(string html)

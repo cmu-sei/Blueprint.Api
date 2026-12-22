@@ -104,15 +104,19 @@ public class AiUsageEndpointTests(DatabaseFixture fixture, AiEnabledFactory fact
     public async Task GetByMsel_PricesAudioByTheCharacter()
     {
         var msel = TestData.Msel();
-        await Seed(msel, Usage(msel.Id, "script", "test-model", 1000, 500), Usage(msel.Id, AiUsageRecorder.Audio, "polly-neural", 2500, stopReason: null));
+        await Seed(msel, Usage(msel.Id, "script", "test-model", 1000, 500),
+            Usage(msel.Id, AiUsageRecorder.Audio, "polly-neural", 1250, stopReason: null),
+            Usage(msel.Id, AiUsageRecorder.Audio, "polly-neural", 1250, stopReason: null));
         var owner = await Actor().WithSystemPermissions(SystemPermission.ViewAiCosts).OnMsel(msel, MselRole.Owner).SeedAsync();
 
         var summary = await Read<AiUsageSummary>(await Client(owner).GetAsync($"/api/msels/{msel.Id}/ai-usage", Ct));
 
         Assert.Equal((1000L, 2500L), (summary.InputTokens, summary.Characters));
         var audio = summary.ByOperation.Single(o => o.Name == AiUsageRecorder.Audio);
-        // 2,500 characters at $16 per million
-        Assert.Equal((2500L, 40_000L), (audio.Characters, audio.EstimatedCostMicros));
+        // 2,500 characters at $16 per million, kept out of the token totals
+        Assert.Equal((2, 0L, 2500L, 40_000L), (audio.Calls, audio.InputTokens, audio.Characters, audio.EstimatedCostMicros));
+        // and 1,000 × $2 + 500 × $10 per million for the script
+        Assert.Equal(40_000 + 7_000, summary.EstimatedCostMicros);
         Assert.Empty(summary.Unpriced);
     }
 
@@ -155,6 +159,83 @@ public class AiUsageEndpointTests(DatabaseFixture fixture, AiEnabledFactory fact
         Assert.Null(summary.ByOperation.Single(o => o.Name == "assist").EstimatedCostMicros);
         Assert.NotNull(summary.ByOperation.Single(o => o.Name == "draft").EstimatedCostMicros);
     }
+
+    /// <summary>
+    /// The calls are totalled in the database, one bucket for each operation and model, and the buckets add up to what the
+    /// calls do one by one: an operation that used two models prices each at its own rate, the first and last calls are the
+    /// earliest and latest of any bucket, and token totals past what an int holds still add up.
+    /// </summary>
+    [Fact]
+    public async Task GetByMsel_TotalsTheCallsOfEachOperationAcrossItsModels()
+    {
+        var msel = TestData.Msel();
+        var first = Usage(msel.Id, "draft", "test-model", 1000, 1000);
+        var middle = Usage(msel.Id, "draft", "test-model", 2000, 3000, stopReason: "refusal");
+        var early = Usage(msel.Id, "assist", "test-model", 1000, 1000);
+        var last = Usage(msel.Id, "assist", "test-model", 1000, 1000);
+        var large = Usage(msel.Id, "draft", "other-model", 1_500_000_000, 0);
+        var larger = Usage(msel.Id, "draft", "other-model", 1_500_000_000, 0);
+        await Seed(msel, first, middle, early, last, large, larger);
+        // saving stamps DateCreated, so the times are set afterwards; the earliest and latest calls are in different
+        // buckets, each with a call between them
+        var start = new DateTime(2026, 12, 1, 9, 0, 0, DateTimeKind.Utc);
+        await Dated(first.Id, start);
+        await Dated(early.Id, start.AddDays(1));
+        await Dated(middle.Id, start.AddDays(2));
+        await Dated(last.Id, start.AddDays(3));
+        await Dated(large.Id, start.AddHours(36));
+        await Dated(larger.Id, start.AddHours(36));
+        var owner = await Actor().WithSystemPermissions(SystemPermission.ViewAiCosts).OnMsel(msel, MselRole.Owner).SeedAsync();
+
+        var summary = await Read<AiUsageSummary>(await Client(owner).GetAsync($"/api/msels/{msel.Id}/ai-usage", Ct));
+
+        var draft = summary.ByOperation.Single(o => o.Name == "draft");
+        Assert.Equal((4, 1, 3_000_003_000L, 4000L), (draft.Calls, draft.Refused, draft.InputTokens, draft.OutputTokens));
+        // only test-model has a price: 3,000 × $2 + 4,000 × $10 per million
+        Assert.Equal(46_000, draft.EstimatedCostMicros);
+        Assert.Equal(["other-model"], summary.Unpriced);
+        Assert.Equal((6, 3_000_005_000L), (summary.Calls, summary.InputTokens));
+        Assert.Equal(start, summary.FirstCall);
+        Assert.Equal(start.AddDays(3), summary.LastCall);
+    }
+
+    /// <summary>
+    /// The all-MSELs list adds up each MSEL's buckets, several operations and models included, and leaves out the calls
+    /// made before <c>since</c>.
+    /// </summary>
+    [Fact]
+    public async Task GetAll_TotalsEachMselsBucketsSinceTheDateGiven()
+    {
+        var msel = TestData.Msel();
+        var old = Usage(msel.Id, "draft", "test-model", 500_000, 500_000);
+        var atCutoff = Usage(msel.Id, "draft", "test-model", 1000, 1000);
+        var cached = Usage(msel.Id, "article", "test-model", 2000, 3000);
+        cached.CacheReadTokens = 5000;
+        cached.CacheWriteTokens = 1000;
+        await Seed(msel, old, atCutoff, cached,
+            Usage(msel.Id, "article", "other-model", 4000, 0),
+            Usage(msel.Id, "photo", "test-image", images: 1));
+        // since is inclusive: a call made at the cutoff counts, one a second before it does not
+        var since = new DateTime(2026, 12, 10, 0, 0, 0, DateTimeKind.Utc);
+        await Dated(atCutoff.Id, since);
+        await Dated(old.Id, since.AddSeconds(-1));
+        var admin = await Actor().WithSystemPermissions(SystemPermission.ViewMsels, SystemPermission.ViewAiCosts).SeedAsync();
+
+        var all = await Read<List<AiUsageSummary>>(await Client(admin).GetAsync($"/api/ai-usage?since={since:O}", Ct));
+
+        var summary = all.Single(s => s.MselId == msel.Id);
+        Assert.Equal(msel.Name, summary.MselName);
+        Assert.Equal((4, 7000L, 4000L, 1), (summary.Calls, summary.InputTokens, summary.OutputTokens, summary.Images));
+        Assert.Equal((5000L, 1000L), (summary.CacheReadTokens, summary.CacheWriteTokens));
+        Assert.Equal(["article", "draft", "photo"], summary.ByOperation.Select(o => o.Name));
+        // 3,000 × $2 + 4,000 × $10 + 5,000 cache reads × $1 + 1,000 cache writes × $4 per million for test-model, and
+        // one image at $0.04; other-model has no price
+        Assert.Equal(95_000, summary.EstimatedCostMicros);
+        Assert.Equal(["other-model"], summary.Unpriced);
+    }
+
+    private Task Dated(Guid usageId, DateTime when) =>
+        Db.AiUsages.Where(u => u.Id == usageId).ExecuteUpdateAsync(u => u.SetProperty(x => x.DateCreated, when), Ct);
 
     /// <summary>What an exercise cost is not for its participants or editors, only its owner and ViewMsels holders.</summary>
     [Theory]

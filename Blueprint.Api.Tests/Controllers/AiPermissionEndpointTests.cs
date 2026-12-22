@@ -86,13 +86,13 @@ public class AiPermissionEndpointTests(DatabaseFixture fixture, AiEnabledFactory
         Assert.NotEqual(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
-    /// <summary>The seeded Content Developer role keeps drafting with AI, so nothing changes until an administrator removes UseAi.</summary>
+    /// <summary>The seeded Content Developer role holds neither: an administrator grants UseAi on purpose, as with ViewAiCosts.</summary>
     [Fact]
-    public async Task ContentDeveloperRole_HoldsUseAiButNotViewAiCosts()
+    public async Task ContentDeveloperRole_HoldsNeitherUseAiNorViewAiCosts()
     {
         var role = await Db.SystemRoles.AsNoTracking().SingleAsync(r => r.Id == SystemRoleDefaults.ContentDeveloperRoleId, Ct);
 
-        Assert.Contains(SystemPermission.UseAi, role.Permissions);
+        Assert.DoesNotContain(SystemPermission.UseAi, role.Permissions);
         Assert.DoesNotContain(SystemPermission.ViewAiCosts, role.Permissions);
     }
 

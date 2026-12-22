@@ -56,8 +56,7 @@ public class ClaimsPipelineTests(DatabaseFixture fixture, BlueprintAppFactory fa
                 SystemPermission.CreateMsels,
                 SystemPermission.ViewMsels,
                 SystemPermission.EditMsels,
-                SystemPermission.ManageMsels,
-                SystemPermission.UseAi
+                SystemPermission.ManageMsels
             ],
             (await Permissions(actor)).Order());
     }

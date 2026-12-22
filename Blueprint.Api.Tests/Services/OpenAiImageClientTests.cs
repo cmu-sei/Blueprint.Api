@@ -32,6 +32,7 @@ public class OpenAiImageClientTests
 {
     private static readonly byte[] Png = TestPhoto.Bytes(1536, 1024, SKEncodedImageFormat.Png);
     private readonly IAiUsageRecorder _usage = Substitute.For<IAiUsageRecorder>();
+    private readonly AiImageTurns _turns = new();
 
     [Fact]
     public async Task Photo_PostsTheSceneAndReadsTheBase64Answer()
@@ -306,6 +307,74 @@ public class OpenAiImageClientTests
         }
     }
 
+    /// <summary>A planner who cancels while a photo's link is read stops the draft; it is not a photo that failed.</summary>
+    [Fact]
+    public async Task Photo_CancelledDuringTheDownload_IsACancel()
+    {
+        using var planner = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var (client, handler) = Client(r =>
+        {
+            if (r.Method == HttpMethod.Post)
+                return Json(new { data = new[] { new { url = "https://storage.example.com/1" } } });
+            planner.Cancel();
+            return null;
+        });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.PhotoAsync("A flooded street", planner.Token));
+
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    /// <summary>
+    /// Photos past the limit wait for a turn, whichever request they come from, and the wait does not use up their own time:
+    /// four that take 600 ms each finish one after another with 2 seconds each.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(2, 2)]
+    public async Task Photos_PastTheLimit_WaitTheirTurn(int parallel, int atOnce)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (client, handler) = Client(_ => Json(new { data = new[] { new { b64_json = Convert.ToBase64String(Png) } } }),
+            i => { i.Parallel = parallel; i.TimeoutSeconds = 2; }, takes: TimeSpan.FromMilliseconds(600));
+
+        var photos = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => client.PhotoAsync("A flooded street", ct)));
+
+        Assert.All(photos, AssertKeptPhoto);
+        Assert.Equal((4, atOnce), (handler.Requests.Count, handler.MostAtOnce));
+    }
+
+    /// <summary>A photo that fails, or whose planner cancels while it waits, leaves the turn to the next.</summary>
+    [Fact]
+    public async Task Photos_ThatFailOrAreCancelled_GiveUpTheirTurn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var asked = 0;
+        var (client, _) = Client(_ => ++asked == 1 ? new HttpResponseMessage(HttpStatusCode.BadGateway) { Content = new StringContent("") }
+            : Json(new { data = new[] { new { b64_json = Convert.ToBase64String(Png) } } }), takes: TimeSpan.FromMilliseconds(200));
+        using var planner = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        var failing = client.PhotoAsync("A flooded street", ct);
+        var cancelled = client.PhotoAsync("A flooded street", planner.Token);
+        planner.Cancel();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => failing);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+        AssertKeptPhoto(await client.PhotoAsync("A flooded street", ct).WaitAsync(TimeSpan.FromSeconds(20), ct));
+    }
+
+    [Theory]
+    [InlineData(null, 0, 0, 0, 600)]
+    [InlineData("OpenAI", 0, 0, 1, 600)]
+    [InlineData("OpenAI", 6, 90, 6, 90)]
+    [InlineData("Bedrock", 3, 90, 3, 90)]
+    public void ImageModel_LimitsAnOpenAiServerToOnePhotoAtOnce(string provider, int parallel, int timeoutSeconds, int parallelUsed, int timeoutUsed)
+    {
+        var image = new AiOptions { TimeoutSeconds = 600, Image = new AiImageOptions { Provider = provider, Parallel = parallel, TimeoutSeconds = timeoutSeconds } }.ImageModel();
+
+        Assert.Equal((parallelUsed, timeoutUsed), (image.Parallel, image.TimeoutSeconds));
+    }
+
     /// <summary>The settings from before Ai:Image still choose Bedrock, and never name another provider's model.</summary>
     [Fact]
     public void ImageModel_FallsBackToTheOlderBedrockSettings()
@@ -385,11 +454,11 @@ public class OpenAiImageClientTests
         new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(answer), Encoding.UTF8, "application/json") };
 
     private AiImageRouter Router(AiOptions options, IHttpClientFactory factory) =>
-        new(options, new BedrockAiImageClient(options, _usage), new OpenAiImageClient(factory, options, _usage));
+        new(options, new BedrockAiImageClient(options, _usage), new OpenAiImageClient(factory, options, _usage), _turns);
 
-    private (IAiImageClient, Handler) Client(Func<HttpRequestMessage, HttpResponseMessage> answer, Action<AiImageOptions> change = null, int timeoutSeconds = 30)
+    private (IAiImageClient, Handler) Client(Func<HttpRequestMessage, HttpResponseMessage> answer, Action<AiImageOptions> change = null, int timeoutSeconds = 30, TimeSpan takes = default)
     {
-        var handler = new Handler(answer);
+        var handler = new Handler(answer, takes);
         var factory = Substitute.For<IHttpClientFactory>();
         factory.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(handler, disposeHandler: false));
         var image = new AiImageOptions { Provider = "OpenAI", BaseUrl = "http://images.local/v1/", ApiKey = "sk-local", ModelId = "flux" };
@@ -397,16 +466,34 @@ public class OpenAiImageClientTests
         return (Router(new AiOptions { Enabled = true, TimeoutSeconds = timeoutSeconds, Image = image }, factory), handler);
     }
 
-    private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
+    private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> answer, TimeSpan takes) : HttpMessageHandler
     {
+        private int _now;
+        private int _most;
+
+        /// <summary>The most requests that were waiting for an answer at once</summary>
+        public int MostAtOnce => _most;
+
         public List<(string Uri, string Authorization, string ApiKey, string Body)> Requests { get; } = new();
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
-            Requests.Add((request.RequestUri.AbsoluteUri, request.Headers.Authorization?.ToString(),
-                request.Headers.TryGetValues("api-key", out var keys) ? keys.Single() : null,
-                request.Content == null ? null : await request.Content.ReadAsStringAsync(ct)));
+            var body = request.Content == null ? null : await request.Content.ReadAsStringAsync(ct);
+            lock (Requests)
+                Requests.Add((request.RequestUri.AbsoluteUri, request.Headers.Authorization?.ToString(),
+                    request.Headers.TryGetValues("api-key", out var keys) ? keys.Single() : null, body));
+            var now = Interlocked.Increment(ref _now);
+            lock (Requests)
+                _most = Math.Max(_most, now);
+            try
+            {
+                await Task.Delay(takes, ct);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _now);
+            }
             var response = answer(request);
             // no answer is a server that never gives one
             if (response == null)

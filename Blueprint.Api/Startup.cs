@@ -259,6 +259,7 @@ public class Startup
         services.AddScoped<BedrockAiImageClient>();
         services.AddScoped<OpenAiImageClient>();
         services.AddScoped<IAiImageClient, AiImageRouter>();
+        services.AddSingleton<AiImageTurns>();
         services.AddScoped<PollySpeechClient>();
         services.AddScoped<OpenAiSpeechClient>();
         services.AddScoped<IAiSpeechClient, AiSpeechRouter>();

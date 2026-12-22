@@ -63,7 +63,9 @@ namespace Blueprint.Api.Infrastructure.Options
                 BaseUrl = image.BaseUrl?.Trim(),
                 ApiKey = image.ApiKey?.Trim(),
                 ApiVersion = image.ApiVersion?.Trim(),
-                Size = Pick(image.Size, AiImageOptions.DefaultSize)
+                Size = Pick(image.Size, AiImageOptions.DefaultSize),
+                Parallel = image.Parallel > 0 ? image.Parallel : bedrock ? 0 : 1,
+                TimeoutSeconds = image.TimeoutSeconds > 0 ? image.TimeoutSeconds : TimeoutSeconds
             };
         }
 
@@ -111,6 +113,11 @@ namespace Blueprint.Api.Infrastructure.Options
         public string ApiVersion { get; set; }
         // the width and height an OpenAI-style server is asked for
         public string Size { get; set; }
+        // the most photos asked for at once, by every planner on this instance of the API; the others wait their turn. 0 for the
+        // provider's default: one for an OpenAI-style server, since a self-hosted one makes one at a time, and no limit for Bedrock
+        public int Parallel { get; set; }
+        // how long one photo may take once its turn comes; 0 for Ai:TimeoutSeconds
+        public int TimeoutSeconds { get; set; }
 
         /// <summary>Whether a known provider has what it needs</summary>
         public bool IsComplete => !string.IsNullOrWhiteSpace(ModelId)

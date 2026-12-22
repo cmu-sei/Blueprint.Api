@@ -58,9 +58,9 @@ namespace Blueprint.Api.Services
             var client = _httpClientFactory.CreateClient(HttpClientName);
             // one limit for the whole photo: its retries, the waits between them, and its link
             client.Timeout = Timeout.InfiniteTimeSpan;
-            var deadline = DateTimeOffset.UtcNow.AddSeconds(_options.TimeoutSeconds);
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(model.TimeoutSeconds);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            limit.CancelAfter(TimeSpan.FromSeconds(_options.TimeoutSeconds));
+            limit.CancelAfter(TimeSpan.FromSeconds(model.TimeoutSeconds));
             client.MaxResponseContentBufferSize = MaxAnswerBytes;
             try
             {
@@ -69,7 +69,7 @@ namespace Blueprint.Api.Services
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
                 // the time limit, which callers would otherwise take for the planner's cancel
-                throw new InvalidOperationException($"The image server did not answer in {_options.TimeoutSeconds} seconds.");
+                throw new InvalidOperationException($"The image server did not answer in {model.TimeoutSeconds} seconds.");
             }
             catch (HttpRequestException ex)
             {

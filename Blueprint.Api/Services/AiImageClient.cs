@@ -30,9 +30,11 @@ namespace Blueprint.Api.Services
         private readonly AiOptions _options;
         private readonly BedrockAiImageClient _bedrock;
         private readonly OpenAiImageClient _openAi;
+        private readonly AiImageTurns _turns;
 
-        public AiImageRouter(AiOptions options, BedrockAiImageClient bedrock, OpenAiImageClient openAi)
+        public AiImageRouter(AiOptions options, BedrockAiImageClient bedrock, OpenAiImageClient openAi, AiImageTurns turns)
         {
+            _turns = turns;
             _options = options;
             _bedrock = bedrock;
             _openAi = openAi;
@@ -44,8 +46,46 @@ namespace Blueprint.Api.Services
         {
             if (!IsConfigured)
                 throw new InvalidOperationException("No image model is configured on this server.");
-            IAiImageClient client = _options.ImageModel().Provider == AiOptions.OpenAi ? _openAi : _bedrock;
-            return AiPhoto.Prepare(await client.PhotoAsync(scene, ct));
+            var model = _options.ImageModel();
+            IAiImageClient client = model.Provider == AiOptions.OpenAi ? _openAi : _bedrock;
+            string photo;
+            // the client's time limit starts once the photo has its turn, so waiting for one does not use it up
+            using (await _turns.WaitAsync(model.Parallel, ct))
+                photo = await client.PhotoAsync(scene, ct);
+            return AiPhoto.Prepare(photo);
+        }
+    }
+
+    /// <summary>
+    /// Holds the photos asked for at once to Ai:Image:Parallel, across every request to this instance of the API. A server that
+    /// makes one at a time would otherwise queue them itself, with each one's time limit running.
+    /// </summary>
+    public class AiImageTurns
+    {
+        private readonly object _lock = new();
+        private SemaphoreSlim _turns;
+        private int _limit;
+
+        /// <summary>Waits for a turn, which ends when the result is disposed; a limit of 0 is no limit</summary>
+        public async Task<IDisposable> WaitAsync(int limit, CancellationToken ct)
+        {
+            if (limit <= 0)
+                return null;
+            SemaphoreSlim turns;
+            lock (_lock)
+            {
+                // settings can change while the API runs; photos already waiting keep the limit they started with
+                if (_turns == null || _limit != limit)
+                    (_turns, _limit) = (new SemaphoreSlim(limit), limit);
+                turns = _turns;
+            }
+            await turns.WaitAsync(ct);
+            return new Turn(turns);
+        }
+
+        private sealed class Turn(SemaphoreSlim turns) : IDisposable
+        {
+            public void Dispose() => turns.Release();
         }
     }
 
@@ -86,7 +126,7 @@ namespace Blueprint.Api.Services
             var config = new AmazonBedrockRuntimeConfig
             {
                 RegionEndpoint = RegionEndpoint.GetBySystemName(model.Region),
-                Timeout = TimeSpan.FromSeconds(_options.TimeoutSeconds)
+                Timeout = TimeSpan.FromSeconds(model.TimeoutSeconds)
             };
             using var client = new AmazonBedrockRuntimeClient(config);
             var response = await client.InvokeModelAsync(new InvokeModelRequest

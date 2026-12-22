@@ -205,7 +205,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Creates a new MSEL from the specified existing MSEL
         /// <para />
-        /// Requires the CreateMsels permission. Unless the MSEL is a template, also requires a MSEL Role on it or the ViewMsels permission
+        /// Requires the CreateMsels permission. Unless the MSEL is a template or the user created it, also requires a MSEL Role on it together with a place in one of its Units, or the ViewMsels permission
         /// </remarks>
         /// <param name="id">The ID of the MSEL to be copied</param>
         /// <param name="ct"></param>

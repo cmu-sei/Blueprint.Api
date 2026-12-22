@@ -26,7 +26,8 @@ namespace Blueprint.Api.Tests.Controllers;
 /// <para />
 /// Three requirement helpers are asked here, one per method: listing a MSEL's pages asks
 /// <c>MselOwnerRequirement</c>, reading one page <c>MselViewRequirement</c>, and reading an
-/// <c>AllCanView</c> page <c>MselUserRequirement</c>, with no system permission consulted.
+/// <c>AllCanView</c> page <c>MselUserRequirement</c>, where the only system permission consulted is
+/// <c>CreateMsels</c>, on a template.
 /// </remarks>
 public class MselPageEndpointTests(DatabaseFixture fixture, BlueprintAppFactory factory)
     : ApiTestBase(fixture, factory), IClassFixture<BlueprintAppFactory>

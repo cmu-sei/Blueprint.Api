@@ -75,7 +75,7 @@ namespace Blueprint.Api.Services
                 throw new EntityNotFoundException<DataValueEntity>("DataValue not found: " + id);
 
             // an old value can join a template's Data Field to another MSEL's event, and then it is not the template's to show
-            var canViewTemplate = hasCreateMselsPermission &&
+            var canViewTemplate = !hasSystemPermission && hasCreateMselsPermission &&
                 await _context.ScenarioEvents.AnyAsync(se => se.Id == item.ScenarioEventId && se.MselId == item.DataField.MselId, ct);
             if (!hasSystemPermission && !await MselViewRequirement.IsMet(_user.GetId(), item.DataField.MselId, canViewTemplate, _context))
                 throw new ForbiddenException();

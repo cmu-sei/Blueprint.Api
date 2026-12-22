@@ -28,15 +28,9 @@ public class LimitContentDeveloperRoleMigrationTests(DatabaseFixture fixture) : 
     private static readonly SystemPermission[] New = [SystemPermission.CreateMsels];
     private static readonly SystemPermission[] Edited = [.. Old, SystemPermission.ManageUsers];
 
-    [Fact]
-    public async Task Up_limits_the_seeded_role()
-    {
-        Assert.Equal(New.Order(), await Cross(Old, revert: false));
-    }
-
     /// <summary>The Roles page can store the same permissions in another order.</summary>
     [Fact]
-    public async Task Up_limits_the_seeded_role_whatever_the_order()
+    public async Task Up_limits_the_seeded_role()
     {
         Assert.Equal(New.Order(), await Cross([.. Old.Reverse()], revert: false));
     }

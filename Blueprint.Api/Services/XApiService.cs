@@ -516,13 +516,6 @@ namespace Blueprint.Api.Services
 
         public async Task<bool> AssertCompetencyAsync(ViewModels.CompetencyAssertion assertion, bool hasSystemPermission, CancellationToken ct)
         {
-            if (!CanRecord())
-            {
-                return false;
-            }
-
-            EnsureAgentInitialized();
-
             var msel = await _context.Msels.FirstOrDefaultAsync(m => m.Id == assertion.MselId, ct);
             if (msel == null)
                 throw new EntityNotFoundException<MselEntity>($"MSEL {assertion.MselId} not found");
@@ -532,6 +525,15 @@ namespace Blueprint.Api.Services
                 !await MselOwnerRequirement.IsMet(_user.GetId(), msel.Id, _context) &&
                 !await EvaluatorRequirement.IsMet(_user.GetId(), msel.Id, _context))
                 throw new ForbiddenException();
+
+            // after the checks above, so a MSEL that is not there and a caller who may not assert are told so
+            // whether or not xAPI is on
+            if (!CanRecord())
+            {
+                return false;
+            }
+
+            EnsureAgentInitialized();
 
             // the learner is a member of the assessed team, so an assertion without a team names nobody
             if (!assertion.TeamId.HasValue || assertion.TeamId.Value == Guid.Empty)

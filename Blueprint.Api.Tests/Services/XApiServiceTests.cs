@@ -1000,6 +1000,22 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
         Assert.Equal(0, await QueuedCount());
     }
 
+    /// <summary>With xAPI off, a MSEL that is not there and a caller who may not assert are still refused.</summary>
+    [Fact]
+    public async Task AssertCompetency_WithXApiTurnedOff_StillChecksTheMselAndTheCaller()
+    {
+        var graph = await SeedAssertionGraph();
+        var service = Service(Options(enabled: false));
+
+        await Assert.ThrowsAsync<ForbiddenException>(
+            () => service.AssertCompetencyAsync(Assertion(graph), false, Ct));
+
+        var unknown = Assertion(graph);
+        unknown.MselId = Guid.NewGuid();
+        await Assert.ThrowsAsync<EntityNotFoundException<MselEntity>>(
+            () => service.AssertCompetencyAsync(unknown, true, Ct));
+    }
+
     // -------------------------------------------------------------------------------------------------
     // RecordCheckboxChangeAsync
     // -------------------------------------------------------------------------------------------------
@@ -1273,6 +1289,31 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
 
         Assert.Contains(status.ToString(), thrown.Message);
         Assert.Single(Log.At(LogLevel.Warning));
+    }
+
+    /// <summary>An LRS that does not answer in time is the same error as one that is down.</summary>
+    [Fact]
+    public async Task GetStatements_WhenTheLrsTimesOut_Throws()
+    {
+        var msel = TestData.Msel();
+        await Seed(msel);
+        using var release = new ManualResetEventSlim();
+        using var lrs = new FakeLrs(_ =>
+        {
+            release.Wait(TimeSpan.FromSeconds(30));
+            return new FakeLrs.Response("""{"statements":[]}""");
+        });
+
+        try
+        {
+            await Assert.ThrowsAsync<LrsUnavailableException>(
+                () => Service(Options(endpoint: lrs.Endpoint), lrsTimeout: TimeSpan.FromMilliseconds(200))
+                    .GetStatementsAsync(msel.Id, null, null, 100, null, true, Ct));
+        }
+        finally
+        {
+            release.Set();
+        }
     }
 
     /// <summary>A cancelled request stays a cancellation; it is not blamed on the LRS.</summary>
@@ -2008,19 +2049,20 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
     private XApiService Service(
         XApiOptions options = null,
         ClaimsPrincipal user = null,
-        ClientOptions clients = null) =>
+        ClientOptions clients = null,
+        TimeSpan? lrsTimeout = null) =>
         new(Db,
             user ?? Principal(UserId),
             options ?? Options(),
             new XApiQueueService(Db, NullLogger<XApiQueueService>.Instance),
             clients ?? Clients(),
-            new LoopbackHttpClientFactory(),
+            new LoopbackHttpClientFactory(lrsTimeout),
             Log);
 
     /// <summary>Real clients, since the LRS these tests query is a <see cref="FakeLrs"/> on loopback.</summary>
-    private sealed class LoopbackHttpClientFactory : IHttpClientFactory
+    private sealed class LoopbackHttpClientFactory(TimeSpan? timeout) : IHttpClientFactory
     {
-        public HttpClient CreateClient(string name) => new();
+        public HttpClient CreateClient(string name) => new() { Timeout = timeout ?? TimeSpan.FromSeconds(100) };
     }
 
     private async Task<int> QueuedCount()

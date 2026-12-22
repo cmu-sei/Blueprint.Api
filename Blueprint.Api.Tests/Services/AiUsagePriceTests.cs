@@ -20,8 +20,8 @@ public class AiUsagePriceTests
     {
         var prices = new Dictionary<string, AiPrice> { [key] = Sonnet };
 
-        Assert.Same(Sonnet, AiUsageService.PriceFor(prices, "us.anthropic.claude-sonnet-5-5"));
-        Assert.Null(AiUsageService.PriceFor(prices, "us.anthropic.claude-haiku-5-5"));
-        Assert.Null(AiUsageService.PriceFor(prices, null));
+        Assert.Same(Sonnet, AiPricing.PriceFor(prices, "us.anthropic.claude-sonnet-5-5"));
+        Assert.Null(AiPricing.PriceFor(prices, "us.anthropic.claude-haiku-5-5"));
+        Assert.Null(AiPricing.PriceFor(prices, null));
     }
 }

@@ -30,7 +30,7 @@ namespace Blueprint.Api.Controllers
         /// <summary> What building a MSEL with AI used, and an estimate of what it cost </summary>
         /// <remarks>
         /// Every call to an AI model made for the MSEL, including those made while it was a draft, in all and by operation.
-        /// The estimate uses the prices in the Ai:Prices setting, and is left out (null) unless the caller has ViewAICosts.
+        /// The estimate uses the Ai:Prices in effect when each call was made, and is left out (null) unless the caller has ViewAICosts.
         /// For the MSEL's owner, or with ViewMsels.
         /// </remarks>
         /// <param name="id"> The MSEL's ID </param>

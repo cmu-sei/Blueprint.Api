@@ -67,13 +67,15 @@ namespace Blueprint.Api.Services
         private readonly IServiceScopeFactory _scopeFactory;
         private readonly IAiUsageContext _context;
         private readonly ClaimsPrincipal _user;
+        private readonly AiOptions _aiOptions;
         private readonly ILogger<AiUsageRecorder> _logger;
 
-        public AiUsageRecorder(IServiceScopeFactory scopeFactory, IAiUsageContext context, IPrincipal user, ILogger<AiUsageRecorder> logger)
+        public AiUsageRecorder(IServiceScopeFactory scopeFactory, IAiUsageContext context, IPrincipal user, AiOptions aiOptions, ILogger<AiUsageRecorder> logger)
         {
             _scopeFactory = scopeFactory;
             _context = context;
             _user = user as ClaimsPrincipal;
+            _aiOptions = aiOptions;
             _logger = logger;
         }
 
@@ -100,6 +102,7 @@ namespace Blueprint.Api.Services
             usage.MselId = _context.MselId;
             usage.DraftId = _context.DraftId;
             usage.CreatedBy = UserId();
+            usage.EstimatedCostMicros = AiPricing.CostMicros(_aiOptions.Prices, usage);
             try
             {
                 using var scope = _scopeFactory.CreateScope();
@@ -162,13 +165,11 @@ namespace Blueprint.Api.Services
     public class AiUsageService : IAiUsageService
     {
         private readonly BlueprintContext _context;
-        private readonly AiOptions _aiOptions;
         private readonly ClaimsPrincipal _user;
 
-        public AiUsageService(BlueprintContext context, AiOptions aiOptions, IPrincipal user)
+        public AiUsageService(BlueprintContext context, IPrincipal user)
         {
             _context = context;
-            _aiOptions = aiOptions;
             _user = user as ClaimsPrincipal;
         }
 
@@ -180,7 +181,7 @@ namespace Blueprint.Api.Services
             var msel = await _context.Msels.AsNoTracking().Where(m => m.Id == mselId).Select(m => new { m.Id, m.Name }).SingleOrDefaultAsync(ct)
                 ?? throw new EntityNotFoundException<MselEntity>("MSEL not found with ID=" + mselId);
             var buckets = await Buckets(_context.AiUsages.Where(u => u.MselId == mselId), ct);
-            var summary = Summarize(msel.Id, msel.Name, buckets, _aiOptions.Prices);
+            var summary = Summarize(msel.Id, msel.Name, buckets);
             return includeCosts ? summary : WithoutCosts(summary);
         }
 
@@ -193,7 +194,7 @@ namespace Blueprint.Api.Services
             var ids = buckets.Select(b => b.MselId.Value).Distinct().ToList();
             var names = await _context.Msels.AsNoTracking().Where(m => ids.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.Name, ct);
             var summaries = buckets.GroupBy(b => b.MselId.Value)
-                .Select(g => Summarize(g.Key, names.GetValueOrDefault(g.Key), g.ToList(), _aiOptions.Prices))
+                .Select(g => Summarize(g.Key, names.GetValueOrDefault(g.Key), g.ToList()))
                 .OrderByDescending(s => s.EstimatedCostMicros ?? 0).ThenByDescending(s => s.InputTokens + s.OutputTokens)
                 .ToList();
             // ranked by cost above, but a caller without ViewAICosts must not read the cost off the order, so rank by tokens
@@ -225,24 +226,9 @@ namespace Blueprint.Api.Services
         }
 
         /// <summary>
-        /// A model's price. Environment variable names can't hold a model id's dots or hyphens, so a price keyed
-        /// us_anthropic_claude_sonnet_5_5 is the price of us.anthropic.claude-sonnet-5-5.
-        /// </summary>
-        public static AiPrice PriceFor(IReadOnlyDictionary<string, AiPrice> prices, string model)
-        {
-            if (string.IsNullOrEmpty(model))
-                return null;
-            if (prices.TryGetValue(model, out var price))
-                return price;
-            static string Letters(string s) => new string(s.Where(char.IsLetterOrDigit).ToArray());
-            var key = Letters(model);
-            return prices.FirstOrDefault(p => Letters(p.Key).Equals(key, StringComparison.OrdinalIgnoreCase)).Value;
-        }
-
-        /// <summary>
         /// The calls of a query totalled in the database, one bucket per MSEL, operation and model, so a usage read loads one
-        /// row per model an operation used instead of every call ever recorded. A price is linear in each count, so a bucket
-        /// prices the same as its calls one by one.
+        /// row per model an operation used instead of every call ever recorded. Each call carries the cost it
+        /// was recorded with.
         /// </summary>
         private static Task<List<AiUsageBucket>> Buckets(IQueryable<AiUsageEntity> query, CancellationToken ct) =>
             query.AsNoTracking()
@@ -259,38 +245,19 @@ namespace Blueprint.Api.Services
                     CacheReadTokens = g.Sum(u => (long)u.CacheReadTokens),
                     CacheWriteTokens = g.Sum(u => (long)u.CacheWriteTokens),
                     Images = g.Sum(u => (long)u.Images),
+                    Priced = g.Count(u => u.EstimatedCostMicros != null),
+                    EstimatedCostMicros = g.Sum(u => u.EstimatedCostMicros ?? 0),
                     FirstCall = g.Min(u => u.DateCreated),
                     LastCall = g.Max(u => u.DateCreated)
                 })
                 .ToListAsync(ct);
 
-        /// <summary>Totals for a MSEL's buckets, by operation, with a cost estimate of the buckets whose models have a price</summary>
-        private static AiUsageSummary Summarize(Guid mselId, string mselName, List<AiUsageBucket> rows, IReadOnlyDictionary<string, AiPrice> prices)
+        /// <summary>Totals for a MSEL's buckets, by operation, with a cost estimate of the calls whose models had a price when they were made</summary>
+        private static AiUsageSummary Summarize(Guid mselId, string mselName, List<AiUsageBucket> rows)
         {
-            long? Cost(IEnumerable<AiUsageBucket> calls)
-            {
-                decimal total = 0;
-                var priced = false;
-                foreach (var call in calls)
-                {
-                    // what has no price is left out of the estimate, and named in Unpriced
-                    if (PriceFor(prices, call.Model) is not AiPrice price)
-                        continue;
-                    priced = true;
-                    // a speech request's input is the characters it voiced
-                    if (call.Operation == AiUsageRecorder.Audio)
-                    {
-                        total += call.InputTokens * price.PerMillionCharacters / 1_000_000m;
-                        continue;
-                    }
-                    total += call.InputTokens * price.InputPerMillion / 1_000_000m
-                        + call.OutputTokens * price.OutputPerMillion / 1_000_000m
-                        + call.CacheReadTokens * price.CacheReadPerMillion / 1_000_000m
-                        + call.CacheWriteTokens * price.CacheWritePerMillion / 1_000_000m
-                        + call.Images * price.PerImage;
-                }
-                return priced ? (long)Math.Round(total * 1_000_000m) : null;
-            }
+            // the priced calls' total; no estimate, rather than zero, when none had a price
+            static long? Cost(List<AiUsageBucket> calls) =>
+                calls.Any(c => c.Priced > 0) ? calls.Sum(c => c.EstimatedCostMicros) : null;
             AiUsageTotals Totals(string name, List<AiUsageBucket> calls) => new()
             {
                 Name = name,
@@ -319,7 +286,7 @@ namespace Blueprint.Api.Services
                 Images = all.Images,
                 Characters = all.Characters,
                 EstimatedCostMicros = all.EstimatedCostMicros,
-                Unpriced = rows.Select(r => r.Model).Where(m => m != null && PriceFor(prices, m) == null).Distinct().Order().ToList(),
+                Unpriced = rows.Where(r => r.Model != null && r.Priced < r.Calls).Select(r => r.Model).Distinct().Order().ToList(),
                 FirstCall = rows.Count > 0 ? rows.Min(r => r.FirstCall) : null,
                 LastCall = rows.Count > 0 ? rows.Max(r => r.LastCall) : null,
                 ByOperation = rows.GroupBy(r => r.Operation ?? "other").OrderBy(g => g.Key).Select(g => Totals(g.Key, g.ToList())).ToList()
@@ -339,6 +306,9 @@ namespace Blueprint.Api.Services
             public long CacheReadTokens { get; set; }
             public long CacheWriteTokens { get; set; }
             public long Images { get; set; }
+            /// <summary>The calls recorded with a cost; the rest were made while the model had no price</summary>
+            public int Priced { get; set; }
+            public long EstimatedCostMicros { get; set; }
             public DateTime FirstCall { get; set; }
             public DateTime LastCall { get; set; }
         }

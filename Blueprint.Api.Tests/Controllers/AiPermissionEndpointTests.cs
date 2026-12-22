@@ -101,7 +101,7 @@ public class AiPermissionEndpointTests(DatabaseFixture fixture, AiEnabledFactory
     public async Task GetByMsel_WithoutViewAICosts_LeavesTheCostsOut()
     {
         var msel = TestData.Msel();
-        await Seed(msel, Usage(msel.Id, "draft", "test-model", 1000, 1000), Usage(msel.Id, "assist", "other-model", 1000, 1000));
+        await Seed(msel, Usage(msel.Id, "draft", "test-model", 1000, 1000, cost: 12_000), Usage(msel.Id, "assist", "other-model", 1000, 1000));
         var owner = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
 
         var summary = await Read<AiUsageSummary>(await Client(owner).GetAsync($"api/msels/{msel.Id}/ai-usage", Ct));
@@ -118,12 +118,11 @@ public class AiPermissionEndpointTests(DatabaseFixture fixture, AiEnabledFactory
     public async Task GetByMsel_WithViewAICosts_ShowsTheCosts()
     {
         var msel = TestData.Msel();
-        await Seed(msel, Usage(msel.Id, "draft", "test-model", 1000, 1000));
+        await Seed(msel, Usage(msel.Id, "draft", "test-model", 1000, 1000, cost: 12_000));
         var auditor = await Actor().WithSystemPermissions(SystemPermission.ViewMsels, SystemPermission.ViewAICosts).SeedAsync();
 
         var summary = await Read<AiUsageSummary>(await Client(auditor).GetAsync($"api/msels/{msel.Id}/ai-usage", Ct));
 
-        // 1,000 tokens in at $2 and 1,000 out at $10 a million
         Assert.Equal(12_000, summary.EstimatedCostMicros);
     }
 
@@ -135,8 +134,8 @@ public class AiPermissionEndpointTests(DatabaseFixture fixture, AiEnabledFactory
         var dear = TestData.Msel();
         // the pricier MSEL used fewer tokens, so a cost ranking would put it first
         await Seed(cheap, dear,
-            Usage(cheap.Id, "draft", "test-model", 5000, 500),
-            Usage(dear.Id, "photo", "test-image", images: 20));
+            Usage(cheap.Id, "draft", "test-model", 5000, 500, cost: 15_000),
+            Usage(dear.Id, "photo", "test-image", images: 20, cost: 800_000));
         var viewer = await Actor().WithSystemPermissions(SystemPermission.ViewMsels).SeedAsync();
 
         var all = await Read<List<AiUsageSummary>>(await Client(viewer).GetAsync("api/ai-usage", Ct));
@@ -146,7 +145,7 @@ public class AiPermissionEndpointTests(DatabaseFixture fixture, AiEnabledFactory
         Assert.Equal([cheap.Id, dear.Id], mine.Select(s => s.MselId));
     }
 
-    private static AiUsageEntity Usage(Guid mselId, string operation, string model, int input = 0, int output = 0, int images = 0) => new()
+    private static AiUsageEntity Usage(Guid mselId, string operation, string model, int input = 0, int output = 0, int images = 0, long? cost = null) => new()
     {
         Id = Guid.NewGuid(),
         MselId = mselId,
@@ -155,6 +154,7 @@ public class AiPermissionEndpointTests(DatabaseFixture fixture, AiEnabledFactory
         InputTokens = input,
         OutputTokens = output,
         Images = images,
+        EstimatedCostMicros = cost,
         DateCreated = DateTime.UtcNow,
         CreatedBy = Guid.NewGuid()
     };

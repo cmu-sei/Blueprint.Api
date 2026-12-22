@@ -60,6 +60,10 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("draft_id");
 
+                    b.Property<long?>("EstimatedCostMicros")
+                        .HasColumnType("bigint")
+                        .HasColumnName("estimated_cost_micros");
+
                     b.Property<int>("Images")
                         .HasColumnType("integer")
                         .HasColumnName("images");

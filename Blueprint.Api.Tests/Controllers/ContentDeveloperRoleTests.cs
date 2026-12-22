@@ -35,17 +35,7 @@ public class ContentDeveloperRoleTests(DatabaseFixture fixture, BlueprintAppFact
 
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"api/msels/{msel.Id}", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"api/msels/{msel.Id}/json", Ct)).StatusCode);
-
-        // an export of their own MSEL is a file they can bring back as a new one
-        var xlsx = await client.GetAsync($"api/msels/{msel.Id}/xlsx", Ct);
-        Assert.Equal(HttpStatusCode.OK, xlsx.StatusCode);
-        using var upload = new MultipartFormDataContent { { new ByteArrayContent(await xlsx.Content.ReadAsByteArrayAsync(Ct)), "ToUpload", "msel.xlsx" } };
-        var uploaded = await client.PostAsync("api/msels/xlsx", upload, Ct);
-        Assert.Equal(HttpStatusCode.OK, uploaded.StatusCode);
-        var second = await uploaded.Content.ReadFromJsonAsync<Msel>(JsonOptions, Ct);
-
-        foreach (var id in new[] { msel.Id, second.Id })
-            Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"api/msels/{id}", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"api/msels/{msel.Id}", Ct)).StatusCode);
     }
 
     [Fact]

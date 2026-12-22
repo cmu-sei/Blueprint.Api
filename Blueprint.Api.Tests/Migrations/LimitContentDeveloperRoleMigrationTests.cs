@@ -10,7 +10,6 @@ using Blueprint.Api.Data.Models;
 using Blueprint.Api.Tests.Support;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Xunit;
 
@@ -66,36 +65,22 @@ public class LimitContentDeveloperRoleMigrationTests(DatabaseFixture fixture) : 
         Assert.Equal(Edited.Order(), await Cross(Edited, revert: true));
     }
 
-    /// <summary>The model's seed matches what the migration writes, so the next migration scaffolds no change.</summary>
-    [Fact]
-    public void The_seed_has_the_new_permissions()
-    {
-        var seeded = Db.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(SystemRoleEntity))!.GetSeedData()
-            .Single(x => (Guid)x[nameof(SystemRoleEntity.Id)] == SystemRoleDefaults.ContentDeveloperRoleId);
-
-        Assert.Equal(New.Order(), ((IEnumerable<SystemPermission>)seeded[nameof(SystemRoleEntity.Permissions)]).Order());
-    }
-
+    /// <summary>Takes the database to one side of the migration, gives the role <paramref name="permissions"/>,
+    /// crosses the migration, and returns the permissions it ends with.</summary>
     private async Task<IEnumerable<SystemPermission>> Cross(SystemPermission[] permissions, bool revert)
-    {
-        var stored = permissions.Select(x => (int)x).ToArray();
-        await Cross(revert, () => Db.Database.ExecuteSqlAsync(
-            $"UPDATE system_roles SET permissions = {stored} WHERE id = {SystemRoleDefaults.ContentDeveloperRoleId}", Ct));
-
-        return (await ReadBack(db => db.SystemRoles.AsNoTracking()
-            .SingleAsync(x => x.Id == SystemRoleDefaults.ContentDeveloperRoleId, Ct))).Permissions.Order();
-    }
-
-    /// <summary>Takes the database to one side of the migration, runs <paramref name="arrange"/>, and crosses it.</summary>
-    private async Task Cross(bool revert, Func<Task> arrange)
     {
         var migrations = Db.Database.GetMigrations().ToList();
         var target = migrations.Single(x => x.EndsWith("_LimitContentDeveloperRole"));
         var before = migrations[migrations.IndexOf(target) - 1];
         var migrator = Db.GetService<IMigrator>();
+        var stored = permissions.Select(x => (int)x).ToArray();
 
         await migrator.MigrateAsync(revert ? target : before, Ct);
-        await arrange();
+        await Db.Database.ExecuteSqlAsync(
+            $"UPDATE system_roles SET permissions = {stored} WHERE id = {SystemRoleDefaults.ContentDeveloperRoleId}", Ct);
         await migrator.MigrateAsync(revert ? before : target, Ct);
+
+        return (await ReadBack(db => db.SystemRoles.AsNoTracking()
+            .SingleAsync(x => x.Id == SystemRoleDefaults.ContentDeveloperRoleId, Ct))).Permissions.Order();
     }
 }

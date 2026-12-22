@@ -102,7 +102,7 @@ Higher concurrency improves MSEL push performance but consumes more database con
 * ViewUsers, ViewRoles, ViewGroups
 * ViewCompetencyFrameworks, ViewPlayerApplications
 
-The seed gives Observer every Permission whose name starts with `View`.
+The seed gives Observer every Permission whose name starts with `View`, except `ViewAiCosts`.
 
 ## MSEL-Specific Roles
 

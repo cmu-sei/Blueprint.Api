@@ -310,6 +310,9 @@ namespace Blueprint.Api.Services
                 injectTypeIds[dataField.Id] = catalog.InjectTypeId;
             foreach (var inject in injects)
             {
+                // the inject's type can have lost a field since the export
+                if (inject.DataValues.Any(m => !string.IsNullOrEmpty(m.Value) && !injectTypeIds.ContainsKey(m.DataFieldId)))
+                    throw new BadRequestException("The inject '" + inject.Name + "' has a value for a Data Field that is not on this installation");
                 inject.DataValues = inject.DataValues
                     .Where(m => injectTypeIds.GetValueOrDefault(m.DataFieldId) == inject.InjectTypeId)
                     .ToList();

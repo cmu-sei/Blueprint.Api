@@ -565,6 +565,33 @@ public class CatalogEndpointTests(DatabaseFixture fixture, BlueprintAppFactory f
             Assert.Empty(injects);
     }
 
+    /// <summary>An inject keeps its own type, which has lost a field since the export. Only a filled-in value of it matters.</summary>
+    [Theory]
+    [InlineData(null, HttpStatusCode.OK)]
+    [InlineData("would be lost", HttpStatusCode.BadRequest)]
+    public async Task UploadJson_WithAnInjectWhoseOwnTypeLostAField(string value, HttpStatusCode expected)
+    {
+        var actor = await Actor().WithSystemPermissions(SystemPermission.ManageCatalogs).SeedAsync();
+        var here = TestData.InjectType();
+        var otherType = TestData.InjectType();
+        await Seed(here, otherType);
+        var inject = TestData.Inject(otherType.Id);
+        inject.DataValues.Add(TestData.DataValueOnInject(Guid.NewGuid(), inject.Id, value));
+
+        var response = await UploadJson(Client(actor), ToFile(CatalogOf(new InjectTypeEntity { Id = here.Id, Name = here.Name }, inject)));
+
+        Assert.Equal(expected, response.StatusCode);
+        var injects = await ReadBack(rb => rb.Injects.Include(x => x.DataValues).ToListAsync(Ct));
+        if (expected == HttpStatusCode.OK)
+        {
+            var stored = Assert.Single(injects);
+            Assert.Equal(otherType.Id, stored.InjectTypeId);
+            Assert.Empty(stored.DataValues);
+        }
+        else
+            Assert.Empty(injects);
+    }
+
     private static CatalogEntity CatalogOf(InjectTypeEntity injectType, InjectEntity inject)
     {
         var catalog = TestData.Catalog(injectType.Id);

@@ -210,7 +210,10 @@ namespace Blueprint.Api.Services
             if (existingInjectType != null)
             {
                 var usedDataFieldIds = catalogEntity.CatalogInjects.Where(m => m.Inject != null)
-                    .SelectMany(m => m.Inject.DataValues).Select(m => m.DataFieldId).ToHashSet();
+                    .SelectMany(m => m.Inject.DataValues)
+                    // an inject has a value row for every field, blank ones included
+                    .Where(m => !string.IsNullOrEmpty(m.Value))
+                    .Select(m => m.DataFieldId).ToHashSet();
                 var isSameType = existingInjectType.Id == catalogEntity.InjectTypeId;
                 var missingDataFields = "";
                 // match each data field to one of its own, because a type can have several of the same name

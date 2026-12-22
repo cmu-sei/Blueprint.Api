@@ -521,9 +521,12 @@ public class CatalogEndpointTests(DatabaseFixture fixture, BlueprintAppFactory f
         var injectType = new InjectTypeEntity { Id = here.Id, Name = here.Name };
         var dataField = TestData.DataField(injectTypeId: here.Id, name: "Notes");
         injectType.DataFields.Add(dataField);
-        injectType.DataFields.Add(TestData.DataField(injectTypeId: here.Id, name: "Never filled in"));
+        var blankField = TestData.DataField(injectTypeId: here.Id, name: "Never filled in");
+        injectType.DataFields.Add(blankField);
         var inject = TestData.Inject(here.Id);
         inject.DataValues.Add(TestData.DataValueOnInject(dataField.Id, inject.Id, "kept"));
+        // a real export has a blank row for a field nobody filled in
+        inject.DataValues.Add(TestData.DataValueOnInject(blankField.Id, inject.Id, null));
 
         var response = await UploadJson(Client(actor), ToFile(CatalogOf(injectType, inject)));
 
@@ -532,7 +535,12 @@ public class CatalogEndpointTests(DatabaseFixture fixture, BlueprintAppFactory f
         if (expected == HttpStatusCode.OK)
             Assert.Equal((fieldHere.Id, "kept"), values.Select(x => (x.DataFieldId, x.Value)).Single());
         else
+        {
             Assert.Empty(values);
+            var problem = await response.Content.ReadAsStringAsync(Ct);
+            Assert.Contains("Notes", problem);
+            Assert.DoesNotContain("Never filled in", problem);
+        }
     }
 
     /// <summary>An inject of a type that isn't here takes the catalog's type, unless it has values that would be lost.</summary>

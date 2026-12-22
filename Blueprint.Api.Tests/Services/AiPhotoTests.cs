@@ -48,6 +48,36 @@ public class AiPhotoTests
     }
 
     [Theory]
+    [InlineData(SKEncodedImageFormat.Png)]
+    [InlineData(SKEncodedImageFormat.Jpeg)]
+    [InlineData(SKEncodedImageFormat.Webp)]
+    public void Prepare_OfAPictureCutShort_SaysSo(SKEncodedImageFormat format)
+    {
+        // noise, so the picture's data runs the length of the file
+        using var noise = new SKBitmap(320, 180);
+        var random = new Random(1);
+        for (var y = 0; y < noise.Height; y++)
+            for (var x = 0; x < noise.Width; x++)
+                noise.SetPixel(x, y, new SKColor((uint)random.Next() | 0xFF000000));
+        using var data = noise.Encode(format, 90);
+        var whole = data.ToArray();
+        Assert.StartsWith("data:image/jpeg", AiPhoto.Prepare("data:image/png;base64," + Convert.ToBase64String(whole)));
+
+        var error = Assert.Throws<InvalidOperationException>(() => AiPhoto.Prepare("data:image/png;base64," + Convert.ToBase64String(whole[..(whole.Length / 2)])));
+
+        Assert.Equal("The image model's answer is not a picture that can be read.", error.Message);
+    }
+
+    /// <summary>A small file can declare a picture that takes gigabytes to decode.</summary>
+    [Fact]
+    public void Prepare_OfAHugePicture_RefusesIt()
+    {
+        var error = Assert.Throws<InvalidOperationException>(() => AiPhoto.Prepare(TestPhoto.DataUri(8000, 5001, SKEncodedImageFormat.Png)));
+
+        Assert.Equal("The image model's picture is too large (8000 by 5001).", error.Message);
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("nothing")]
     [InlineData("data:image/png;base64,not base64")]

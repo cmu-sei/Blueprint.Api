@@ -14,6 +14,8 @@ namespace Blueprint.Api.Services
     {
         public const int MaxWidth = 1280;
         public const int Quality = 80;
+        // well past what image models make; the memory a picture takes is by its pixels, whatever its file's size
+        private const long MaxPixels = 40_000_000;
 
         /// <summary>The photo, cropped about its middle to 16:9 and at most 1280 pixels wide, as a JPEG data URI</summary>
         public static string Prepare(string dataUri)
@@ -36,7 +38,14 @@ namespace Blueprint.Api.Services
         private static byte[] Prepare(byte[] data)
         {
             using var encoded = SKData.CreateCopy(data);
-            using var photo = SKImage.FromEncodedData(encoded) ?? throw Unreadable();
+            using var codec = SKCodec.Create(encoded) ?? throw Unreadable();
+            if ((long)codec.Info.Width * codec.Info.Height > MaxPixels)
+                throw new InvalidOperationException($"The image model's picture is too large ({codec.Info.Width} by {codec.Info.Height}).");
+            // decoded here and not while drawing, where a picture cut short would leave blank rows and no error
+            using var bitmap = new SKBitmap(new SKImageInfo(codec.Info.Width, codec.Info.Height));
+            if (codec.GetPixels(bitmap.Info, bitmap.GetPixels()) != SKCodecResult.Success)
+                throw Unreadable();
+            using var photo = SKImage.FromBitmap(bitmap);
             // the largest 16:9 part of the photo
             var width = Math.Min(photo.Width, photo.Height * 16f / 9);
             var height = width * 9 / 16;

@@ -12,6 +12,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Blueprint.Api.Data.Enumerations;
 using Blueprint.Api.Data.Models;
+using Blueprint.Api.Infrastructure.Options;
 using Blueprint.Api.Services;
 using Blueprint.Api.Tests.Support;
 using Blueprint.Api.ViewModels;
@@ -64,7 +65,9 @@ public sealed class LiveAiHttpClientFactory(HttpMessageHandler stub) : IHttpClie
 {
     private readonly StubHttpClientFactory _stub = new(stub);
 
-    public HttpClient CreateClient(string name) => name == nameof(OpenAiModelClient) || name.StartsWith("ai-", StringComparison.Ordinal) ? new HttpClient() : _stub.CreateClient(name);
+    public HttpClient CreateClient(string name) => name == OpenAiImageClient.HttpClientName ? new HttpClient(OpenAiImageClient.CreateHandler())
+        : name == nameof(OpenAiModelClient) || name.StartsWith("ai-", StringComparison.Ordinal) ? new HttpClient()
+        : _stub.CreateClient(name);
 }
 
 /// <summary>Appends each warning and error, and the AI client's information, to one file</summary>
@@ -186,6 +189,16 @@ public class MselBuildLiveTests(DatabaseFixture fixture, LiveBedrockFactory fact
             await System.IO.File.WriteAllTextAsync(path, report.ToString(), Ct);
         Assert.All(results, r => Assert.True(r.Item2, report.ToString()));
         Assert.True(msel.Cards.Count > 1, report.ToString());
+        using (var scope = factory.Services.CreateScope())
+        {
+            var ai = scope.ServiceProvider.GetRequiredService<AiOptions>();
+            if (ai.ImageModel().IsComplete)
+            {
+                // the build makes the MSEL's picture wherever it has an image model
+                Assert.Equal("image/jpeg", (await db.MselImages.SingleAsync(i => i.MselId == mselId, Ct)).ContentType);
+                Assert.Contains(usage, u => u.Model == ai.ImageModel().ModelId && u.Images == 1);
+            }
+        }
         Assert.NotEmpty(msel.CiteActions);
         Assert.NotEmpty(msel.CiteDuties);
         Assert.False(string.IsNullOrWhiteSpace(msel.Language), report.ToString());

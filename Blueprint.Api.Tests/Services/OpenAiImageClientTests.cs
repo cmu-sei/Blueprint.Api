@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -105,6 +106,9 @@ public class OpenAiImageClientTests
     [InlineData(400, """{"error":{"code":"contentFilter","message":"Blocked."}}""", "The image model made no photo (contentFilter).")]
     [InlineData(500, """{"error":{"code":500,"message":"out of memory"}}""", "The image server answered 500: out of memory")]
     [InlineData(404, """{"error":"model not found"}""", "The image server answered 404: model not found")]
+    [InlineData(400, """{"error":{"message":"key sk-local cannot use flux"}}""", "The image server answered 400: key *** cannot use flux")]
+    [InlineData(401, """{"error":{"message":"Incorrect API key provided: sk-local"}}""", "The image server refused the key (401). Check Ai:Image:ApiKey.")]
+    [InlineData(429, """{"error":{"code":"insufficient_quota","message":"You exceeded your quota."}}""", "The image server answered 429: You exceeded your quota.")]
     [InlineData(502, "Bad Gateway", "The image server answered 502: Bad Gateway")]
     public async Task Photo_WhenTheServerDeclinesOrFails_SaysWhy(int status, string answer, string message)
     {
@@ -129,6 +133,65 @@ public class OpenAiImageClientTests
 
         Assert.Equal(message, error.Message);
         Assert.Single(handler.Requests);
+        // only a photo that was made is counted, even where its link cannot be read
+        await _usage.Received(answer.Contains("file:") ? 1 : 0).RecordAsync(Arg.Any<string>(), Arg.Any<JsonElement>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>A link may redirect to storage, which never gets the key; one that goes on redirecting is given up on.</summary>
+    [Fact]
+    public async Task Photo_OfALinkThatRedirects_FollowsItWithoutTheKey()
+    {
+        static HttpResponseMessage To(string url) => new(HttpStatusCode.Found) { Headers = { Location = new Uri(url, UriKind.RelativeOrAbsolute) } };
+        var (client, handler) = Client(r => r.Method == HttpMethod.Post ? Json(new { data = new[] { new { url = "/short/1" } } })
+            : r.RequestUri.Host == "images.local" ? To("https://storage.example.com/1.png")
+            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Png) });
+
+        AssertKeptPhoto(await client.PhotoAsync("A flooded street", TestContext.Current.CancellationToken));
+
+        Assert.Equal([("http://images.local/short/1", "Bearer sk-local"), ("https://storage.example.com/1.png", null)],
+            handler.Requests.Skip(1).Select(r => (r.Uri, r.Authorization)));
+
+        var (looping, loopHandler) = Client(r => r.Method == HttpMethod.Post ? Json(new { data = new[] { new { url = "/short/1" } } }) : To("/short/1"));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => looping.PhotoAsync("A flooded street", TestContext.Current.CancellationToken));
+        Assert.Equal("The image server made a photo, but its link answered 302.", error.Message);
+        Assert.Equal(5, loopHandler.Requests.Count);
+    }
+
+    /// <summary>A server over its limit is asked again when it says to, three times at most.</summary>
+    [Theory]
+    [InlineData(2, HttpStatusCode.TooManyRequests, true)]
+    [InlineData(3, HttpStatusCode.ServiceUnavailable, true)]
+    [InlineData(4, HttpStatusCode.TooManyRequests, false)]
+    public async Task Photo_WhenTheServerIsBusy_AsksAgain(int busyAnswers, HttpStatusCode status, bool made)
+    {
+        var asked = 0;
+        var (client, handler) = Client(_ => ++asked <= busyAnswers
+            ? new HttpResponseMessage(status) { Content = new StringContent("busy"), Headers = { RetryAfter = new RetryConditionHeaderValue(TimeSpan.Zero) } }
+            : Json(new { data = new[] { new { b64_json = Convert.ToBase64String(Png) } } }));
+
+        if (made)
+            AssertKeptPhoto(await client.PhotoAsync("A flooded street", TestContext.Current.CancellationToken));
+        else
+            Assert.Equal("The image server answered 429: busy", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                client.PhotoAsync("A flooded street", TestContext.Current.CancellationToken))).Message);
+
+        Assert.Equal(made ? busyAnswers + 1 : 4, handler.Requests.Count);
+        await _usage.Received(made ? 1 : 0).RecordAsync("flux", Arg.Any<JsonElement>(), 1, Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("images.local:8080/v1")]
+    [InlineData("not an address")]
+    [InlineData("http://127.0.0.1:1/v1")]
+    public async Task Photo_WhenTheServerCannotBeReached_NamesTheSetting(string baseUrl)
+    {
+        var options = new AiOptions { Enabled = true, Image = new AiImageOptions { Provider = "OpenAI", ModelId = "flux", BaseUrl = baseUrl } };
+        var factory = Substitute.For<IHttpClientFactory>();
+        factory.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(OpenAiImageClient.CreateHandler()));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Router(options, factory).PhotoAsync("A flooded street", TestContext.Current.CancellationToken));
+
+        Assert.Equal("The image server could not be reached. Check Ai:Image:BaseUrl.", error.Message);
     }
 
     /// <summary>
@@ -138,10 +201,10 @@ public class OpenAiImageClientTests
     [Fact]
     public async Task Photo_WhenTheServerIsSlow_IsAnErrorAndNotACancel()
     {
-        var (client, _) = Client(_ => throw new TaskCanceledException());
+        var (client, _) = Client(_ => null, timeoutSeconds: 1);
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => client.PhotoAsync("A flooded street", TestContext.Current.CancellationToken));
-        Assert.Equal("The image server did not answer in 30 seconds.", error.Message);
+        Assert.Equal("The image server did not answer in 1 seconds.", error.Message);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.PhotoAsync("A flooded street", new CancellationToken(true)));
     }
@@ -172,7 +235,7 @@ public class OpenAiImageClientTests
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Router(options, provider.GetRequiredService<IHttpClientFactory>()).PhotoAsync("A flooded street", ct));
 
-        Assert.StartsWith("The image server answered 307", error.Message);
+        Assert.Equal("The image server answered 307, a redirect, which is not followed. Check Ai:Image:BaseUrl.", error.Message);
         Assert.Equal(0, reached);
 
         static async Task<WebApplication> Serve(RequestDelegate answer, CancellationToken ct)
@@ -244,7 +307,7 @@ public class OpenAiImageClientTests
                 : new AiImageOptions { ModelId = Env("BEDROCK_IMAGE_MODEL"), Region = Env("BEDROCK_IMAGE_REGION") }
         };
         var factory = Substitute.For<IHttpClientFactory>();
-        factory.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient());
+        factory.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(OpenAiImageClient.CreateHandler()));
 
         var photo = await Router(options, factory).PhotoAsync("Utility crews restore power at a substation after a storm.", TestContext.Current.CancellationToken);
 
@@ -267,14 +330,14 @@ public class OpenAiImageClientTests
     private AiImageRouter Router(AiOptions options, IHttpClientFactory factory) =>
         new(options, new BedrockAiImageClient(options, _usage), new OpenAiImageClient(factory, options, _usage));
 
-    private (IAiImageClient, Handler) Client(Func<HttpRequestMessage, HttpResponseMessage> answer, Action<AiImageOptions> change = null)
+    private (IAiImageClient, Handler) Client(Func<HttpRequestMessage, HttpResponseMessage> answer, Action<AiImageOptions> change = null, int timeoutSeconds = 30)
     {
         var handler = new Handler(answer);
         var factory = Substitute.For<IHttpClientFactory>();
         factory.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(handler, disposeHandler: false));
         var image = new AiImageOptions { Provider = "OpenAI", BaseUrl = "http://images.local/v1/", ApiKey = "sk-local", ModelId = "flux" };
         change?.Invoke(image);
-        return (Router(new AiOptions { Enabled = true, TimeoutSeconds = 30, Image = image }, factory), handler);
+        return (Router(new AiOptions { Enabled = true, TimeoutSeconds = timeoutSeconds, Image = image }, factory), handler);
     }
 
     private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
@@ -287,7 +350,11 @@ public class OpenAiImageClientTests
             Requests.Add((request.RequestUri.AbsoluteUri, request.Headers.Authorization?.ToString(),
                 request.Headers.TryGetValues("api-key", out var keys) ? keys.Single() : null,
                 request.Content == null ? null : await request.Content.ReadAsStringAsync(ct)));
-            return answer(request);
+            var response = answer(request);
+            // no answer is a server that never gives one
+            if (response == null)
+                await Task.Delay(Timeout.Infinite, ct);
+            return response;
         }
     }
 }

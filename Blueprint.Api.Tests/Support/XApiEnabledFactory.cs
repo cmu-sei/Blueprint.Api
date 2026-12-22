@@ -26,9 +26,9 @@ namespace Blueprint.Api.Tests.Support;
 /// alternative is a fixture whose behaviour depends on which test ran first.
 /// </para>
 /// <para>
-/// <c>Endpoint</c> points at <see cref="UnreachableLrs"/> - a port nothing listens on, on loopback - so
-/// every outbound call fails immediately with connection refused rather than reaching a real LRS or
-/// waiting out a timeout. Only <c>GetStatementsAsync</c> makes one: everything else hands its statement
+/// The LRS is reached through <c>IHttpClientFactory</c>, so a query goes to the base factory's
+/// <c>OutboundHttp</c>, where a test arranges the answer; <see cref="UnreachableLrs"/> is only the address it
+/// is sent to. Only <c>GetStatementsAsync</c> makes one: everything else hands its statement
 /// to <c>XApiQueueService</c>, and the background service that would drain the queue is removed with the
 /// rest of the hosted services by the base factory.
 /// </para>
@@ -45,14 +45,12 @@ public class XApiEnabledFactory(DatabaseFixture database, IMessageSink diagnosti
     public const string UnreachableLrs = "http://127.0.0.1:1/xapi";
 
     /// <summary>
-    /// Must end in a slash. <c>XApiService</c> concatenates it bare (<c>ApiUrl + type + "/" + id</c>).
+    /// Ends in a slash, so a test can build an expected id by appending to it. The option takes either form.
     /// </summary>
     public const string ApiUrl = "https://blueprint.test/api/";
 
     /// <summary>
-    /// Must <em>not</em> end in a slash. <c>XApiService</c> concatenates it with an already-rooted path
-    /// (<c>UiUrl + "/msel/" + id</c>). The opposite convention to <see cref="ApiUrl"/>, and nothing in
-    /// the application documents or validates either.
+    /// The UI's base url. Both this and <see cref="ApiUrl"/> must be absolute, or no statement is recorded.
     /// </summary>
     public const string UiUrl = "https://blueprint.test";
 
@@ -62,8 +60,7 @@ public class XApiEnabledFactory(DatabaseFixture database, IMessageSink diagnosti
     {
         base.ConfigureWebHost(builder);
 
-        // IsConfigured() wants the flag and the username; the background service reads the username
-        // alone. Both are set, so the two halves of the feature agree for these tests.
+        // Reading and sending want the flag and the username; recording wants the two base urls as well.
         builder.UseSetting("XApiOptions:Enabled", "true");
         builder.UseSetting("XApiOptions:Username", "lrs-user");
         builder.UseSetting("XApiOptions:Password", "lrs-password");

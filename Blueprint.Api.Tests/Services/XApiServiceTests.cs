@@ -7,6 +7,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Security.Claims;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Blueprint.Api.Data.Enumerations;
 using Blueprint.Api.Data.Models;
@@ -59,14 +60,14 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
     public void IsConfigured_NeedsBothTheFlagAndAUsername(bool enabled, string username, bool expected) =>
         Assert.Equal(expected, Service(Options(enabled: enabled, username: username)).IsConfigured());
 
-    /// <summary>With x API turned off the statement is not queued and the caller is told it succeeded.</summary>
+    /// <summary>With xAPI turned off the statement is not queued, and the caller is told so.</summary>
     [Fact]
-    public async Task WithXApiTurnedOff_TheStatementIsNotQueuedAndTheCallerIsToldItSucceeded()
+    public async Task WithXApiTurnedOff_TheStatementIsNotQueuedAndTheCallerIsToldSo()
     {
         var msel = TestData.Msel();
         await Seed(msel);
 
-        Assert.True(await Service(Options(enabled: false)).MselViewedAsync(msel, Ct));
+        Assert.False(await Service(Options(enabled: false)).MselViewedAsync(msel, Ct));
         Assert.Equal(0, await QueuedCount());
     }
 
@@ -76,7 +77,7 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
         var msel = TestData.Msel();
         await Seed(msel);
 
-        Assert.True(await Service(Options(username: null)).MselViewedAsync(msel, Ct));
+        Assert.False(await Service(Options(username: null)).MselViewedAsync(msel, Ct));
         Assert.Equal(0, await QueuedCount());
     }
 
@@ -196,58 +197,42 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
         Assert.Equal(0, await QueuedCount());
     }
 
-    /// <summary>With no UI url the activitys more info points at the local filesystem.</summary>
-    [Fact]
-    public async Task WithNoUiUrl_TheActivitysMoreInfoPointsAtTheLocalFilesystem()
-    {
-        var msel = TestData.Msel();
-        await Seed(msel);
-
-        await Service(Options(uiUrl: string.Empty)).MselViewedAsync(msel, Ct);
-
-        Assert.Equal(
-            $"file:///msel/{msel.Id}",
-            Text(await QueuedStatement(), "object.definition.moreInfo"));
-    }
-
-    /// <summary>With no <c>UiUrl</c> a statement naming a team throws.</summary>
-    [Fact]
-    public async Task WithNoUiUrl_AStatementNamingATeamThrows()
+    /// <summary>Without an absolute http(s) url for the API and the UI nothing is recorded, whether or not the
+    /// caller is on a team.</summary>
+    [Theory]
+    [InlineData(ApiUrl, "", false)]
+    [InlineData(ApiUrl, "", true)]
+    [InlineData(ApiUrl, null, true)]
+    [InlineData(ApiUrl, "blueprint.test", true)]
+    [InlineData(ApiUrl, "/blueprint", true)]
+    [InlineData("", UiUrl, true)]
+    [InlineData(null, UiUrl, false)]
+    public async Task WithoutBothBaseUrls_NothingIsQueuedAndTheCallerIsToldSo(string apiUrl, string uiUrl, bool onTeam)
     {
         var msel = TestData.Msel();
         var team = TestData.Team(msel.Id);
         await Seed(msel, team);
-        var actor = await Actor().WithId(UserId).OnTeam(team).SeedAsync();
+        var actor = Actor().WithId(UserId);
+        await (onTeam ? actor.OnTeam(team) : actor).SeedAsync();
 
-        await Assert.ThrowsAsync<UriFormatException>(
-            () => Service(Options(uiUrl: string.Empty), Principal(actor.Id)).MselViewedAsync(msel, Ct));
-
+        Assert.False(await Service(Options(apiUrl: apiUrl, uiUrl: uiUrl)).MselViewedAsync(msel, Ct));
         Assert.Equal(0, await QueuedCount());
     }
 
-    /// <summary>An API url with no trailing slash produces a malformed activity id.</summary>
-    [Fact]
-    public async Task AnApiUrlWithNoTrailingSlash_ProducesAMalformedActivityId()
+    /// <summary>Both base urls give the same ids and links with or without a trailing slash.</summary>
+    [Theory]
+    [InlineData("https://blueprint.test/api", "https://blueprint.test")]
+    [InlineData("https://blueprint.test/api/", "https://blueprint.test/")]
+    public async Task ATrailingSlashOnABaseUrl_IsOptional(string apiUrl, string uiUrl)
     {
         var msel = TestData.Msel();
         await Seed(msel);
 
-        await Service(Options(apiUrl: "https://blueprint.test/api")).MselViewedAsync(msel, Ct);
+        await Service(Options(apiUrl: apiUrl, uiUrl: uiUrl)).MselViewedAsync(msel, Ct);
 
-        Assert.Equal($"https://blueprint.test/apimsel/{msel.Id}", (await Queued()).ActivityId);
-    }
-
-    /// <summary>A UI url with a trailing slash produces a double slashed more info url.</summary>
-    [Fact]
-    public async Task AUiUrlWithATrailingSlash_ProducesADoubleSlashedMoreInfoUrl()
-    {
-        var msel = TestData.Msel();
-        await Seed(msel);
-
-        await Service(Options(uiUrl: "https://blueprint.test/")).MselViewedAsync(msel, Ct);
-
+        Assert.Equal($"https://blueprint.test/api/msel/{msel.Id}", (await Queued()).ActivityId);
         Assert.Equal(
-            $"https://blueprint.test//msel/{msel.Id}",
+            $"https://blueprint.test/msel/{msel.Id}",
             Text(await QueuedStatement(), "object.definition.moreInfo"));
     }
 
@@ -370,19 +355,24 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
         Assert.False(At(Json(row), "context").TryGetProperty("team", out _));
     }
 
-    /// <summary>For a caller on two of the MSELs teams one is chosen arbitrarily.</summary>
-    [Fact]
-    public async Task ForACallerOnTwoOfTheMselsTeams_OneIsChosenArbitrarily()
+    /// <summary>A caller on two of the MSEL's teams always gets the one with the lower id, whichever they joined first.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ForACallerOnTwoOfTheMselsTeams_TheLowerIdIsChosen(bool lowerFirst)
     {
         var msel = TestData.Msel();
-        var first = TestData.Team(msel.Id);
-        var second = TestData.Team(msel.Id);
-        await Seed(msel, first, second);
+        var lower = TestData.Team(msel.Id);
+        lower.Id = Guid.Parse("00000000-0000-4000-8000-" + Guid.NewGuid().ToString("N")[..12]);
+        var higher = TestData.Team(msel.Id);
+        higher.Id = Guid.Parse("ffffffff-0000-4000-8000-" + Guid.NewGuid().ToString("N")[..12]);
+        await Seed(msel, lower, higher);
+        var (first, second) = lowerFirst ? (lower, higher) : (higher, lower);
         var actor = await Actor().WithId(UserId).OnTeam(first).OnTeam(second).SeedAsync();
 
         await Service(user: Principal(actor.Id)).MselViewedAsync(msel, Ct);
 
-        Assert.Contains((await Queued()).TeamId, new Guid?[] { first.Id, second.Id });
+        Assert.Equal(lower.Id, (await Queued()).TeamId);
     }
 
     /// <summary>A caller on none of the MSEL's teams is sent with no team.</summary>
@@ -450,7 +440,7 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
     }
 
     /// <summary>An integration with no configured url adds no grouping, and a statement with none has no
-    /// <c>grouping</c> property.</summary>
+    /// <c>grouping</c> property. That reads the same as a MSEL pushed nowhere, so it is logged.</summary>
     [Fact]
     public async Task AnIntegrationWhoseUrlIsNotConfigured_IsNotGroupedUnder()
     {
@@ -463,6 +453,7 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
         Assert.False(
             At(await QueuedStatement(), "context.contextActivities")
                 .TryGetProperty("grouping", out _));
+        Assert.Contains(Log.At(LogLevel.Warning), w => w.Message.Contains("Player"));
     }
 
     [Fact]
@@ -476,6 +467,7 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
         Assert.False(
             At(await QueuedStatement(), "context.contextActivities")
                 .TryGetProperty("grouping", out _));
+        Assert.Empty(Log.At(LogLevel.Warning));
     }
 
     // -------------------------------------------------------------------------------------------------
@@ -581,25 +573,27 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
         Assert.Equal(msel.Id, row.MselId);
     }
 
-    /// <summary>Viewing a MSEL that is not there answers false and queues nothing.</summary>
+    /// <summary>Viewing a MSEL that is not there is not found and queues nothing.</summary>
     [Fact]
-    public async Task ViewedById_ForAMselThatIsNotThere_IsFalseAndQueuesNothing()
+    public async Task ViewedById_ForAMselThatIsNotThere_ThrowsAndQueuesNothing()
     {
-        Assert.False(await Service().MselViewedAsync(Guid.NewGuid(), true, Ct));
+        await Assert.ThrowsAsync<EntityNotFoundException<MselEntity>>(
+            () => Service().MselViewedAsync(Guid.NewGuid(), true, Ct));
         Assert.Equal(0, await QueuedCount());
     }
 
     /// <summary>The by-id overload reads the MSEL before the overload that checks whether xAPI is
     /// configured.</summary>
     [Fact]
-    public async Task ViewedById_WithXApiTurnedOff_StillLooksTheMselUpAndSaysItSucceeded()
+    public async Task ViewedById_WithXApiTurnedOff_StillLooksTheMselUpAndSaysNothingWasQueued()
     {
         var msel = TestData.Msel();
         await Seed(msel);
         var service = Service(Options(enabled: false));
 
-        Assert.True(await service.MselViewedAsync(msel.Id, true, Ct));
-        Assert.False(await service.MselViewedAsync(Guid.NewGuid(), true, Ct));
+        Assert.False(await service.MselViewedAsync(msel.Id, true, Ct));
+        await Assert.ThrowsAsync<EntityNotFoundException<MselEntity>>(
+            () => service.MselViewedAsync(Guid.NewGuid(), true, Ct));
         Assert.Equal(0, await QueuedCount());
     }
 
@@ -929,20 +923,20 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
             .ToList();
 
         Assert.Contains($"{ApiUrl}scenarioevents/{scenarioEvent.Id}", grouping);
-        Assert.Contains($"{ApiUrl}msels/{graph.Msel.Id}/moves/2", grouping);
-        Assert.Contains($"{ApiUrl}msels/{graph.Msel.Id}/moves/2/groups/3", grouping);
+        Assert.Contains($"{ApiUrl}msel/{graph.Msel.Id}/moves/2", grouping);
+        Assert.Contains($"{ApiUrl}msel/{graph.Msel.Id}/moves/2/groups/3", grouping);
     }
 
-    /// <summary>Assert competency about a group with no move numbers it under move zero.</summary>
+    /// <summary>A group given without a move is named under the MSEL, not under move zero, which is a real move.</summary>
     [Fact]
-    public async Task AssertCompetency_AboutAGroupWithNoMove_NumbersItUnderMoveZero()
+    public async Task AssertCompetency_AboutAGroupWithNoMove_NamesItUnderTheMsel()
     {
         var graph = await SeedAssertionGraph();
 
         await Service().AssertCompetencyAsync(Assertion(graph, groupNumber: 3), true, Ct);
 
         Assert.Contains(
-            $"{ApiUrl}msels/{graph.Msel.Id}/moves/0/groups/3",
+            $"{ApiUrl}msel/{graph.Msel.Id}/groups/3",
             Items(await QueuedStatement(), "context.contextActivities.grouping")
                 .Select(x => Text(x, "id")));
     }
@@ -988,18 +982,19 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
                 break;
         }
 
-        await Assert.ThrowsAsync<ArgumentException>(
+        var thrown = await Assert.ThrowsAnyAsync<Exception>(
             () => Service().AssertCompetencyAsync(assertion, true, Ct));
 
+        Assert.IsType(missing == "msel" ? typeof(EntityNotFoundException<MselEntity>) : typeof(ArgumentException), thrown);
         Assert.Equal(0, await QueuedCount());
     }
 
     [Fact]
-    public async Task AssertCompetency_WithXApiTurnedOff_QueuesNothingAndSaysItSucceeded()
+    public async Task AssertCompetency_WithXApiTurnedOff_QueuesNothingAndSaysSo()
     {
         var graph = await SeedAssertionGraph();
 
-        Assert.True(
+        Assert.False(
             await Service(Options(enabled: false)).AssertCompetencyAsync(Assertion(graph), true, Ct));
 
         Assert.Equal(0, await QueuedCount());
@@ -1039,11 +1034,11 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
         Assert.Equal(isChecked, At(statement, "result.success").GetBoolean());
     }
 
-    /// <summary>The queue is told every checkbox change is a completion.</summary>
+    /// <summary>The queue row's verb is the statement's, so clearing a box is not listed as completing it.</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task TheQueueIsToldEveryCheckboxChangeIsACompletion(bool isChecked)
+    [InlineData(true, "selected")]
+    [InlineData(false, "reset")]
+    public async Task Checkbox_TheQueuesVerbIsTheStatements(bool isChecked, string expected)
     {
         var msel = TestData.Msel();
         var scenarioEvent = TestData.ScenarioEvent(msel.Id);
@@ -1052,7 +1047,7 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
         await Service().RecordCheckboxChangeAsync(
             msel.Id, scenarioEvent.Id, Guid.NewGuid(), "Comms restored", isChecked, Ct);
 
-        Assert.Equal("completed", (await Queued()).Verb);
+        Assert.Equal(expected, (await Queued()).Verb);
     }
 
     [Fact]
@@ -1067,35 +1062,40 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
 
         var statement = await QueuedStatement();
         var parent = Assert.Single(Items(statement, "context.contextActivities.parent"));
-        Assert.Equal($"{ApiUrl}msels/{msel.Id}", Text(parent, "id"));
+        Assert.Equal($"{ApiUrl}msel/{msel.Id}", Text(parent, "id"));
 
         var grouping = Assert.Single(Items(statement, "context.contextActivities.grouping"));
         Assert.Equal($"{ApiUrl}scenarioevents/{scenarioEvent.Id}", Text(grouping, "id"));
         Assert.Equal("Scenario Event", Text(grouping, "definition.name.en-US"));
     }
 
-    /// <summary>The two hand built paths name the MSEL two different ways.</summary>
+    /// <summary>Every statement names the MSEL by one id, and an assertion and a checkbox name a move by one id
+    /// and type.</summary>
     [Fact]
-    public async Task TheTwoHandBuiltPathsNameTheMselTwoDifferentWays()
+    public async Task EveryStatementNamesTheMselAndItsMovesTheSameWay()
     {
         var graph = await SeedAssertionGraph();
-        var scenarioEvent = TestData.ScenarioEvent(graph.Msel.Id);
-        await Seed(scenarioEvent);
+        var scenarioEvent = TestData.ScenarioEvent(graph.Msel.Id, deltaSeconds: 60);
+        await Seed(scenarioEvent, TestData.Move(graph.Msel.Id, moveNumber: 2, deltaSeconds: 0));
         var service = Service();
 
-        await service.AssertCompetencyAsync(Assertion(graph), true, Ct);
+        await service.MselViewedAsync(graph.Msel, Ct);
+        await service.AssertCompetencyAsync(Assertion(graph, moveNumber: 2), true, Ct);
         await service.RecordCheckboxChangeAsync(
             graph.Msel.Id, scenarioEvent.Id, Guid.NewGuid(), "Comms restored", true, Ct);
 
         await using var context = NewContext();
         var rows = await context.XApiQueuedStatements.OrderBy(x => x.QueuedAt).ToListAsync(Ct);
+        var mselId = $"{ApiUrl}msel/{graph.Msel.Id}";
 
-        Assert.Equal(
-            $"{ApiUrl}msel/{graph.Msel.Id}",
-            Text(Items(Json(rows[0]), "context.contextActivities.parent").First(), "id"));
-        Assert.Equal(
-            $"{ApiUrl}msels/{graph.Msel.Id}",
-            Text(Items(Json(rows[1]), "context.contextActivities.parent").First(), "id"));
+        Assert.Equal(mselId, rows[0].ActivityId);
+        Assert.All(rows.Skip(1).Select(Json), statement =>
+        {
+            Assert.Equal(mselId, Text(Items(statement, "context.contextActivities.parent").Single(), "id"));
+            var move = Items(statement, "context.contextActivities.grouping").Single(x => Text(x, "id").Contains("/moves/"));
+            Assert.Equal($"{mselId}/moves/2", Text(move, "id"));
+            Assert.Equal("http://id.tincanapi.com/activitytype/collection-simple", Text(move, "definition.type"));
+        });
     }
 
     [Fact]
@@ -1115,9 +1115,8 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
             .Select(x => Text(x, "id"))
             .ToList();
 
-        Assert.Contains($"{ApiUrl}moves/{second.Id}", grouping);
-        Assert.DoesNotContain($"{ApiUrl}moves/{first.Id}", grouping);
-        Assert.DoesNotContain($"{ApiUrl}moves/{later.Id}", grouping);
+        Assert.Contains($"{ApiUrl}msel/{msel.Id}/moves/2", grouping);
+        Assert.Single(grouping, x => x.Contains("/moves/"));
     }
 
     /// <summary>Checkbox for an event earlier than every move is grouped under no move.</summary>
@@ -1150,7 +1149,7 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
             msel.Id, scenarioEvent.Id, Guid.NewGuid(), "Comms restored", true, Ct);
 
         var moveActivity = Items(await QueuedStatement(), "context.contextActivities.grouping")
-            .Single(x => Text(x, "id") == $"{ApiUrl}moves/{move.Id}");
+            .Single(x => Text(x, "id") == $"{ApiUrl}msel/{msel.Id}/moves/4");
 
         Assert.Equal(expected, Text(moveActivity, "definition.name.en-US"));
     }
@@ -1176,19 +1175,19 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
         Assert.Equal(0, await QueuedCount());
     }
 
-    /// <summary>Checkbox about another MSELs event is recorded anyway.</summary>
+    /// <summary>A checkbox about another MSEL's event is refused, not filed under the wrong registration.</summary>
     [Fact]
-    public async Task Checkbox_AboutAnotherMselsEvent_IsRecordedAnyway()
+    public async Task Checkbox_AboutAnotherMselsEvent_ThrowsAndQueuesNothing()
     {
         var msel = TestData.Msel();
         var other = TestData.Msel();
         var scenarioEvent = TestData.ScenarioEvent(other.Id);
         await Seed(msel, other, scenarioEvent);
 
-        await Service().RecordCheckboxChangeAsync(
-            msel.Id, scenarioEvent.Id, Guid.NewGuid(), "Comms restored", true, Ct);
+        await Assert.ThrowsAsync<ArgumentException>(() => Service().RecordCheckboxChangeAsync(
+            msel.Id, scenarioEvent.Id, Guid.NewGuid(), "Comms restored", true, Ct));
 
-        Assert.Equal(msel.Id, (await Queued()).MselId);
+        Assert.Equal(0, await QueuedCount());
     }
 
     [Fact]
@@ -1246,16 +1245,52 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
             await Service().GetStatementsAsync(msel.Id, null, null, 100, "cite", true, Ct));
     }
 
-    /// <summary>Get statements with an LRS that cannot be reached throws where a non success status is swallowed.</summary>
+    /// <summary>An LRS that cannot be reached is an error, not an empty list.</summary>
     [Fact]
-    public async Task GetStatements_WithAnLrsThatCannotBeReached_ThrowsWhereANonSuccessStatusIsSwallowed()
+    public async Task GetStatements_WithAnLrsThatCannotBeReached_Throws()
     {
         var msel = TestData.Msel();
         await Seed(msel);
 
-        await Assert.ThrowsAnyAsync<HttpRequestException>(
+        await Assert.ThrowsAsync<LrsUnavailableException>(
             () => Service(Options(endpoint: "http://127.0.0.1:1/xapi"))
                 .GetStatementsAsync(msel.Id, null, null, 100, null, true, Ct));
+    }
+
+    /// <summary>An LRS that refuses the query is the same error as one that is down, and is logged.</summary>
+    [Theory]
+    [InlineData(401)]
+    [InlineData(500)]
+    public async Task GetStatements_WithAnLrsThatRefusesTheQuery_Throws(int status)
+    {
+        var msel = TestData.Msel();
+        await Seed(msel);
+        using var lrs = new FakeLrs(_ => new FakeLrs.Response("no", status));
+
+        var thrown = await Assert.ThrowsAsync<LrsUnavailableException>(
+            () => Service(Options(endpoint: lrs.Endpoint))
+                .GetStatementsAsync(msel.Id, null, null, 100, null, true, Ct));
+
+        Assert.Contains(status.ToString(), thrown.Message);
+        Assert.Single(Log.At(LogLevel.Warning));
+    }
+
+    /// <summary>A cancelled request stays a cancellation; it is not blamed on the LRS.</summary>
+    [Fact]
+    public async Task GetStatements_WhenTheRequestIsCancelled_IsNotAnLrsFailure()
+    {
+        var msel = TestData.Msel();
+        await Seed(msel);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        using var lrs = new FakeLrs(_ =>
+        {
+            cancel.Cancel();
+            return new FakeLrs.Response("""{"statements":[]}""");
+        });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => Service(Options(endpoint: lrs.Endpoint))
+                .GetStatementsAsync(msel.Id, null, null, 100, null, true, cancel.Token));
     }
 
     // -------------------------------------------------------------------------------------------------
@@ -1979,7 +2014,14 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
             options ?? Options(),
             new XApiQueueService(Db, NullLogger<XApiQueueService>.Instance),
             clients ?? Clients(),
+            new LoopbackHttpClientFactory(),
             Log);
+
+    /// <summary>Real clients, since the LRS these tests query is a <see cref="FakeLrs"/> on loopback.</summary>
+    private sealed class LoopbackHttpClientFactory : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new();
+    }
 
     private async Task<int> QueuedCount()
     {

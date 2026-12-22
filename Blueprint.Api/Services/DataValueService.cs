@@ -168,7 +168,8 @@ namespace Blueprint.Api.Services
                 dataValueToUpdate.ScenarioEventId.HasValue && dataField.MselId.HasValue)
             {
                 var scenarioEvent = await _context.ScenarioEvents.FindAsync(dataValueToUpdate.ScenarioEventId.Value);
-                if (scenarioEvent != null)
+                // a statement is filed under one MSEL, so the field and the event must be on the same one
+                if (scenarioEvent != null && scenarioEvent.MselId == dataField.MselId)
                 {
                     var isChecked = dataValueToUpdate.Value?.ToLower() == "true";
                     await _xApiService.RecordCheckboxChangeAsync(

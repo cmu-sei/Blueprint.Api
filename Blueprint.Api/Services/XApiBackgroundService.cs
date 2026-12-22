@@ -40,10 +40,14 @@ namespace Blueprint.Api.Services
             using (var scope = _serviceProvider.CreateScope())
             {
                 var xApiOptions = scope.ServiceProvider.GetRequiredService<XApiOptions>();
-                if (string.IsNullOrWhiteSpace(xApiOptions.Username))
+                if (!xApiOptions.IsConfigured)
                 {
                     _logger.LogInformation("xAPI is not configured. Background service will not process statements.");
                     return;
+                }
+                if (!xApiOptions.CanRecord)
+                {
+                    _logger.LogWarning("xAPI is on, but XApiOptions ApiUrl and UiUrl are not both absolute http(s) urls. No statements will be recorded.");
                 }
                 processingDelaySeconds = xApiOptions.ProcessingDelaySeconds > 0 ? xApiOptions.ProcessingDelaySeconds : 30;
             }

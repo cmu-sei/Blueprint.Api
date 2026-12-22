@@ -45,9 +45,9 @@ public class XApiBackgroundServiceTests(DatabaseFixture fixture) : DatabaseTestB
         Assert.Equal(XApiQueueStatus.Pending, (await Stored(statement.Id)).Status);
     }
 
-    /// <summary>Start with x API disabled but still credentialed sends anyway.</summary>
+    /// <summary>With xAPI off nothing is sent, even with an LRS username still set: the flag turns off both halves.</summary>
     [Fact]
-    public async Task Start_WithXApiDisabledButStillCredentialed_SendsAnyway()
+    public async Task Start_WithXApiDisabledButStillCredentialed_ProcessesNothing()
     {
         var statement = Statement();
         await Seed(statement);
@@ -56,9 +56,30 @@ public class XApiBackgroundServiceTests(DatabaseFixture fixture) : DatabaseTestB
         var options = Options();
         options.Enabled = false;
         await Start(options);
+        await WaitForLog(x => x.Message.Contains("not configured"));
+
+        Assert.Empty(Handler.Sent);
+        Assert.Equal(XApiQueueStatus.Pending, (await Stored(statement.Id)).Status);
+    }
+
+    /// <summary>xAPI turned on without its base urls records nothing, so starting says which settings are missing.</summary>
+    [Theory]
+    [InlineData("", "https://blueprint.test", true)]
+    [InlineData("https://blueprint.test/api/", "", true)]
+    [InlineData("https://blueprint.test/api/", "https://blueprint.test", false)]
+    public async Task Start_WithoutBothBaseUrls_LogsAWarning(string apiUrl, string uiUrl, bool warns)
+    {
+        var statement = Statement();
+        await Seed(statement);
+        Handler.AnswersJson(Statements, "{}");
+        var options = Options();
+        options.ApiUrl = apiUrl;
+        options.UiUrl = uiUrl;
+
+        await Start(options);
         await WaitForStatus(statement.Id, XApiQueueStatus.Completed);
 
-        Assert.Equal([Statements], Handler.Paths.ToList());
+        Assert.Equal(warns, Log.At(LogLevel.Warning).Any(x => x.Message.Contains("ApiUrl and UiUrl")));
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -335,6 +356,8 @@ public class XApiBackgroundServiceTests(DatabaseFixture fixture) : DatabaseTestB
         Endpoint = Endpoint,
         Username = username,
         Password = "lrs-secret",
+        ApiUrl = "https://blueprint.test/api/",
+        UiUrl = "https://blueprint.test",
         ProcessingDelaySeconds = 300,
     };
 

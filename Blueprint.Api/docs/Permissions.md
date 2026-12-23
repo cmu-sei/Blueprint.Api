@@ -19,10 +19,12 @@ Permissions can be applied to Users by grouping them into Roles. System Roles ar
 - System Roles - Each User can have a System Role applied to them that gives global Permissions across all of Blueprint. The three default System Roles are:
 
   - Administrator - Has all Permissions within the system.
-  - Content Developer - Has the `CreateMsels`, `EditMsels`, `ViewMsels`, `ManageMsels` Permissions. Users in this Role can create and manage their own MSELs, but not affect any global settings or other User's MESLs.
-  - Observer - Has the `ViewMsels` Permission.  Users in this role can view all MSELs, but cannot make any changes.
+  - Content Developer - Has the `CreateMsels` Permission. The User who creates a MSEL counts as its Owner, so Users in this Role can create MSELs and view, edit, manage, and push their own, but not other Users' MSELs unless they are given a MSEL Role on them. Being on one of a MSEL's Teams only lets them see what its participants see. Like anyone who can create MSELs, they can view MSEL templates and the template libraries. They can't change global settings, Catalogs, or a Catalog's Injects.
+  - Observer - Has every View Permission, such as `ViewMsels`, except the one that shows AI costs. Users in this role can view all MSELs, but cannot make any changes.
 
-  Custom System Roles can be created by Users with the `ManageRoles` Permission that include whatever Permissions are desired for that Role. This can be done in the Roles section of the Administration area.
+  These are the seeded defaults. Users with the `ManageRoles` Permission can change the Permissions of the Content Developer and Observer Roles, but can only give a Role Permissions they hold themselves.
+
+  Custom System Roles can be created by Users with the `ManageRoles` Permission that include whatever Permissions they hold themselves. This can be done in the Roles section of the Administration area.
 
 A User can be assigned a Role in the Users section of the Administration area.
 
@@ -63,7 +65,18 @@ If you are using Keycloak as your Identity Provider, Roles should work by defaul
 
 # Migration
 
-When moving from a version prior to 1.6.0, the database will be migrated from the old Permissions system to the new one. The end result should be no change in access to any existing Users.
+## Upgrading from 1.10.0 or earlier
+
+The upgrade limits the `Content Developer` Role to the User's own MSELs:
+
+- The Role loses `ViewMsels`, `EditMsels` and `ManageMsels`. If its Permissions were changed on the Roles page, the Role is left as it is. Adding `UseAI` doesn't count as a change: the Role is limited and keeps `UseAI`.
+- Reverting the upgrade doesn't give the Role its old Permissions back.
+
+To keep the old access, add the Permissions back to the Role on the Roles page of the Administration area, or give the Users a custom Role.
+
+## Upgrading from a version prior to 1.6.0
+
+When moving from a version prior to 1.6.0, the database will be migrated from the old Permissions system to the new one. The end result should be no change in access to any existing Users, except that the changes in the section above also apply.
 
 - Any existing Users with the old `SystemAdmin` Permission will be migrated to the new `Administrator` Role
 - Any existing Users with the old `ContentDeveloper` Permissions will be migrated to the new `Content Developer` Role

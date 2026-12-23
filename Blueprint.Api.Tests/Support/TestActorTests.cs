@@ -133,21 +133,14 @@ public class TestActorTests(DatabaseFixture fixture) : DatabaseTestBase(fixture)
 
     /// <summary>
     /// A seeded role says what a test means better than a list of permissions does. <c>ContentDeveloper</c>
-    /// is the one most tests want: the four MSEL permissions and nothing else.
+    /// creates MSELs and nothing else.
     /// </summary>
     [Fact]
     public async Task WithRole_GrantsTheRolesPermissions()
     {
         var actor = await Actor().WithRole(SystemRoleDefaults.ContentDeveloperRoleId).SeedAsync();
 
-        Assert.Equal(
-            [
-                nameof(SystemPermission.CreateMsels),
-                nameof(SystemPermission.EditMsels),
-                nameof(SystemPermission.ManageMsels),
-                nameof(SystemPermission.ViewMsels)
-            ],
-            (await PermissionsOf(actor)).Order());
+        Assert.Equal([nameof(SystemPermission.CreateMsels)], await PermissionsOf(actor));
     }
 
     /// <summary>

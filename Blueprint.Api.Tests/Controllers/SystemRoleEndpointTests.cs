@@ -76,7 +76,7 @@ public class SystemRoleEndpointTests(DatabaseFixture fixture, BlueprintAppFactor
     /// <remarks>
     /// The two shapes a role comes in, both seeded by <c>SystemRoleConfiguration.HasData</c>:
     /// Administrator carries <c>AllPermissions</c> and an <em>empty</em> list, Content Developer carries
-    /// four named permissions and the flag cleared. So an empty list does not mean "no permissions" and
+    /// one named permission and the flag cleared. So an empty list does not mean "no permissions" and
     /// a populated one does not mean "only these".
     /// </remarks>
     [Fact]
@@ -94,11 +94,7 @@ public class SystemRoleEndpointTests(DatabaseFixture fixture, BlueprintAppFactor
         var developer = roles.Single(x => x.Id == SystemRoleDefaults.ContentDeveloperRoleId);
 
         Assert.False(developer.AllPermissions);
-        Assert.Equal(4, developer.Permissions.Count);
-        Assert.Contains(SystemPermission.ManageMsels, developer.Permissions);
-        Assert.DoesNotContain(SystemPermission.UseAI, developer.Permissions);
-        Assert.DoesNotContain(SystemPermission.ViewAICosts, developer.Permissions);
-        Assert.DoesNotContain(SystemPermission.ManageRoles, developer.Permissions);
+        Assert.Equal([SystemPermission.CreateMsels], developer.Permissions);
     }
 
     // ---------------------------------------------------------------------------------------------

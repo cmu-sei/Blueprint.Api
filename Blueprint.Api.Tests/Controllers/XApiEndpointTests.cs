@@ -130,7 +130,7 @@ public class XApiEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fact
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         await Factory.XApi.Received(1).MselViewedAsync(
-            Arg.Any<Guid>(), expected, Arg.Any<CancellationToken>());
+            Arg.Any<Guid>(), Arg.Is(expected), Arg.Any<bool>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -142,7 +142,7 @@ public class XApiEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fact
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         await Factory.XApi.Received(1).MselViewedAsync(
-            Arg.Any<Guid>(), false, Arg.Any<CancellationToken>());
+            Arg.Any<Guid>(), Arg.Is(false), Arg.Any<bool>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>The statements route passes the request's cancellation token on.</summary>
@@ -290,7 +290,7 @@ public class XApiEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fact
 
         await client.PostAsync(Viewed(mselId), null, Ct);
 
-        await Factory.XApi.Received(1).MselViewedAsync(mselId, Arg.Any<bool>(), Cancellable);
+        await Factory.XApi.Received(1).MselViewedAsync(mselId, Arg.Any<bool>(), Arg.Any<bool>(), Cancellable);
     }
 
     /// <summary>The join-page route passes the request's cancellation token on.</summary>

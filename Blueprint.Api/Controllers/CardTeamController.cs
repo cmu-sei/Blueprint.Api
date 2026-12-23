@@ -104,9 +104,8 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "createCardTeam")]
         public async Task<IActionResult> Create([FromBody] CardTeamCreate cardTeam, CancellationToken ct)
         {
-            if (!await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct))
-                throw new ForbiddenException();
-            var createdCardTeam = await _cardTeamService.CreateAsync(cardTeam, ct);
+            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
+            var createdCardTeam = await _cardTeamService.CreateAsync(cardTeam, hasSystemPermission, ct);
             return CreatedAtAction(nameof(this.Get), new { id = createdCardTeam.Id }, createdCardTeam);
         }
 
@@ -117,7 +116,7 @@ namespace Blueprint.Api.Controllers
         /// Updates a CardTeam with the attributes specified.
         /// The Card and the Team cannot be changed.
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Accessible to the MSEL's Owners and Editors, or with the EditMsels permission
         /// </remarks>
         /// <param name="id">The Id of the CardTeam to update</param>
         /// <param name="cardTeam">The updated CardTeam values</param>
@@ -127,9 +126,8 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "updateCardTeam")]
         public async Task<IActionResult> Update([FromRoute] Guid id, [FromBody] CardTeamEdit cardTeam, CancellationToken ct)
         {
-            if (!await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct))
-                throw new ForbiddenException();
-            var updatedCardTeam = await _cardTeamService.UpdateAsync(id, cardTeam, ct);
+            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
+            var updatedCardTeam = await _cardTeamService.UpdateAsync(id, cardTeam, hasSystemPermission, ct);
             return Ok(updatedCardTeam);
         }
 
@@ -168,9 +166,8 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "deleteCardTeam")]
         public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
         {
-            if (!await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct))
-                throw new ForbiddenException();
-            await _cardTeamService.DeleteAsync(id, ct);
+            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
+            await _cardTeamService.DeleteAsync(id, hasSystemPermission, ct);
             return NoContent();
         }
 
@@ -189,9 +186,8 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "deleteCardTeamByIds")]
         public async Task<IActionResult> Delete(Guid teamId, Guid cardId, CancellationToken ct)
         {
-            if (!await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct))
-                throw new ForbiddenException();
-            await _cardTeamService.DeleteByIdsAsync(cardId, teamId, ct);
+            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
+            await _cardTeamService.DeleteByIdsAsync(cardId, teamId, hasSystemPermission, ct);
             return NoContent();
         }
 

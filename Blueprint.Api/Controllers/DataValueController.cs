@@ -43,7 +43,8 @@ namespace Blueprint.Api.Controllers
         public async Task<IActionResult> GetByMsel(Guid mselId, CancellationToken ct)
         {
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.ViewMsels], ct);
-            var list = await _dataValueService.GetByMselAsync(mselId, hasSystemPermission, ct);
+            var hasCreateMselsPermission = await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct);
+            var list = await _dataValueService.GetByMselAsync(mselId, hasSystemPermission, hasCreateMselsPermission, ct);
             return Ok(list);
         }
 
@@ -62,7 +63,8 @@ namespace Blueprint.Api.Controllers
         public async Task<IActionResult> Get(Guid id, CancellationToken ct)
         {
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.ViewMsels], ct);
-            var dataValue = await _dataValueService.GetAsync(id, hasSystemPermission, ct);
+            var hasCreateMselsPermission = await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct);
+            var dataValue = await _dataValueService.GetAsync(id, hasSystemPermission, hasCreateMselsPermission, ct);
 
             if (dataValue == null)
                 throw new EntityNotFoundException<DataValue>();
@@ -76,7 +78,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Creates a new DataValue with the attributes specified. The Scenario Event must belong to the Data Field's MSEL.
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner or an Editor
         /// </remarks>
         /// <param name="dataValue">The data used to create the DataValue</param>
         /// <param name="ct"></param>
@@ -98,7 +100,7 @@ namespace Blueprint.Api.Controllers
         /// Updates a DataValue with the attributes specified.
         /// The value stays in its cell: its Data Field and Scenario Event cannot be changed.
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner or an Editor; an Approver or Evaluator can change some values
         /// </remarks>
         /// <param name="id">The Id of the DataValue to update</param>
         /// <param name="dataValue">The updated DataValue values</param>
@@ -120,7 +122,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Deletes a  DataValue with the specified id
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner or an Editor
         /// </remarks>
         /// <param name="id">The id of the DataValue to delete</param>
         /// <param name="ct"></param>

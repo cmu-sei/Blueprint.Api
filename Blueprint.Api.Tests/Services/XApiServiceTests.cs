@@ -573,7 +573,7 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
         var msel = TestData.Msel();
         await Seed(msel);
 
-        Assert.True(await Service().MselViewedAsync(msel.Id, true, Ct));
+        Assert.True(await Service().MselViewedAsync(msel.Id, true, false, Ct));
 
         var row = await Queued();
         Assert.Equal("viewed", row.Verb);
@@ -585,7 +585,7 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
     [Fact]
     public async Task ViewedById_ForAMselThatIsNotThere_IsFalseAndQueuesNothing()
     {
-        Assert.False(await Service().MselViewedAsync(Guid.NewGuid(), true, Ct));
+        Assert.False(await Service().MselViewedAsync(Guid.NewGuid(), true, false, Ct));
         Assert.Equal(0, await QueuedCount());
     }
 
@@ -598,8 +598,8 @@ public class XApiServiceTests(DatabaseFixture fixture) : DatabaseTestBase(fixtur
         await Seed(msel);
         var service = Service(Options(enabled: false));
 
-        Assert.True(await service.MselViewedAsync(msel.Id, true, Ct));
-        Assert.False(await service.MselViewedAsync(Guid.NewGuid(), true, Ct));
+        Assert.True(await service.MselViewedAsync(msel.Id, true, false, Ct));
+        Assert.False(await service.MselViewedAsync(Guid.NewGuid(), true, false, Ct));
         Assert.Equal(0, await QueuedCount());
     }
 

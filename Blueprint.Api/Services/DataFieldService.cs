@@ -29,7 +29,7 @@ namespace Blueprint.Api.Services
         Task<IEnumerable<ViewModels.DataField>> GetTemplatesAsync(bool hasSystemPermission, CancellationToken ct);
         Task<IEnumerable<ViewModels.DataField>> GetByMselAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
         Task<IEnumerable<ViewModels.DataField>> GetByInjectTypeAsync(Guid injectTypeId, CancellationToken ct);
-        Task<ViewModels.DataField> GetAsync(Guid id, bool hasSystemPermission, CancellationToken ct);
+        Task<ViewModels.DataField> GetAsync(Guid id, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct);
         Task<ViewModels.DataField> CreateAsync(ViewModels.DataFieldCreate dataField, bool hasMselPermission, bool hasDataFieldPermission, CancellationToken ct);
         Task<ViewModels.DataField> UpdateAsync(Guid id, ViewModels.DataFieldEdit dataField, bool hasMselPermission, bool hasDataFieldPermission, CancellationToken ct);
         Task<Guid> DeleteAsync(Guid id, bool hasMselPermission, bool hasDataFieldPermission, CancellationToken ct);
@@ -93,7 +93,7 @@ namespace Blueprint.Api.Services
             return dataFieldEntities.Select(x => x.ToDataField()).ToList();;
         }
 
-        public async Task<ViewModels.DataField> GetAsync(Guid id, bool hasSystemPermission, CancellationToken ct)
+        public async Task<ViewModels.DataField> GetAsync(Guid id, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct)
         {
             var item = await _context.DataFields
                 .Include(dataField => dataField.DataOptions)
@@ -105,7 +105,7 @@ namespace Blueprint.Api.Services
             // Templates (null MselId) can be viewed by anyone
             if (item.MselId.HasValue)
             {
-                if (!hasSystemPermission && !await MselViewRequirement.IsMet(_user.GetId(), item.MselId, _context))
+                if (!hasSystemPermission && !await MselViewRequirement.IsMet(_user.GetId(), item.MselId, hasCreateMselsPermission, _context))
                     throw new ForbiddenException();
                 if (!MselParticipantScope.Shows(item) &&
                     await MselParticipantScope.IsLimitedAsync(_user.GetId(), item.MselId, hasSystemPermission, _context))

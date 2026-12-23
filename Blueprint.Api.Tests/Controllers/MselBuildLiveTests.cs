@@ -12,9 +12,14 @@ using System.Threading;
 using System.Threading.Tasks;
 using Blueprint.Api.Data.Enumerations;
 using Blueprint.Api.Data.Models;
+using Blueprint.Api.Infrastructure.Options;
+using Blueprint.Api.Services;
 using Blueprint.Api.Tests.Support;
 using Blueprint.Api.ViewModels;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
@@ -25,10 +30,14 @@ namespace Blueprint.Api.Tests.Controllers;
 
 /// <summary>
 /// A host with AI drafting on and the real model client, for the live run below. The model and region come from
-/// BLUEPRINT_LIVE_BEDROCK_MODEL and BLUEPRINT_LIVE_BEDROCK_REGION; credentials from the default AWS chain.
+/// BLUEPRINT_LIVE_BEDROCK_MODEL and BLUEPRINT_LIVE_BEDROCK_REGION; credentials from the default AWS chain. Any other Ai setting
+/// comes from BLUEPRINT_LIVE_AI_ and its name, such as BLUEPRINT_LIVE_AI_Image__Provider=OpenAI or
+/// BLUEPRINT_LIVE_AI_Models__article__BaseUrl=http://localhost:8000/v1.
 /// </summary>
 public class LiveBedrockFactory(DatabaseFixture database, IMessageSink diagnostics) : BlueprintAppFactory(database, diagnostics)
 {
+    private const string LiveSetting = "BLUEPRINT_LIVE_AI_";
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
@@ -40,10 +49,25 @@ public class LiveBedrockFactory(DatabaseFixture database, IMessageSink diagnosti
         builder.UseSetting("Ai:Prices:us.anthropic.claude-sonnet-5-5:CacheReadPerMillion", "0.2");
         if (Environment.GetEnvironmentVariable("BLUEPRINT_LIVE_STRICT") is string strict && strict.Length > 0)
             builder.UseSetting("Ai:Strict", strict);
+        foreach (System.Collections.DictionaryEntry setting in Environment.GetEnvironmentVariables())
+            if (setting.Key is string name && name.StartsWith(LiveSetting, StringComparison.Ordinal))
+                builder.UseSetting("Ai:" + name[LiveSetting.Length..].Replace("__", ":"), (string)setting.Value);
+        // the base answers every request with a 404; the AI providers' own clients reach their servers, and nothing else does
+        builder.ConfigureTestServices(services => services.Replace(ServiceDescriptor.Singleton<IHttpClientFactory>(new LiveAiHttpClientFactory(OutboundHttp))));
         // the API's warnings say what the model did; BLUEPRINT_LIVE_LOG names the file they go to
         if (Environment.GetEnvironmentVariable("BLUEPRINT_LIVE_LOG") is string log && log.Length > 0)
             builder.ConfigureLogging(logging => logging.AddProvider(new FileLoggerProvider(log)));
     }
+}
+
+/// <summary>Real HTTP for the AI providers' clients, and the host's stub for every other</summary>
+public sealed class LiveAiHttpClientFactory(HttpMessageHandler stub) : IHttpClientFactory
+{
+    private readonly StubHttpClientFactory _stub = new(stub);
+
+    public HttpClient CreateClient(string name) => name == OpenAiImageClient.HttpClientName ? new HttpClient(OpenAiImageClient.CreateHandler())
+        : name == nameof(OpenAiModelClient) || name.StartsWith("ai-", StringComparison.Ordinal) ? new HttpClient()
+        : _stub.CreateClient(name);
 }
 
 /// <summary>Appends each warning and error, and the AI client's information, to one file</summary>
@@ -165,6 +189,18 @@ public class MselBuildLiveTests(DatabaseFixture fixture, LiveBedrockFactory fact
             await System.IO.File.WriteAllTextAsync(path, report.ToString(), Ct);
         Assert.All(results, r => Assert.True(r.Item2, report.ToString()));
         Assert.True(msel.Cards.Count > 1, report.ToString());
+        using (var scope = factory.Services.CreateScope())
+        {
+            var ai = scope.ServiceProvider.GetRequiredService<AiOptions>();
+            if (ai.ImageModel().IsComplete)
+            {
+                // the build makes the MSEL's picture wherever it has an image model
+                var picture = await db.MselImages.SingleOrDefaultAsync(i => i.MselId == mselId, Ct);
+                Assert.True(picture != null, "The MSEL has no picture; BLUEPRINT_LIVE_LOG says why.\n" + report);
+                Assert.Equal("image/jpeg", picture.ContentType);
+                Assert.Contains(usage, u => u.MselId == mselId && u.Operation == "image" && u.Model == ai.ImageModel().ModelId && u.Images == 1);
+            }
+        }
         Assert.NotEmpty(msel.CiteActions);
         Assert.NotEmpty(msel.CiteDuties);
         Assert.False(string.IsNullOrWhiteSpace(msel.Language), report.ToString());

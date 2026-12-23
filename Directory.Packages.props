@@ -28,6 +28,10 @@
     <PackageVersion Include="MediatR" Version="12.4.1" /> <!-- DO NOT UPDATE. Version 13+ requires a license. Plan to migrate to something else. -->
     <PackageVersion Include="Crucible.Common.EntityEvents" Version="0.2.1" />
     <PackageVersion Include="Crucible.Common.ServiceDefaults" Version="0.0.3" />
+    <!-- Resizes the image model's photos. The NoDependencies build of its native library needs no fontconfig,
+         which the chiseled production image does not have. Keep the two at one version. -->
+    <PackageVersion Include="SkiaSharp" Version="4.159.0" />
+    <PackageVersion Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.159.0" />
     <PackageVersion Include="HtmlSanitizer" Version="11.0.26" />
     <PackageVersion Include="Microsoft.Build" Version="18.0.2" />
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />

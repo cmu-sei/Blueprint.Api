@@ -24,6 +24,71 @@ namespace Blueprint.Api.Services
         Task<string> PhotoAsync(string scene, CancellationToken ct);
     }
 
+    /// <summary>Asks the provider Ai:Image names for each photo, and makes it the size and format Blueprint keeps</summary>
+    public class AiImageRouter : IAiImageClient
+    {
+        private readonly AiOptions _options;
+        private readonly BedrockAiImageClient _bedrock;
+        private readonly OpenAiImageClient _openAi;
+        private readonly AiImageTurns _turns;
+
+        public AiImageRouter(AiOptions options, BedrockAiImageClient bedrock, OpenAiImageClient openAi, AiImageTurns turns)
+        {
+            _turns = turns;
+            _options = options;
+            _bedrock = bedrock;
+            _openAi = openAi;
+        }
+
+        public bool IsConfigured => _options.Enabled && _options.ImageModel().IsComplete;
+
+        public async Task<string> PhotoAsync(string scene, CancellationToken ct)
+        {
+            if (!IsConfigured)
+                throw new InvalidOperationException("No image model is configured on this server.");
+            var model = _options.ImageModel();
+            IAiImageClient client = model.Provider == AiOptions.OpenAi ? _openAi : _bedrock;
+            string photo;
+            // the client's time limit starts once the photo has its turn, so waiting for one does not use it up
+            using (await _turns.WaitAsync(model.Parallel, ct))
+                photo = await client.PhotoAsync(scene, ct);
+            return AiPhoto.Prepare(photo);
+        }
+    }
+
+    /// <summary>
+    /// Holds the photos asked for at once to Ai:Image:Parallel, across every request to this instance of the API. A server that
+    /// makes one at a time would otherwise queue them itself, with each one's time limit running.
+    /// </summary>
+    public class AiImageTurns
+    {
+        private readonly object _lock = new();
+        private SemaphoreSlim _turns;
+        private int _limit;
+
+        /// <summary>Waits for a turn, which ends when the result is disposed; a limit of 0 is no limit</summary>
+        public async Task<IDisposable> WaitAsync(int limit, CancellationToken ct)
+        {
+            if (limit <= 0)
+                return null;
+            SemaphoreSlim turns;
+            lock (_lock)
+            {
+                // settings can change while the API runs; photos already waiting keep the limit they started with
+                if (_turns == null || _limit != limit)
+                    (_turns, _limit) = (new SemaphoreSlim(limit), limit);
+                turns = _turns;
+            }
+            await turns.WaitAsync(ct);
+            return new Turn(turns);
+        }
+
+        private sealed class Turn(SemaphoreSlim turns) : IDisposable
+        {
+            public void Dispose() => turns.Release();
+        }
+    }
+
     /// <summary>
     /// News photos from a Stability image model on Bedrock. The models cannot spell, so the photos are asked to hold no
     /// text at all; anything with words in it (logos, maps, charts) stays an SVG the article model draws.
@@ -44,12 +109,13 @@ namespace Blueprint.Api.Services
             _usage = usage;
         }
 
-        public bool IsConfigured => _options.Enabled && !string.IsNullOrWhiteSpace(_options.ImageModelId);
+        public bool IsConfigured => _options.Enabled && _options.ImageModel() is { Provider: AiOptions.Bedrock, IsComplete: true };
 
         public async Task<string> PhotoAsync(string scene, CancellationToken ct)
         {
             if (!IsConfigured)
                 throw new InvalidOperationException("No image model is configured on this server.");
+            var model = _options.ImageModel();
             var body = new JsonObject
             {
                 ["prompt"] = string.Format(Style, scene.Trim().TrimEnd('.')),
@@ -59,19 +125,19 @@ namespace Blueprint.Api.Services
             };
             var config = new AmazonBedrockRuntimeConfig
             {
-                RegionEndpoint = RegionEndpoint.GetBySystemName(_options.ImageRegion),
-                Timeout = TimeSpan.FromSeconds(_options.TimeoutSeconds)
+                RegionEndpoint = RegionEndpoint.GetBySystemName(model.Region),
+                Timeout = TimeSpan.FromSeconds(model.TimeoutSeconds)
             };
             using var client = new AmazonBedrockRuntimeClient(config);
             var response = await client.InvokeModelAsync(new InvokeModelRequest
             {
-                ModelId = _options.ImageModelId,
+                ModelId = model.ModelId,
                 ContentType = "application/json",
                 Accept = "application/json",
                 Body = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(body))
             }, ct);
             if (_usage != null)
-                await _usage.RecordAsync(_options.ImageModelId, default, 1, CancellationToken.None);
+                await _usage.RecordAsync(model.ModelId, default, 1, CancellationToken.None);
             return ReadPhoto(JsonDocument.Parse(response.Body).RootElement);
         }
 

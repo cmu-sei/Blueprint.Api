@@ -256,7 +256,10 @@ public class Startup
         services.AddScoped<BedrockAiModelClient>();
         services.AddScoped<OpenAiModelClient>();
         services.AddScoped<IAiModelClient, AiModelRouter>();
-        services.AddScoped<IAiImageClient, BedrockAiImageClient>();
+        services.AddScoped<BedrockAiImageClient>();
+        services.AddScoped<OpenAiImageClient>();
+        services.AddScoped<IAiImageClient, AiImageRouter>();
+        services.AddSingleton<AiImageTurns>();
         services.AddScoped<PollySpeechClient>();
         services.AddScoped<OpenAiSpeechClient>();
         services.AddScoped<IAiSpeechClient, AiSpeechRouter>();
@@ -305,6 +308,7 @@ public class Startup
         services.AddScoped<IXApiQueueService, XApiQueueService>();
         services.AddScoped<ILmtService, LmtService>();
         services.AddHttpClient();
+        services.AddHttpClient(OpenAiImageClient.HttpClientName).ConfigurePrimaryHttpMessageHandler(OpenAiImageClient.CreateHandler);
 
         // Register xAPI Background Service
         services.AddHostedService<Services.XApiBackgroundService>();

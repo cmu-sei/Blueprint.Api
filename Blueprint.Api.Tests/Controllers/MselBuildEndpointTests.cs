@@ -525,7 +525,7 @@ public class MselBuildEndpointTests(DatabaseFixture fixture, AiEnabledFactory fa
         var again = new HttpRequestMessage(HttpMethod.Get, $"/api/msels/{mselId}/image");
         again.Headers.IfNoneMatch.Add(first.Headers.ETag);
         Assert.Equal(HttpStatusCode.NotModified, (await Client(planner).SendAsync(again, Ct)).StatusCode);
-        var stranger = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+        var stranger = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).SeedAsync();
         Assert.Equal(HttpStatusCode.Forbidden, (await Client(stranger).PostAsJsonAsync($"/api/msels/{mselId}/image/generate", new MselImageRequest(), JsonOptions, Ct)).StatusCode);
     }
 
@@ -613,7 +613,7 @@ public class MselBuildEndpointTests(DatabaseFixture fixture, AiEnabledFactory fa
         await factory.Images.Received().PhotoAsync(Arg.Is<string>(s => s.Contains("The port at dawn. Setting: ")), Arg.Any<CancellationToken>());
         await using var db = NewContext();
         Assert.False(await db.MselImages.AnyAsync(i => i.MselId == mselId, Ct));
-        var stranger = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+        var stranger = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).SeedAsync();
         Assert.Equal(HttpStatusCode.Forbidden, (await Client(stranger).PostAsJsonAsync($"/api/msels/{mselId}/image/preview", new MselImageRequest(), JsonOptions, Ct)).StatusCode);
     }
 
@@ -671,7 +671,7 @@ public class MselBuildEndpointTests(DatabaseFixture fixture, AiEnabledFactory fa
     public async Task Steps_RunInOrderForTheirOwner()
     {
         var (mselId, planner) = await CreateFromDesign();
-        var stranger = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+        var stranger = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).SeedAsync();
 
         Assert.Equal(HttpStatusCode.Forbidden, (await Client(stranger).PostAsync($"/api/msels/{mselId}/ai-draft/injects", null, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await Client(planner).PostAsync($"/api/msels/{mselId}/ai-draft/finish", null, Ct)).StatusCode);
@@ -733,7 +733,7 @@ public class MselBuildEndpointTests(DatabaseFixture fixture, AiEnabledFactory fa
     {
         Open("grace", "mine");
         var (mselId, planner) = await CreateFromDesign();
-        var editor = await Actor().WithName("Grace Hopper").WithSystemPermissions(SystemPermission.UseAi, SystemPermission.EditMsels).SeedAsync();
+        var editor = await Actor().WithName("Grace Hopper").WithSystemPermissions(SystemPermission.UseAI, SystemPermission.EditMsels).SeedAsync();
 
         await Read<MselBuildBuilder>(await Client(editor).PostAsync($"/api/msels/{mselId}/ai-draft/claim?connectionId=grace", null, Ct));
 
@@ -857,7 +857,7 @@ public class MselBuildEndpointTests(DatabaseFixture fixture, AiEnabledFactory fa
         return (created.Msel.Id, planner);
     }
 
-    private Task<TestActor> Planner() => Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+    private Task<TestActor> Planner() => Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).SeedAsync();
 
     // a Gallery template with team EXCON and the Title column
     private async Task<MselEntity> SeedTemplate(bool useCite = false)

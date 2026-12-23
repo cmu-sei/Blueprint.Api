@@ -27,7 +27,7 @@ namespace Blueprint.Api.Services
     {
         Task<IEnumerable<ViewModels.CiteAction>> GetTemplatesAsync(bool hasSystemPermission, CancellationToken ct);
         Task<IEnumerable<ViewModels.CiteAction>> GetByMselAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
-        Task<ViewModels.CiteAction> GetAsync(Guid id, bool hasSystemPermission, CancellationToken ct);
+        Task<ViewModels.CiteAction> GetAsync(Guid id, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct);
         Task<ViewModels.CiteAction> CreateAsync(ViewModels.CiteActionCreate citeAction, bool hasMselPermission, bool hasCiteActionPermission, CancellationToken ct);
         Task<ViewModels.CiteAction> UpdateAsync(Guid id, ViewModels.CiteActionEdit citeAction, bool hasMselPermission, bool hasCiteActionPermission, CancellationToken ct);
         Task<bool> DeleteAsync(Guid id, bool hasMselPermission, bool hasCiteActionPermission, CancellationToken ct);
@@ -82,7 +82,7 @@ namespace Blueprint.Api.Services
             return citeActionEntities.Select(x => x.ToCiteAction()).ToList();;
         }
 
-        public async Task<ViewModels.CiteAction> GetAsync(Guid id, bool hasSystemPermission, CancellationToken ct)
+        public async Task<ViewModels.CiteAction> GetAsync(Guid id, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct)
         {
             var item = await _context.CiteActions
                 .Include(ca => ca.Team)
@@ -95,7 +95,7 @@ namespace Blueprint.Api.Services
             // as the MSEL's participants are shown only the Exercise View
             if (item.MselId.HasValue)
             {
-                if (!hasSystemPermission && !await MselContributorRequirement.IsMet(_user.GetId(), item.MselId, false, _context))
+                if (!hasSystemPermission && !await MselContributorRequirement.IsMet(_user.GetId(), item.MselId, hasCreateMselsPermission, _context))
                     throw new ForbiddenException();
             }
 
@@ -131,7 +131,7 @@ namespace Blueprint.Api.Services
 
             _context.CiteActions.Add(citeActionEntity);
             await _context.SaveChangesAsync(ct);
-            var created = await GetAsync(citeActionEntity.Id, true, ct);
+            var created = await GetAsync(citeActionEntity.Id, true, false, ct);
 
             return created;
         }
@@ -168,7 +168,7 @@ namespace Blueprint.Api.Services
             _context.CiteActions.Update(citeActionToUpdate);
             await _context.SaveChangesAsync(ct);
 
-            var updated = await GetAsync(citeActionToUpdate.Id, true, ct);
+            var updated = await GetAsync(citeActionToUpdate.Id, true, false, ct);
 
             return updated;
         }

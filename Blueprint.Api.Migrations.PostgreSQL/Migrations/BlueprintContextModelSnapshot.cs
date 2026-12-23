@@ -60,6 +60,10 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("draft_id");
 
+                    b.Property<long?>("EstimatedCostMicros")
+                        .HasColumnType("bigint")
+                        .HasColumnName("estimated_cost_micros");
+
                     b.Property<int>("Images")
                         .HasColumnType("integer")
                         .HasColumnName("images");
@@ -2976,7 +2980,7 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
                             Description = "Can create and manage their own MSELs.",
                             Immutable = false,
                             Name = "Content Developer",
-                            Permissions = new[] { 1, 2, 3, 4 }
+                            Permissions = new[] { 1 }
                         },
                         new
                         {

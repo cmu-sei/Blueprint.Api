@@ -608,17 +608,20 @@ public class MselServiceJsonTests(DatabaseFixture fixture, BlueprintAppFactory f
         Assert.Equal("somebody else's unpublished exercise", exported.GetProperty("Description").GetString());
     }
 
-    /// <summary>The owner of a MSEL who lacks EditMsels is refused the export.</summary>
-    [Fact]
-    public async Task Download_AsTheOwnerWithoutEditMsels_Is403()
+    /// <summary>The export holds the whole MSEL, so of its roles only the owner gets it without EditMsels.</summary>
+    [Theory]
+    [InlineData(MselRole.Owner, HttpStatusCode.OK)]
+    [InlineData(MselRole.Editor, HttpStatusCode.Forbidden)]
+    [InlineData(MselRole.Viewer, HttpStatusCode.Forbidden)]
+    public async Task Download_WithoutEditMsels_TheRolesThatMay(MselRole role, HttpStatusCode expected)
     {
         var msel = TestData.Msel();
         await Seed(msel);
-        var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
+        var actor = await Actor().OnMsel(msel, role).SeedAsync();
 
         var response = await Client(actor).GetAsync($"/api/msels/{msel.Id}/json", Ct);
 
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(expected, response.StatusCode);
     }
 
     [Fact]

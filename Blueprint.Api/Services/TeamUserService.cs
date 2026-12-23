@@ -22,9 +22,9 @@ namespace Blueprint.Api.Services
 {
     public interface ITeamUserService
     {
-        Task<IEnumerable<ViewModels.TeamUser>> GetByMselAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
-        Task<IEnumerable<ViewModels.TeamUser>> GetByTeamAsync(Guid teamId, bool hasSystemPermission, CancellationToken ct);
-        Task<ViewModels.TeamUser> GetAsync(Guid id, bool hasSystemPermission, CancellationToken ct);
+        Task<IEnumerable<ViewModels.TeamUser>> GetByMselAsync(Guid mselId, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct);
+        Task<IEnumerable<ViewModels.TeamUser>> GetByTeamAsync(Guid teamId, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct);
+        Task<ViewModels.TeamUser> GetAsync(Guid id, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct);
         Task<ViewModels.TeamUser> CreateAsync(ViewModels.TeamUser teamUser, bool hasSystemPermission, CancellationToken ct);
         Task<bool> DeleteAsync(Guid id, bool hasSystemPermission, CancellationToken ct);
         Task<bool> DeleteByIdsAsync(Guid teamId, Guid userId, bool hasSystemPermission, CancellationToken ct);
@@ -43,9 +43,9 @@ namespace Blueprint.Api.Services
             _logger = logger;
         }
 
-        public async Task<IEnumerable<ViewModels.TeamUser>> GetByMselAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct)
+        public async Task<IEnumerable<ViewModels.TeamUser>> GetByMselAsync(Guid mselId, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct)
         {
-            if (!hasSystemPermission && !(await MselUserRequirement.IsMet(_user.GetId(), mselId, _context)))
+            if (!hasSystemPermission && !(await MselUserRequirement.IsMet(_user.GetId(), mselId, hasCreateMselsPermission, _context)))
                 throw new ForbiddenException();
 
             var items = await _context.TeamUsers
@@ -55,13 +55,13 @@ namespace Blueprint.Api.Services
             return items.Select(x => x.ToTeamUser()).ToList();
         }
 
-        public async Task<IEnumerable<ViewModels.TeamUser>> GetByTeamAsync(Guid teamId, bool hasSystemPermission, CancellationToken ct)
+        public async Task<IEnumerable<ViewModels.TeamUser>> GetByTeamAsync(Guid teamId, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct)
         {
             var team = await _context.Teams.SingleOrDefaultAsync(t => t.Id == teamId);
             if (team == null)
                 throw new EntityNotFoundException<Team>();
 
-            if (!hasSystemPermission && !(await MselUserRequirement.IsMet(_user.GetId(), team.MselId, _context)))
+            if (!hasSystemPermission && !(await MselUserRequirement.IsMet(_user.GetId(), team.MselId, hasCreateMselsPermission, _context)))
                 throw new ForbiddenException();
 
             var items = await _context.TeamUsers
@@ -72,7 +72,7 @@ namespace Blueprint.Api.Services
             return items.Select(x => x.ToTeamUser()).ToList();
         }
 
-        public async Task<ViewModels.TeamUser> GetAsync(Guid id, bool hasSystemPermission, CancellationToken ct)
+        public async Task<ViewModels.TeamUser> GetAsync(Guid id, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct)
         {
             var item = await _context.TeamUsers
                 .Include(tu => tu.User)
@@ -81,7 +81,7 @@ namespace Blueprint.Api.Services
                 throw new EntityNotFoundException<TeamUser>("TeamUser not found " + id.ToString());
 
             var mselId = (await _context.Teams.SingleOrDefaultAsync(t => t.Id == item.TeamId)).MselId;
-            if (!hasSystemPermission && !(await MselViewRequirement.IsMet(_user.GetId(), mselId, _context)))
+            if (!hasSystemPermission && !(await MselViewRequirement.IsMet(_user.GetId(), mselId, hasCreateMselsPermission, _context)))
                 throw new ForbiddenException();
 
             return item.ToTeamUser();
@@ -104,7 +104,7 @@ namespace Blueprint.Api.Services
             _context.TeamUsers.Add(teamUserEntity);
             await _context.SaveChangesAsync(ct);
             _logger.LogWarning($"User {teamUser.UserId} added to team {teamUser.TeamId} by {_user.GetId()}");
-            return await GetAsync(teamUserEntity.Id, true, ct);
+            return await GetAsync(teamUserEntity.Id, true, false, ct);
         }
 
         public async Task<bool> DeleteAsync(Guid id, bool hasSystemPermission, CancellationToken ct)

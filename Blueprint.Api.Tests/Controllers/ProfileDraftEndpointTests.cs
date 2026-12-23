@@ -52,7 +52,7 @@ public class ProfileDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory
     public async Task Draft_ForAMselsTeam_WritesTheProfileFromTheScenario()
     {
         var msel = await SeedMsel();
-        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Owner).SeedAsync();
+        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Owner).SeedAsync();
 
         var result = await Read<ProfileDraftResult>(await Post(owner, new ProfileDraftRequest
         {
@@ -80,7 +80,7 @@ public class ProfileDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory
     public async Task Draft_ForAMsel_IsAllowedAsEditingTheTeamOrOrganizationIs(MselRole role, string kind, HttpStatusCode expected)
     {
         var msel = await SeedMsel();
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, role).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, role).SeedAsync();
 
         var response = await Post(actor, new ProfileDraftRequest { MselId = msel.Id, Kind = kind, ShortName = "X", Name = "X" });
 
@@ -91,7 +91,7 @@ public class ProfileDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory
     [Fact]
     public async Task Draft_ForADraft_UsesTheDraftsScenario()
     {
-        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).SeedAsync();
 
         var result = await Read<ProfileDraftResult>(await Post(planner, new ProfileDraftRequest
         {
@@ -109,7 +109,7 @@ public class ProfileDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory
     [Fact]
     public async Task Draft_ForADraft_WithoutCreateMsels_IsForbidden()
     {
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI).SeedAsync();
 
         var response = await Post(actor, new ProfileDraftRequest { Kind = "team", ShortName = "X", Draft = new MselDraft { Name = "D" } });
 
@@ -122,7 +122,7 @@ public class ProfileDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory
     [InlineData("team", null)]
     public async Task Draft_WithoutAKindOrName_IsABadRequest(string kind, string shortName)
     {
-        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).SeedAsync();
 
         var response = await Post(planner, new ProfileDraftRequest { Kind = kind, ShortName = shortName, Draft = new MselDraft { Name = "D" } });
 
@@ -135,7 +135,7 @@ public class ProfileDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory
     {
         var template = TestData.Msel(isTemplate: true);
         await Seed(template, TestData.DataField(template.Id, name: "Title"));
-        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).SeedAsync();
         var draft = new MselDraft
         {
             Name = "Port Storm",

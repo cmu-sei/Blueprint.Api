@@ -45,6 +45,8 @@ public class AiEnabledFactory(DatabaseFixture database, IMessageSink diagnostics
         builder.UseSetting("Ai:Prices:test-model:CacheReadPerMillion", "1");
         builder.UseSetting("Ai:Prices:test-model:CacheWritePerMillion", "4");
         builder.UseSetting("Ai:Prices:test-image:PerImage", "0.04");
+        // a mistyped price, too large for the cost of a call to be held
+        builder.UseSetting("Ai:Prices:overflow-model:InputPerMillion", "10000000000000000000000");
         // Polly's neural voices, keyed as an environment variable writes the id
         builder.UseSetting("Ai:Prices:polly_neural:PerMillionCharacters", "16");
 

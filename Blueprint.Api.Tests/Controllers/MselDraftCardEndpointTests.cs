@@ -78,7 +78,7 @@ public class MselDraftCardEndpointTests(DatabaseFixture fixture, AiEnabledFactor
     {
         var template = await SeedTemplate(useGallery: true);
         var draft = JsonSerializer.Deserialize<MselDraft>(Draft(), JsonOptions);
-        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).SeedAsync();
 
         var response = await Client(planner).PostAsJsonAsync("/api/msels/ai-draft/import", new MselDraftImport { TemplateMselId = template.Id, Draft = draft }, JsonOptions, Ct);
 
@@ -146,7 +146,7 @@ public class MselDraftCardEndpointTests(DatabaseFixture fixture, AiEnabledFactor
 
     private async Task<HttpResponseMessage> PostDraft(Guid templateId)
     {
-        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).SeedAsync();
         return await Client(planner).PostAsJsonAsync("/api/msels/ai-draft", new MselDraftRequest { TemplateMselId = templateId, Prompt = "Cables" }, JsonOptions, Ct);
     }
 

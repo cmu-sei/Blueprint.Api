@@ -123,9 +123,8 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "createPlayerApplicationTeam")]
         public async Task<IActionResult> Create([FromBody] PlayerApplicationTeamCreate playerApplicationTeam, CancellationToken ct)
         {
-            if (!await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct))
-                throw new ForbiddenException();
-            var createdPlayerApplicationTeam = await _playerApplicationTeamService.CreateAsync(playerApplicationTeam, ct);
+            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
+            var createdPlayerApplicationTeam = await _playerApplicationTeamService.CreateAsync(playerApplicationTeam, hasSystemPermission, ct);
             return CreatedAtAction(nameof(this.Get), new { id = createdPlayerApplicationTeam.Id }, createdPlayerApplicationTeam);
         }
 
@@ -136,7 +135,7 @@ namespace Blueprint.Api.Controllers
         /// Updates a PlayerApplicationTeam with the attributes specified.
         /// The Player Application and the Team cannot be changed.
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Accessible to the MSEL's Owners, or with the EditMsels permission
         /// </remarks>
         /// <param name="id">The Id of the PlayerApplicationTeam to update</param>
         /// <param name="playerApplicationTeam">The updated PlayerApplicationTeam values</param>
@@ -146,9 +145,8 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "updatePlayerApplicationTeam")]
         public async Task<IActionResult> Update([FromRoute] Guid id, [FromBody] PlayerApplicationTeamEdit playerApplicationTeam, CancellationToken ct)
         {
-            if (!await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct))
-                throw new ForbiddenException();
-            var updatedPlayerApplicationTeam = await _playerApplicationTeamService.UpdateAsync(id, playerApplicationTeam, ct);
+            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
+            var updatedPlayerApplicationTeam = await _playerApplicationTeamService.UpdateAsync(id, playerApplicationTeam, hasSystemPermission, ct);
             return Ok(updatedPlayerApplicationTeam);
         }
 
@@ -187,9 +185,8 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "deletePlayerApplicationTeam")]
         public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
         {
-            if (!await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct))
-                throw new ForbiddenException();
-            await _playerApplicationTeamService.DeleteAsync(id, ct);
+            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
+            await _playerApplicationTeamService.DeleteAsync(id, hasSystemPermission, ct);
             return NoContent();
         }
 
@@ -208,9 +205,8 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "deletePlayerApplicationTeamByIds")]
         public async Task<IActionResult> Delete(Guid teamId, Guid playerApplicationId, CancellationToken ct)
         {
-            if (!await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct))
-                throw new ForbiddenException();
-            await _playerApplicationTeamService.DeleteByIdsAsync(playerApplicationId, teamId, ct);
+            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
+            await _playerApplicationTeamService.DeleteByIdsAsync(playerApplicationId, teamId, hasSystemPermission, ct);
             return NoContent();
         }
 

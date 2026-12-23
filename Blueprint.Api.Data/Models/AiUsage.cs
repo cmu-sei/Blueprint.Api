@@ -32,6 +32,12 @@ namespace Blueprint.Api.Data.Models
         public int Images { get; set; }
         /// <summary>Why the model stopped: tool_use, refusal, max_tokens... A refused call is billed too.</summary>
         public string StopReason { get; set; }
+        /// <summary>
+        /// The estimated cost in millionths of a US dollar at the prices in effect when the call was made, so a later price
+        /// change leaves it alone. Null when the call could not be priced: the model had no price then, or one
+        /// that cannot be right, which is logged. Zero when its price was zero.
+        /// </summary>
+        public long? EstimatedCostMicros { get; set; }
     }
 
     public class AiUsageConfiguration : IEntityTypeConfiguration<AiUsageEntity>

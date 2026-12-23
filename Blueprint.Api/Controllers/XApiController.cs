@@ -81,7 +81,8 @@ namespace Blueprint.Api.Controllers
         public async Task<IActionResult> Viewed(Guid id, CancellationToken ct)
         {
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.ViewMsels], ct);
-            await _xApiService.MselViewedAsync(id, hasSystemPermission, ct);
+            var hasCreateMselsPermission = await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct);
+            await _xApiService.MselViewedAsync(id, hasSystemPermission, hasCreateMselsPermission, ct);
             return Ok();
         }
 

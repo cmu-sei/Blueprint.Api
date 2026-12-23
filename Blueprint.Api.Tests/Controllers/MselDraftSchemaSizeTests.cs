@@ -43,7 +43,7 @@ public class MselDraftSchemaSizeTests(DatabaseFixture fixture, AiEnabledFactory 
         await Seed(template, excon, TestData.DataField(template.Id, name: "Title", displayOrder: 1));
         var framework = TestData.CompetencyFramework();
         await Seed([framework, .. Enumerable.Range(1, 3).Select(i => TestData.Competency(framework.Id, idNumber: $"T{i:0000}"))]);
-        var planner = await Actor().WithSystemPermissions(SystemPermission.CreateMsels, SystemPermission.UseAi).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.CreateMsels, SystemPermission.UseAI).SeedAsync();
 
         var response = await Client(planner).PostAsJsonAsync("/api/msels/ai-draft/design", new MselDraftRequest
         {

@@ -28,7 +28,7 @@ namespace Blueprint.Api.Services
     {
         Task<IEnumerable<ViewModels.PlayerApplication>> GetTemplatesAsync(bool hasSystemPermission, CancellationToken ct);
         Task<IEnumerable<ViewModels.PlayerApplication>> GetByMselAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
-        Task<ViewModels.PlayerApplication> GetAsync(Guid id, bool hasSystemPermission, CancellationToken ct);
+        Task<ViewModels.PlayerApplication> GetAsync(Guid id, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct);
         Task<ViewModels.PlayerApplication> CreateAsync(ViewModels.PlayerApplicationCreate playerApplication, bool hasSystemPermission, bool hasPlayerApplicationPermission, CancellationToken ct);
         Task<ViewModels.PlayerApplication> CreateAndPushAsync(ViewModels.PlayerApplicationCreate playerApplication, bool hasSystemPermission, CancellationToken ct);
         Task<ViewModels.PlayerApplication> UpdateAsync(Guid id, ViewModels.PlayerApplicationEdit playerApplication, bool hasSystemPermission, bool hasPlayerApplicationPermission, CancellationToken ct);
@@ -82,7 +82,7 @@ namespace Blueprint.Api.Services
             return playerApplicationEntities.Select(x => x.ToPlayerApplication()).ToList();;
         }
 
-        public async Task<ViewModels.PlayerApplication> GetAsync(Guid id, bool hasSystemPermission, CancellationToken ct)
+        public async Task<ViewModels.PlayerApplication> GetAsync(Guid id, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct)
         {
             var item = await _context.PlayerApplications.SingleAsync(playerApplication => playerApplication.Id == id, ct);
 
@@ -92,7 +92,7 @@ namespace Blueprint.Api.Services
             // Templates (null MselId) can be viewed by anyone
             if (item.MselId.HasValue)
             {
-                if (!hasSystemPermission && !await MselUserRequirement.IsMet(_user.GetId(), item.MselId, _context))
+                if (!hasSystemPermission && !await MselUserRequirement.IsMet(_user.GetId(), item.MselId, hasCreateMselsPermission, _context))
                     throw new ForbiddenException();
             }
 
@@ -128,7 +128,7 @@ namespace Blueprint.Api.Services
             _context.PlayerApplications.Add(playerApplicationEntity);
             await _context.SaveChangesAsync(ct);
 
-            return await GetAsync(playerApplicationEntity.Id, true, ct);
+            return await GetAsync(playerApplicationEntity.Id, true, false, ct);
         }
 
         public async Task<ViewModels.PlayerApplication> CreateAndPushAsync(ViewModels.PlayerApplicationCreate playerApplication, bool hasSystemPermission, CancellationToken ct)
@@ -179,7 +179,7 @@ namespace Blueprint.Api.Services
             _context.PlayerApplications.Update(playerApplicationToUpdate);
             await _context.SaveChangesAsync(ct);
 
-            return await GetAsync(playerApplicationToUpdate.Id, true, ct);
+            return await GetAsync(playerApplicationToUpdate.Id, true, false, ct);
         }
 
         public async Task<bool> DeleteAsync(Guid id, bool hasSystemPermission, bool hasPlayerApplicationPermission, CancellationToken ct)

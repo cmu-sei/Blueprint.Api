@@ -39,7 +39,7 @@ public class MoveDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory fa
     public async Task Draft_ByAMoveEditor_WritesTheBriefing()
     {
         var (msel, second) = await SeedMsel();
-        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.MoveEditor).SeedAsync();
+        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.MoveEditor).SeedAsync();
         Answer(new { html = "<h4>Day two</h4><p>The plant runs on manual.</p>" });
 
         var response = await Client(editor).PostAsJsonAsync($"/api/msels/{msel.Id}/ai-draft/move", new MoveDraftRequest
@@ -62,7 +62,7 @@ public class MoveDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory fa
     public async Task Draft_ByAViewer_IsForbiddenWithoutAskingTheModel()
     {
         var (msel, second) = await SeedMsel();
-        var viewer = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Viewer).SeedAsync();
+        var viewer = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Viewer).SeedAsync();
 
         var response = await Client(viewer).PostAsJsonAsync($"/api/msels/{msel.Id}/ai-draft/move", new MoveDraftRequest { MoveId = second.Id, MoveNumber = 2 }, Ct);
 

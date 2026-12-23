@@ -86,7 +86,8 @@ namespace Blueprint.Api.Controllers
         /// Gets Msels for the current user
         /// </summary>
         /// <remarks>
-        /// Returns a list of the current user's active Msels.
+        /// Returns a list of the current user's active Msels, and the archived ones they created.
+        /// A Msel the user is on only through one of its Teams is not listed.
         /// </remarks>
         /// <param name="ct"></param>
         /// <returns></returns>
@@ -139,7 +140,8 @@ namespace Blueprint.Api.Controllers
         /// Gets Msels for requested user
         /// </summary>
         /// <remarks>
-        /// Returns a list of the requested user's active Msels.
+        /// Returns a list of the requested user's active Msels, and the archived ones they created.
+        /// A Msel the user is on only through one of its Teams is not listed.
         /// </remarks>
         /// <param name="userId"></param>
         /// <param name="ct"></param>
@@ -181,7 +183,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Creates a new Msel with the attributes specified
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the CreateMsels permission
         /// </remarks>
         /// <param name="msel">The data used to create the Msel</param>
         /// <param name="ct"></param>
@@ -203,7 +205,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Creates a new MSEL from the specified existing MSEL
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the CreateMsels permission. Unless the MSEL is a template or the user created it, also requires a MSEL Role on it together with a place in one of its Units, or the ViewMsels permission
         /// </remarks>
         /// <param name="id">The ID of the MSEL to be copied</param>
         /// <param name="ct"></param>
@@ -228,7 +230,7 @@ namespace Blueprint.Api.Controllers
         /// Updates a Msel with the attributes specified.
         /// The integration IDs and the Pushing, Pulling and Deployed statuses are set only by the integration pipeline.
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner
         /// </remarks>
         /// <param name="id">The Id of the Msel to update</param>
         /// <param name="msel">The updated Msel values</param>
@@ -249,7 +251,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Adds the User Role specified to the MSEL specified
         /// <para />
-        /// Accessible only to a ContentDeveloper or a MSEL owner
+        /// Requires the EditMsels permission, or being the MSEL's Owner
         /// </remarks>
         /// <param name="userId">The ID of the User</param>
         /// <param name="mselId">The ID of the Msel to update</param>
@@ -271,7 +273,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Removes the User Role specified from the MSEL specified
         /// <para />
-        /// Accessible only to a ContentDeveloper or a MSEL owner
+        /// Requires the EditMsels permission, or being the MSEL's Owner
         /// </remarks>
         /// <param name="userId">The ID of the User</param>
         /// <param name="mselId">The ID of the Msel to update</param>
@@ -293,7 +295,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Deletes a Msel with the specified id
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner
         /// </remarks>
         /// <param name="id">The id of the Msel to delete</param>
         /// <param name="ct"></param>
@@ -316,7 +318,8 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "uploadXlsx")]
         public async Task<IActionResult> UploadXlsxAsync([FromForm] FileForm form, CancellationToken ct)
         {
-            if (!await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct))
+            // it creates a MSEL, as a json upload does
+            if (!await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels, SystemPermission.EditMsels], ct))
                 throw new ForbiddenException();
 
             var result = await _mselService.UploadXlsxAsync(form, ct);
@@ -398,7 +401,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "draftMsel")]
         public async Task<IActionResult> DraftAsync([FromBody] MselDraftRequest request, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             if (!await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct))
                 throw new ForbiddenException();
 
@@ -418,7 +421,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "draftMselArticle")]
         public async Task<IActionResult> DraftArticleAsync([FromBody] ArticleDraftRequest request, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             if (!await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct))
                 throw new ForbiddenException();
 
@@ -438,7 +441,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "draftProfile")]
         public async Task<IActionResult> DraftProfileAsync([FromBody] ProfileDraftRequest request, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             var permissions = new ProfileDraftPermissions(
                 EditMsels: await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct),
                 CreateMsels: await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct));
@@ -454,7 +457,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "importMselDraft")]
         public async Task<IActionResult> ImportDraftAsync([FromBody] MselDraftImport draftImport, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             if (!await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct))
                 throw new ForbiddenException();
 
@@ -476,7 +479,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "draftDataValue")]
         public async Task<IActionResult> DraftDataValueAsync([FromRoute] Guid mselId, [FromBody] DataValueDraftRequest request, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
             var result = await _dataValueDraftService.DraftAsync(mselId, request, hasSystemPermission, ct);
             return Ok(result);
@@ -495,7 +498,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "draftMselPage")]
         public async Task<IActionResult> DraftPageAsync([FromRoute] Guid mselId, [FromBody] PageDraftRequest request, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
             return Ok(await _pageDraftService.DraftAsync(mselId, request, hasSystemPermission, ct));
         }
@@ -513,7 +516,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "draftMoveSituation")]
         public async Task<IActionResult> DraftMoveAsync([FromRoute] Guid mselId, [FromBody] MoveDraftRequest request, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
             return Ok(await _moveDraftService.DraftAsync(mselId, request, hasSystemPermission, ct));
         }
@@ -530,7 +533,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "getAudioDraftAvailability")]
         public async Task<IActionResult> GetAudioDraftAvailabilityAsync([FromRoute] Guid mselId, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
             return Ok(await _audioDraftService.GetAvailabilityAsync(mselId, hasSystemPermission, ct));
         }
@@ -549,7 +552,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "draftAudio")]
         public async Task<IActionResult> DraftAudioAsync([FromRoute] Guid mselId, [FromBody] AudioDraftRequest request, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
             return Ok(await _audioDraftService.DraftAsync(mselId, request, hasSystemPermission, ct));
         }
@@ -567,7 +570,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "askMselAssistant")]
         public async Task<IActionResult> AskAssistantAsync([FromRoute] Guid mselId, [FromBody] MselAssistRequest request, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             var result = await _mselAssistantService.AskAsync(mselId, request, await AssistPermissionsAsync(ct), ct);
             return Ok(result);
         }
@@ -585,7 +588,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "applyMselAssistantChanges")]
         public async Task<IActionResult> ApplyAssistantAsync([FromRoute] Guid mselId, [FromBody] MselAssistApply apply, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             var result = await _mselAssistantService.ApplyAsync(mselId, apply, await AssistPermissionsAsync(ct), ct);
             return Ok(result);
         }
@@ -605,10 +608,8 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "downloadJsonMsel")]
         public async Task<IActionResult> DownloadJsonAsync(Guid id, CancellationToken ct)
         {
-            if (!await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct))
-                throw new ForbiddenException();
-
-            (var stream, var fileName) = await _mselService.DownloadJsonAsync(id, ct);
+            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
+            (var stream, var fileName) = await _mselService.DownloadJsonAsync(id, hasSystemPermission, ct);
 
             // If this is wrapped in an Ok, it throws an exception
             return File(stream, "application/octet-stream", fileName);
@@ -647,7 +648,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Pushes all MSEL Integrations to the associated applications
         /// <para />
-        /// Accessible only to a ContentDeveloper or MSEL owner
+        /// Requires the ManageMsels permission, or being the MSEL's Owner
         /// </remarks>
         /// <param name="id"></param>
         /// <param name="ct"></param>
@@ -667,7 +668,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Pulls all Integrations from the associated applications
         /// <para />
-        /// Accessible only to a ContentDeveloper or Msel Owner
+        /// Requires the ManageMsels permission, or being the MSEL's Owner
         /// </remarks>
         /// <param name="id">The id of the MSEL</param>
         /// <param name="ct"></param>
@@ -688,7 +689,7 @@ namespace Blueprint.Api.Controllers
         /// Redoes only the Caster step of a push that failed there: a new run in the push's workspace, or a
         /// new workspace if the push never made one. The other integrations stay as the push left them.
         /// <para />
-        /// Accessible only to a ContentDeveloper or MSEL owner
+        /// Requires the ManageMsels permission, or being the MSEL's Owner
         /// </remarks>
         /// <param name="id">The id of the MSEL</param>
         /// <param name="ct"></param>
@@ -708,7 +709,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Cancels an in-progress integration push and removes any partially created integrations
         /// <para />
-        /// Accessible only to a ContentDeveloper or MSEL owner
+        /// Requires the ManageMsels permission, or being the MSEL's Owner
         /// </remarks>
         /// <param name="id">The id of the MSEL</param>
         /// <param name="ct"></param>
@@ -728,7 +729,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Pulls all Integrations from the associated applications and changes MSEL staus to Archived
         /// <para />
-        /// Accessible only to a ContentDeveloper or MSEL Owner
+        /// Requires the ManageMsels permission, or being the MSEL's Owner
         /// </remarks>
         /// <param name="id">The id of the MSEL</param>
         /// <param name="ct"></param>

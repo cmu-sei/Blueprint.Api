@@ -27,7 +27,7 @@ namespace Blueprint.Api.Services
     {
         Task<IEnumerable<ViewModels.Card>> GetTemplatesAsync(bool hasSystemPermission, CancellationToken ct);
         Task<IEnumerable<ViewModels.Card>> GetByMselAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
-        Task<ViewModels.Card> GetAsync(Guid id, bool hasSystemPermission, CancellationToken ct);
+        Task<ViewModels.Card> GetAsync(Guid id, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct);
         Task<ViewModels.Card> CreateAsync(ViewModels.CardCreate card, bool hasMselPermission, bool hasGalleryCardPermission, CancellationToken ct);
         Task<ViewModels.Card> UpdateAsync(Guid id, ViewModels.CardEdit card, bool hasMselPermission, bool hasGalleryCardPermission, CancellationToken ct);
         Task<bool> DeleteAsync(Guid id, bool hasMselPermission, bool hasGalleryCardPermission, CancellationToken ct);
@@ -81,7 +81,7 @@ namespace Blueprint.Api.Services
             return cardEntities.Select(x => x.ToCard()).ToList();;
         }
 
-        public async Task<ViewModels.Card> GetAsync(Guid id, bool hasSystemPermission, CancellationToken ct)
+        public async Task<ViewModels.Card> GetAsync(Guid id, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct)
         {
             var item = await _context.Cards.SingleOrDefaultAsync(card => card.Id == id, ct);
 
@@ -90,7 +90,7 @@ namespace Blueprint.Api.Services
 
             // templates (null MselId) can be viewed by anyone, as the template list already shows them.
             // A MSEL's card is for its contributors: its participants are shown only the Exercise View
-            if (item.MselId.HasValue && !hasSystemPermission && !await MselContributorRequirement.IsMet(_user.GetId(), item.MselId, false, _context))
+            if (item.MselId.HasValue && !hasSystemPermission && !await MselContributorRequirement.IsMet(_user.GetId(), item.MselId, hasCreateMselsPermission, _context))
                 throw new ForbiddenException();
 
             return item.ToCard();
@@ -120,7 +120,7 @@ namespace Blueprint.Api.Services
 
             _context.Cards.Add(cardEntity);
             await _context.SaveChangesAsync(ct);
-            var created = await GetAsync(cardEntity.Id, true, ct);
+            var created = await GetAsync(cardEntity.Id, true, false, ct);
 
             return created;
         }
@@ -153,7 +153,7 @@ namespace Blueprint.Api.Services
             _context.Cards.Update(cardToUpdate);
             await _context.SaveChangesAsync(ct);
 
-            var updated = await GetAsync(cardToUpdate.Id, true, ct);
+            var updated = await GetAsync(cardToUpdate.Id, true, false, ct);
 
             return updated;
         }

@@ -43,7 +43,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "getCiteActionTemplates")]
         public async Task<IActionResult> GetCiteActionTemplates(CancellationToken ct)
         {
-            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.ViewCiteActions, SystemPermission.ManageCiteActions, SystemPermission.ViewMsels], ct);
+            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.ViewCiteActions, SystemPermission.ManageCiteActions, SystemPermission.ViewMsels, SystemPermission.CreateMsels], ct);
             var list = await _citeActionService.GetTemplatesAsync(hasSystemPermission, ct);
             return Ok(list);
         }
@@ -82,7 +82,8 @@ namespace Blueprint.Api.Controllers
         public async Task<IActionResult> Get(Guid id, CancellationToken ct)
         {
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.ViewMsels], ct);
-            var citeAction = await _citeActionService.GetAsync(id, hasSystemPermission, ct);
+            var hasCreateMselsPermission = await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct);
+            var citeAction = await _citeActionService.GetAsync(id, hasSystemPermission, hasCreateMselsPermission, ct);
 
             if (citeAction == null)
                 throw new EntityNotFoundException<CiteAction>();
@@ -96,7 +97,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Creates a new CiteAction with the attributes specified
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner or an Editor; for a template, the ManageCiteActions permission
         /// </remarks>
         /// <param name="citeAction">The data used to create the CiteAction</param>
         /// <param name="ct"></param>
@@ -118,7 +119,7 @@ namespace Blueprint.Api.Controllers
         /// Updates a CiteAction with the attributes specified.
         /// The CiteAction stays where it is: its MSEL and template flag cannot be changed
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner or an Editor; for a template, the ManageCiteActions permission
         /// </remarks>
         /// <param name="id">The Id of the CiteAction to update</param>
         /// <param name="citeAction">The updated CiteAction values</param>
@@ -140,7 +141,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Deletes a  CiteAction with the specified id
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner or an Editor; for a template, the ManageCiteActions permission
         /// </remarks>
         /// <param name="id">The id of the CiteAction to delete</param>
         /// <param name="ct"></param>

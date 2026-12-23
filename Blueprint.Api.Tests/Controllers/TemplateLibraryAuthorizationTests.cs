@@ -17,10 +17,10 @@ namespace Blueprint.Api.Tests.Controllers;
 /// <c>dataFields/templates</c>.
 /// </summary>
 /// <remarks>
-/// Each is open to the permissions that view or manage its library, to <c>ViewMsels</c>, and to anybody
+/// Each is open to the permissions that view or manage its library, to <c>ViewMsels</c> and <c>CreateMsels</c>, and to anybody
 /// who works on a MSEL (<c>AnyMselRequirement</c>), because a MSEL's tabs load the libraries whatever the
-/// caller's role on it. <c>organizations/templates</c> also takes <c>CreateMsels</c>, for the new-MSEL
-/// page. Each route takes several permissions, so none can hold a row in
+/// caller's role on it. <c>CreateMsels</c> opens them for the new-MSEL page and for viewing MSEL
+/// templates. Each route takes several permissions, so none can hold a row in
 /// <see cref="RouteAuthorizationTests"/>, which lifts a refusal with exactly one. What each route answers
 /// is tested in its own file.
 /// </remarks>
@@ -29,12 +29,12 @@ public class TemplateLibraryAuthorizationTests(DatabaseFixture fixture, Blueprin
 {
     private static readonly (string Route, SystemPermission[] Opens)[] Libraries =
     [
-        ("api/cards/templates", [SystemPermission.ViewGalleryCards, SystemPermission.ManageGalleryCards, SystemPermission.ViewMsels]),
-        ("api/citeActions/templates", [SystemPermission.ViewCiteActions, SystemPermission.ManageCiteActions, SystemPermission.ViewMsels]),
-        ("api/citeDuties/templates", [SystemPermission.ViewCiteDuties, SystemPermission.ManageCiteDuties, SystemPermission.ViewMsels]),
-        ("api/playerApplications/templates", [SystemPermission.ViewPlayerApplications, SystemPermission.ManagePlayerApplications, SystemPermission.ViewMsels]),
+        ("api/cards/templates", [SystemPermission.ViewGalleryCards, SystemPermission.ManageGalleryCards, SystemPermission.ViewMsels, SystemPermission.CreateMsels]),
+        ("api/citeActions/templates", [SystemPermission.ViewCiteActions, SystemPermission.ManageCiteActions, SystemPermission.ViewMsels, SystemPermission.CreateMsels]),
+        ("api/citeDuties/templates", [SystemPermission.ViewCiteDuties, SystemPermission.ManageCiteDuties, SystemPermission.ViewMsels, SystemPermission.CreateMsels]),
+        ("api/playerApplications/templates", [SystemPermission.ViewPlayerApplications, SystemPermission.ManagePlayerApplications, SystemPermission.ViewMsels, SystemPermission.CreateMsels]),
         ("api/organizations/templates", [SystemPermission.ViewOrganizations, SystemPermission.ManageOrganizations, SystemPermission.ViewMsels, SystemPermission.CreateMsels]),
-        ("api/dataFields/templates", [SystemPermission.ViewDataFields, SystemPermission.ManageDataFields, SystemPermission.ViewMsels]),
+        ("api/dataFields/templates", [SystemPermission.ViewDataFields, SystemPermission.ManageDataFields, SystemPermission.ViewMsels, SystemPermission.CreateMsels]),
     ];
 
     public static TheoryData<string> Routes => new(Libraries.Select(x => x.Route));

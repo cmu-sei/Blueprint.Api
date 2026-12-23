@@ -22,8 +22,8 @@ namespace Blueprint.Api.Services
 {
     public interface IMoveService
     {
-        Task<IEnumerable<ViewModels.Move>> GetByMselAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
-        Task<ViewModels.Move> GetAsync(Guid id, bool hasSystemPermission, CancellationToken ct);
+        Task<IEnumerable<ViewModels.Move>> GetByMselAsync(Guid mselId, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct);
+        Task<ViewModels.Move> GetAsync(Guid id, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct);
         Task<ViewModels.Move> CreateAsync(ViewModels.MoveCreate move, bool hasSystemPermission, CancellationToken ct);
         Task<ViewModels.Move> UpdateAsync(Guid id, ViewModels.MoveEdit move, bool hasSystemPermission, CancellationToken ct);
         Task<bool> DeleteAsync(Guid id, bool hasSystemPermission, CancellationToken ct);
@@ -42,9 +42,9 @@ namespace Blueprint.Api.Services
             _user = user as ClaimsPrincipal;
         }
 
-        public async Task<IEnumerable<ViewModels.Move>> GetByMselAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct)
+        public async Task<IEnumerable<ViewModels.Move>> GetByMselAsync(Guid mselId, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct)
         {
-            if (!hasSystemPermission && !await MselUserRequirement.IsMet(_user.GetId(), mselId, _context))
+            if (!hasSystemPermission && !await MselUserRequirement.IsMet(_user.GetId(), mselId, hasCreateMselsPermission, _context))
                 throw new ForbiddenException();
 
             var moveEntities = await _context.Moves
@@ -54,13 +54,13 @@ namespace Blueprint.Api.Services
             return moveEntities.Select(x => x.ToMove()).ToList();;
         }
 
-        public async Task<ViewModels.Move> GetAsync(Guid id, bool hasSystemPermission, CancellationToken ct)
+        public async Task<ViewModels.Move> GetAsync(Guid id, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct)
         {
             var item = await _context.Moves.SingleAsync(move => move.Id == id, ct);
             if (item == null)
                 throw new EntityNotFoundException<DataValueEntity>("DataValue not found: " + id);
 
-            if (!hasSystemPermission && !await MselUserRequirement.IsMet(_user.GetId(), item.MselId, _context))
+            if (!hasSystemPermission && !await MselUserRequirement.IsMet(_user.GetId(), item.MselId, hasCreateMselsPermission, _context))
                 throw new ForbiddenException();
 
             return item.ToMove();
@@ -85,7 +85,7 @@ namespace Blueprint.Api.Services
             await SaveMoveAsync(moveEntity.MoveNumber, ct);
             // update the MSEL modified info
             await ServiceUtilities.SetMselModifiedAsync(moveEntity.MselId, moveEntity.CreatedBy, DateTime.UtcNow, _context, ct);
-            var created = await GetAsync(moveEntity.Id, true, ct);
+            var created = await GetAsync(moveEntity.Id, true, false, ct);
             // commit the transaction
             await _context.Database.CommitTransactionAsync(ct);
 
@@ -115,7 +115,7 @@ namespace Blueprint.Api.Services
             await SaveMoveAsync(moveToUpdate.MoveNumber, ct);
             // update the MSEL modified info
             await ServiceUtilities.SetMselModifiedAsync(moveToUpdate.MselId, moveToUpdate.ModifiedBy, DateTime.UtcNow, _context, ct);
-            var updated = await GetAsync(moveToUpdate.Id, true, ct);
+            var updated = await GetAsync(moveToUpdate.Id, true, false, ct);
             // commit the transaction
             await _context.Database.CommitTransactionAsync(ct);
 

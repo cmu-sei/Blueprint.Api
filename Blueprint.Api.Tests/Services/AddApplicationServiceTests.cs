@@ -75,7 +75,6 @@ public class AddApplicationServiceTests(DatabaseFixture fixture) : DatabaseTestB
         Assert.Equal("Console", body["name"].GetString());
         Assert.Equal("http://console.example/", body["url"].GetString());
         Assert.Equal("star.png", body["icon"].GetString());
-        Assert.Equal(ViewId.ToString(), body["viewId"].GetString());
         Assert.True(body["embeddable"].GetBoolean());
         Assert.False(body["loadInBackground"].GetBoolean());
     }

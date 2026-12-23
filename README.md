@@ -98,6 +98,10 @@ task with a secret cannot be saved. Give each key an id and 32 random bytes, bas
 
     Automation__SecretKeys__k1=$(openssl rand -base64 32)
 
+A run holds its task's secrets, still encrypted, only until it ends. Secrets converted from Steamfitter wait
+unencrypted until a key is set, and their tasks are refused until then; restart Blueprint after setting one, which
+encrypts them.
+
 New secrets use `Automation:ActiveSecretKeyId`, or the first key id in order when that is unset. To rotate, add a
 new key, make it active, and keep the old one for as long as secrets written with it are stored.
 
@@ -126,13 +130,23 @@ points it earned; that statement needs `XApiOptions:IssuerUrl`, since a run ends
 
 **Participant tasks.** A task marked "Participants can run it" is offered on the MSEL's Tasks page,
 `/msel/{id}/tasks`, to the members of its teams. Add it as a Player application,
-`{blueprintUrl}/msel/{blueprintMselId}/tasks`, as Steamfitter's task page was.
+`{blueprintUrl}/msel/{blueprintMselId}/tasks`, as Steamfitter's task page was. The option is off unless an author checks
+it, on converted and generated tasks too.
+
+**Where an exercise starts.** A push leaves the MSEL at move 0, as it leaves CITE and Gallery, whether or not the MSEL
+has a move 0. When its first move has another number, a facilitator begins the exercise with that move's Start Move.
 
 **Upgrading from Steamfitter.** Pull deployed MSELs before upgrading, or their Steamfitter scenarios are left behind.
 The upgrade converts each scenario event's Steamfitter task to an automation task, and so does importing an older
 MSEL file. Within a group, each converted task runs after the one before it, and the first is run by hand or by
-starting the group, as the push did. A task participants could run in Steamfitter can still be run on the Tasks page.
-Http headers in an imported file are dropped and have to be entered again.
+starting the group, as the push did. No converted task can be run by participants: Steamfitter also asked them for a
+permission to execute the scenario, which Blueprint does not, so check "Participants can run it" again on the tasks
+meant for them. To list those before upgrading, query `steamfitter_tasks` for `user_executable`. Http headers in an
+imported file are dropped and have to be entered again.
+
+**Gallery.** Gallery sends its share emails through the exhibit's Steamfitter scenario, which Blueprint no longer
+creates. While Gallery's email is active, sharing an article to a team with members is refused for an exhibit with no
+scenario. Until Gallery changes, turn its email off to share within Gallery.
 
 # Permissions
 

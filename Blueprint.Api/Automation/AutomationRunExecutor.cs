@@ -450,6 +450,7 @@ namespace Blueprint.Api.Automation
                 run.Status = status;
                 run.StatusDetail = detail ?? run.StatusDetail;
                 run.EndedAt = Now;
+                AutomationRuns.ClearSecrets(run);
                 run.LeaseOwner = null;
                 run.LeaseUntil = null;
                 next = await AutomationChainer.NextRunsAsync(_db, run, status, Now, ct);

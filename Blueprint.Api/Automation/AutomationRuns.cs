@@ -22,7 +22,7 @@ namespace Blueprint.Api.Automation
         public string Name { get; set; }
         public AutomationAction Action { get; set; }
         public Dictionary<string, string> ActionParameters { get; set; } = new();
-        // still encrypted
+        // still encrypted; cleared when the run ends
         public string SecretParameters { get; set; }
         public string VmMask { get; set; }
         public string ExpectedOutput { get; set; }
@@ -98,6 +98,19 @@ namespace Blueprint.Api.Automation
 
         public static AutomationTaskSnapshot Snapshot(AutomationRunEntity run) =>
             string.IsNullOrEmpty(run.ConfigSnapshot) ? null : JsonSerializer.Deserialize<AutomationTaskSnapshot>(run.ConfigSnapshot, Json);
+
+        /// <summary>
+        /// Takes the task's secrets out of a run that has ended: only running it needs them, and a rerun reads the task
+        /// as it is then. The rest of the snapshot stays, as the record of what ran. Every path that ends a run calls this.
+        /// </summary>
+        public static void ClearSecrets(AutomationRunEntity run)
+        {
+            var snapshot = Snapshot(run);
+            if (snapshot?.SecretParameters == null)
+                return;
+            snapshot.SecretParameters = null;
+            run.ConfigSnapshot = JsonSerializer.Serialize(snapshot, Json);
+        }
 
         public static IReadOnlyList<Guid> FollowOn(AutomationRunEntity run) =>
             string.IsNullOrEmpty(run.FollowOnTaskIds)
@@ -201,6 +214,7 @@ namespace Blueprint.Api.Automation
             run.Status = AutomationStatus.Skipped;
             run.EndedAt = now;
             run.StatusDetail = $"{task.Name} {why}, so it was not run again.";
+            ClearSecrets(run);
             return run;
         }
 

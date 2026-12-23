@@ -374,6 +374,27 @@ public class AutomationEngineTests(DatabaseFixture fixture) : DatabaseTestBase(f
         await AssertAt(msel, move, group);
     }
 
+    /// <summary>
+    /// A push leaves a MSEL whose first move is move 1 at move 0, before it. The MSEL moves on to move 1 by itself only
+    /// when move 1 runs on its own: with a manual task, or CITE following the moves, it waits for Start Move 1.
+    /// </summary>
+    [Theory]
+    [InlineData("timed", false, 1)]
+    [InlineData("manual", false, 0)]
+    [InlineData("timed", true, 0)]
+    public async Task Schedule_FromMoveZero_StartsAFirstMoveNumberedOne_OnlyWhenItRunsOnItsOwn(string trigger, bool cite, int move)
+    {
+        var (msel, _) = await DeployedInGroups([0, 120], [trigger, "timed"]);
+        await Db.Msels.Where(m => m.Id == msel.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(m => m.CurrentMoveNumber, 0)
+            .SetProperty(m => m.UseCite, cite)
+            .SetProperty(m => m.CiteEvaluationId, cite ? Guid.NewGuid() : null), Ct);
+
+        await Scheduler().ScheduleAsync(Ct);
+
+        await AssertAt(msel, move, move == 1 ? 1 : 0);
+    }
+
     /// <summary>A facilitator who started a later group keeps the MSEL there when an earlier group's tasks come due.</summary>
     [Fact]
     public async Task Schedule_NeverMovesTheMselBack()
@@ -1444,34 +1465,158 @@ public class AutomationEngineTests(DatabaseFixture fixture) : DatabaseTestBase(f
         Assert.Equal(AutomationStatus.Pending, (await Stored(test.Id)).Status);
     }
 
+    /// <summary>A push leaves CITE and Gallery at move 0, and the MSEL with them, whatever its first move's number.</summary>
     [Fact]
-    public async Task StartingADeployment_PutsTheMselAtItsFirstMove_AndARetryKeepsIt()
+    public void StartingADeployment_PutsTheMselAtMoveZero_AndARetryKeepsWhereItIs()
     {
         var msel = TestData.Msel(status: MselItemStatus.Deployed);
-        await Seed(msel);
-        await Seed(TestData.Move(msel.Id, moveNumber: 2, deltaSeconds: 60), TestData.Move(msel.Id, moveNumber: 1, deltaSeconds: 0));
 
-        var entity = await Db.Msels.SingleAsync(m => m.Id == msel.Id, Ct);
-        await AutomationDeployment.StartAsync(Db, entity, _clock.UtcNow, Ct);
-        var first = entity.CurrentMoveNumber;
-        entity.CurrentMoveNumber = 2;
-        await AutomationDeployment.StartAsync(Db, entity, _clock.UtcNow, Ct);
+        AutomationDeployment.Start(msel, _clock.UtcNow);
+        Assert.Equal((0, 0), (msel.CurrentMoveNumber, msel.CurrentGroupNumber));
 
-        Assert.Equal(1, first);
-        Assert.Equal(2, entity.CurrentMoveNumber);
-        AutomationDeployment.End(entity);
-        Assert.Null(entity.CurrentMoveNumber);
+        msel.CurrentMoveNumber = 2;
+        AutomationDeployment.Start(msel, _clock.UtcNow);
+        Assert.Equal(2, msel.CurrentMoveNumber);
+
+        AutomationDeployment.End(msel);
+        Assert.Null(msel.CurrentMoveNumber);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // the secrets a run holds
+    // ---------------------------------------------------------------------------------------------
+
+    private static readonly AutomationSecretProtector WithKey =
+        new(AutomationTestOptions.Automation(o => o.SecretKeys = new() { ["k"] = AutomationTestOptions.NewKey() }));
+
+    /// <summary>A run of a task with an encrypted password, in a deployed MSEL.</summary>
+    private async Task<(AutomationRunEntity Run, MselEntity Msel)> RunWithASecret(Action<AutomationTaskEntity> change = null,
+        AutomationRunSource source = AutomationRunSource.Manual)
+    {
+        var (msel, scenarioEvent) = await Deployed();
+        var task = TestData.AutomationTask(msel.Id, scenarioEvent.Id, AutomationAction.http_post);
+        task.ActionParameters = new() { ["Url"] = "http://cite.example/api" };
+        task.SecretParameters = WithKey.Protect(new Dictionary<string, string> { ["Headers"] = "{\"X-Key\":\"s3cret\"}" });
+        change?.Invoke(task);
+        await Seed(task);
+        return (await Run(task, msel, source: source), msel);
+    }
+
+    /// <summary>The run's snapshot has no secret, and still says what ran; the task keeps its own, for a rerun.</summary>
+    private async Task AssertSecretsCleared(Guid runId, AutomationStatus status)
+    {
+        var stored = await Stored(runId);
+        Assert.Equal(status, stored.Status);
+        Assert.DoesNotContain("enc:v1:", stored.ConfigSnapshot);
+        var snapshot = AutomationRuns.Snapshot(stored);
+        Assert.Null(snapshot.SecretParameters);
+        Assert.Equal("http://cite.example/api", snapshot.ActionParameters["Url"]);
+        Assert.NotNull(await ReadBack(db => db.AutomationTasks.Where(t => t.Id == stored.AutomationTaskId).Select(t => t.SecretParameters).SingleAsync(Ct)));
+    }
+
+    [Theory]
+    [InlineData(true, AutomationStatus.Succeeded)]
+    [InlineData(false, AutomationStatus.Failed)]
+    public async Task ARunThatEnds_KeepsNoSecrets(bool succeeded, AutomationStatus status)
+    {
+        var (run, _) = await RunWithASecret();
+        Answers("done", succeeded);
+
+        await Execute(Assert.Single(await Scheduler().ClaimAsync(10, Ct)), WithKey);
+
+        await AssertSecretsCleared(run.Id, status);
+    }
+
+    /// <summary>A run with another iteration to go still needs its secrets, and has them.</summary>
+    [Fact]
+    public async Task ARunBetweenIterations_KeepsItsSecrets_UntilItEnds()
+    {
+        var (run, _) = await RunWithASecret(t => t.Iterations = 2);
+        var seen = new List<string>();
+        _runner.ExecuteAsync(Arg.Do<AutomationActionContext>(c => seen.Add(c.Get("Headers"))), Arg.Any<CancellationToken>()).Returns(new ActionOutcome("ok"));
+
+        await Execute(Assert.Single(await Scheduler().ClaimAsync(10, Ct)), WithKey);
+        Assert.Contains("enc:v1:", (await Stored(run.Id)).ConfigSnapshot);
+        await Execute(Assert.Single(await Scheduler().ClaimAsync(10, Ct)), WithKey);
+
+        Assert.Equal(["{\"X-Key\":\"s3cret\"}", "{\"X-Key\":\"s3cret\"}"], seen);
+        await AssertSecretsCleared(run.Id, AutomationStatus.Succeeded);
     }
 
     [Fact]
-    public async Task StartingADeployment_OfAMselWithNoMoves_PutsItAtMoveZero()
+    public async Task ARunCancelledBeforeItStarts_KeepsNoSecrets()
     {
-        var msel = TestData.Msel(status: MselItemStatus.Deployed);
-        await Seed(msel);
+        var (run, _) = await RunWithASecret();
+        Db.ChangeTracker.Clear();
 
-        await AutomationDeployment.StartAsync(Db, msel, _clock.UtcNow, Ct);
+        Assert.True(await new AutomationRunControl(Db, _registry, _clock).CancelAsync(run.Id, Ct));
 
-        Assert.Equal(0, msel.CurrentMoveNumber);
-        Assert.Equal(0, msel.CurrentGroupNumber);
+        await AssertSecretsCleared(run.Id, AutomationStatus.Cancelled);
+    }
+
+    /// <summary>A pending run whose cancel was asked for elsewhere, as between two iterations, is ended by the next claim.</summary>
+    [Fact]
+    public async Task ARunAClaimCancels_KeepsNoSecrets()
+    {
+        var (run, _) = await RunWithASecret();
+        await Db.AutomationRuns.Where(r => r.Id == run.Id).ExecuteUpdateAsync(s => s.SetProperty(r => r.CancelRequested, true), Ct);
+        Db.ChangeTracker.Clear();
+
+        Assert.Empty(await Scheduler().ClaimAsync(10, Ct));
+
+        await AssertSecretsCleared(run.Id, AutomationStatus.Cancelled);
+    }
+
+    [Fact]
+    public async Task ARunRecoveredAfterARestart_KeepsNoSecrets()
+    {
+        var (run, _) = await RunWithASecret();
+        await Db.AutomationRuns.Where(r => r.Id == run.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(r => r.Status, AutomationStatus.Running)
+            .SetProperty(r => r.LeaseUntil, _clock.UtcNow.AddMinutes(-1)), Ct);
+        Db.ChangeTracker.Clear();
+
+        await Scheduler().RecoverAsync(Ct);
+
+        await AssertSecretsCleared(run.Id, AutomationStatus.Error);
+    }
+
+    /// <summary>A run recorded as skipped never runs, so it is stored without the task's secrets.</summary>
+    [Fact]
+    public async Task ASkippedRun_IsMadeWithoutSecrets()
+    {
+        var (msel, scenarioEvent) = await Deployed();
+        Options.MissedScheduleGraceSeconds = 60;
+        var task = TestData.AutomationTask(msel.Id, scenarioEvent.Id, AutomationAction.http_post, trigger: AutomationTrigger.AtEventTime);
+        task.ActionParameters = new() { ["Url"] = "http://cite.example/api" };
+        task.SecretParameters = WithKey.Protect(new Dictionary<string, string> { ["Headers"] = "{}" });
+        await Seed(task);
+        await Scheduler().ScheduleAsync(Ct);
+        var late = await ReadBack(db => db.AutomationRuns.SingleAsync(r => r.AutomationTaskId == task.Id, Ct));
+
+        await AssertSecretsCleared(late.Id, AutomationStatus.Skipped);
+        Assert.Null(AutomationRuns.Snapshot(AutomationRuns.Skipped(task, late, AutomationRunSource.Chain, "is already running", _clock.UtcNow)).SecretParameters);
+    }
+
+    /// <summary>
+    /// A converted task whose headers wait to be encrypted does not run until a key is set: the action never sees them,
+    /// and the run says what to do. With a key they are used, as the next start encrypts them.
+    /// </summary>
+    [Theory]
+    [InlineData(false, AutomationStatus.Error)]
+    [InlineData(true, AutomationStatus.Succeeded)]
+    public async Task ARunWithAnUnencryptedSecret_NeedsAKey(bool key, AutomationStatus status)
+    {
+        var (run, _) = await RunWithASecret(t => t.SecretParameters = "{\"Headers\":\"{}\"}");
+        Answers("done", true);
+
+        await Execute(Assert.Single(await Scheduler().ClaimAsync(10, Ct)), key ? WithKey : null);
+
+        var stored = await Stored(run.Id);
+        Assert.Equal(status, stored.Status);
+        Assert.Null(AutomationRuns.Snapshot(stored).SecretParameters);
+        await _runner.Received(key ? 1 : 0).ExecuteAsync(Arg.Any<AutomationActionContext>(), Arg.Any<CancellationToken>());
+        if (!key)
+            Assert.Contains("Automation:SecretKeys", Assert.Single(stored.Results).ActualOutput);
     }
 }

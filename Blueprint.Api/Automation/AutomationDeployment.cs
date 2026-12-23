@@ -15,21 +15,18 @@ namespace Blueprint.Api.Automation
 {
     /// <summary>
     /// A MSEL's deployment, as its automation sees it. The push that deploys the MSEL completes its MSEL run, which the
-    /// automation's runs are kept under (<see cref="AutomationRuns.CurrentRunIdAsync"/>), and starts the exercise at the
-    /// first move, where the push leaves CITE and Gallery. Removing the integrations ends it, and cancels its runs.
+    /// automation's runs are kept under (<see cref="AutomationRuns.CurrentRunIdAsync"/>), and starts the exercise at
+    /// move 0, where the push leaves CITE and Gallery, whether or not the MSEL defines a move 0: a first move with another
+    /// number is still to be started. Removing the integrations ends it, and cancels its runs.
     /// </summary>
     public static class AutomationDeployment
     {
-        public static async Task StartAsync(BlueprintContext db, MselEntity msel, DateTime now, CancellationToken ct)
+        public static void Start(MselEntity msel, DateTime now)
         {
             // a Caster retry finishes the same push: it stays where the exercise has got to
             if (msel.CurrentMoveNumber != null)
                 return;
-            msel.CurrentMoveNumber = await db.Moves
-                .Where(m => m.MselId == msel.Id)
-                .OrderBy(m => m.DeltaSeconds).ThenBy(m => m.MoveNumber)
-                .Select(m => (int?)m.MoveNumber)
-                .FirstOrDefaultAsync(ct) ?? 0;
+            msel.CurrentMoveNumber = 0;
             msel.CurrentGroupNumber = 0;
             msel.CurrentGroupStartedAt = now;
             msel.AutomationPaused = false;
@@ -107,9 +104,10 @@ namespace Blueprint.Api.Automation
                 .OrderBy(g => MoveIndex(g.Move)).ThenBy(g => g.Group)
                 .ToList();
 
-            // where the MSEL is; one at a move it no longer has is left there
+            // where the MSEL is; one at a move it no longer has is left there. One at move 0 that defines none is before
+            // its first move, where a push puts it.
             var at = (Move: -1, Group: 0);
-            if (msel.CurrentMoveNumber is int currentMove)
+            if (msel.CurrentMoveNumber is int currentMove && (currentMove != 0 || MoveIndex(0) >= 0))
             {
                 if (MoveIndex(currentMove) < 0)
                     return null;

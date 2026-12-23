@@ -279,7 +279,8 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
             // become Blueprint's own actions, aimed at the MSEL's integrations: the push filled in their URLs and bodies,
             // and stored them back, so only the parameters the author wrote are kept. An http task's headers are a
             // secret now; AutomationSecretUpgrader encrypts them at startup. A task was pushed only when its event
-            // targeted Steamfitter, so only those are enabled. A task a participant could run in Steamfitter still can.
+            // targeted Steamfitter, so only those are enabled. None is one participants can run: Steamfitter also asked for a
+            // permission to execute the scenario, which Blueprint does not, so an author has to choose it again.
             migrationBuilder.Sql(@"
 INSERT INTO automation_tasks (id, msel_id, scenario_event_id, display_order, name, description, action,
     action_parameters, secret_parameters, vm_mask, expected_output, expiration_seconds, delay_seconds,
@@ -306,7 +307,7 @@ SELECT st.id, se.msel_id, st.scenario_event_id, 0, COALESCE(NULLIF(st.name, ''),
     GREATEST(st.expiration_seconds, 0), GREATEST(st.delay_seconds, 0), GREATEST(st.interval_seconds, 0),
     GREATEST(st.iterations, 1), 0, 0, NULL,
     COALESCE(se.integration_target, '') ILIKE '%Steamfitter%', st.repeatable,
-    0, st.user_executable, st.date_created, st.date_modified, st.created_by, st.modified_by
+    0, false, st.date_created, st.date_modified, st.created_by, st.modified_by
 FROM steamfitter_tasks st
 JOIN scenario_events se ON se.id = st.scenario_event_id
 WHERE st.task_type IN (1, 2, 3, 11, 12, 13, 14);");

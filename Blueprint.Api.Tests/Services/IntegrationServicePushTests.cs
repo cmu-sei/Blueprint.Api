@@ -99,11 +99,11 @@ public class IntegrationServicePushTests(DatabaseFixture fixture) : DatabaseTest
     }
 
     /// <summary>
-    /// A push that deploys the MSEL starts a deployment, which its automation runs are kept under, at its first move:
-    /// where the push leaves CITE and Gallery.
+    /// A push that deploys the MSEL starts a deployment, which its automation runs are kept under, at move 0: where
+    /// the push leaves CITE and Gallery, though this MSEL's first move is move 1, which a facilitator then starts.
     /// </summary>
     [Fact]
-    public async Task Push_StartsADeploymentAtTheFirstMove()
+    public async Task Push_StartsADeploymentAtMoveZero()
     {
         var msel = await SeedPushableMsel();
         var harness = Harness();
@@ -115,7 +115,7 @@ public class IntegrationServicePushTests(DatabaseFixture fixture) : DatabaseTest
         // its automation belongs to the push's run
         var run = Assert.Single(await Runs(msel.Id));
         Assert.Equal(run.Id, await ReadBack(db => Blueprint.Api.Automation.AutomationRuns.CurrentRunIdAsync(db, msel.Id, Ct)));
-        Assert.Equal(1, deployed.CurrentMoveNumber);
+        Assert.Equal(0, deployed.CurrentMoveNumber);
         Assert.Equal(0, deployed.CurrentGroupNumber);
     }
 

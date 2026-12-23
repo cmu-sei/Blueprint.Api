@@ -30,7 +30,10 @@ namespace Blueprint.Api.Automation
         string Update(string stored, IReadOnlyDictionary<string, string> changes);
         /// <summary>The stored secrets, each encrypted again with the active key (a value stored in the clear included).</summary>
         string Reprotect(string stored);
-        /// <summary>A task's secrets, decrypted. A value stored before it was encrypted is returned as it is.</summary>
+        /// <summary>
+        /// A task's secrets, decrypted. A value stored before it was encrypted is returned as it is once a key is
+        /// configured, which encrypts it at the next start; without a key it is refused, so its task does not run.
+        /// </summary>
         Dictionary<string, string> Unprotect(string stored);
         /// <summary>The keys a task's stored secrets hold, without decrypting them.</summary>
         IReadOnlyList<string> Keys(string stored);
@@ -80,6 +83,10 @@ namespace Blueprint.Api.Automation
         public Dictionary<string, string> Unprotect(string stored)
         {
             var values = Read(stored);
+            var clear = values.FirstOrDefault(v => !v.Value.StartsWith(Prefix, StringComparison.Ordinal)).Key;
+            if (clear != null && !IsConfigured)
+                throw new AutomationConfigurationException(
+                    $"The task's {clear} is stored unencrypted, so Blueprint does not use it. Set Automation:SecretKeys and restart Blueprint, which encrypts it.");
             var secrets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var (name, value) in values)
                 secrets[name] = value.StartsWith(Prefix, StringComparison.Ordinal) ? Decrypt(name, value) : value;

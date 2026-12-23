@@ -110,6 +110,7 @@ namespace Blueprint.Api.Automation
                 run.Status = AutomationStatus.Cancelled;
                 run.EndedAt = now;
                 run.StatusDetail = reason;
+                AutomationRuns.ClearSecrets(run);
             }
         }
     }

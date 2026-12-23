@@ -1167,7 +1167,7 @@ public class AutomationEndpointTests(DatabaseFixture fixture, BlueprintAppFactor
     }
 
     /// <summary>
-    /// The first Start Move after a push starts the move now. The push put the MSEL at its first move without a start
+    /// The first Start Move after a push starts the move now. The push put the MSEL at move 0 without a start
     /// the integrations refused, so this is no retry, and the move's start time is not the push's.
     /// </summary>
     [Fact]
@@ -1177,7 +1177,7 @@ public class AutomationEndpointTests(DatabaseFixture fixture, BlueprintAppFactor
         await Seed(TestData.Move(msel.Id, moveNumber: 1));
         var pushedAt = DateTime.UtcNow.AddMinutes(-10);
         await ReadBack(db => db.Msels.Where(m => m.Id == msel.Id).ExecuteUpdateAsync(u => u
-            .SetProperty(m => m.CurrentMoveNumber, 1)
+            .SetProperty(m => m.CurrentMoveNumber, 0)
             .SetProperty(m => m.CurrentGroupNumber, 0)
             .SetProperty(m => m.CurrentGroupStartedAt, pushedAt), Ct));
         var actor = await Actor().OnMsel(msel, MselRole.Facilitator).SeedAsync();
@@ -1253,6 +1253,59 @@ public class AutomationEndpointTests(DatabaseFixture fixture, BlueprintAppFactor
         Assert.Equal(1, result.Execution.CurrentMoveNumber);
         Assert.True(await ReadBack(db => AutomationRuns.CurrentStartFailedAsync(db, msel.Id, _runOf[msel.Id], Ct)),
             "the refused start, saved last, is not the MSEL's current start");
+    }
+
+    /// <summary>
+    /// Two facilitators start different moves at once: the second moves neither CITE nor Gallery until the first has
+    /// saved, so all three applications end at the move started last.
+    /// </summary>
+    [Fact]
+    public async Task StartMove_WhileAnotherIsBeingStarted_MovesTheIntegrationsAfterIt()
+    {
+        var (msel, _) = await SeedDeployed(useIntegrations: true);
+        await Seed(TestData.Move(msel.Id, moveNumber: 1), TestData.Move(msel.Id, moveNumber: 2, deltaSeconds: 600));
+        var actor = await Actor().OnMsel(msel, MselRole.Facilitator).SeedAsync();
+        var reached = new System.Threading.Tasks.TaskCompletionSource();
+        var release = new System.Threading.Tasks.TaskCompletionSource();
+        var cite = new System.Collections.Concurrent.ConcurrentQueue<int>();
+        var gallery = new System.Collections.Concurrent.ConcurrentQueue<int>();
+        Factory.Cite.SetEvaluationCurrentMoveAsync(Arg.Any<Guid>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            cite.Enqueue(call.ArgAt<int>(1));
+            if (call.ArgAt<int>(1) == 1)
+            {
+                reached.TrySetResult();
+                await release.Task;
+            }
+            return new Cite.Api.Client.Evaluation { CurrentMoveNumber = call.ArgAt<int>(1) };
+        });
+        Factory.Gallery.SetExhibitMoveAndInjectAsync(Arg.Any<Guid>(), Arg.Any<int>(), Arg.Is(0), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            gallery.Enqueue(call.ArgAt<int>(1));
+            return new Gallery.Api.Client.Exhibit { CurrentMove = call.ArgAt<int>(1), CurrentInject = 0 };
+        });
+        var start = (int move) => Client(actor).PostAsJsonAsync($"/api/msels/{msel.Id}/execution/moves/{move}/start", new { }, Ct);
+
+        var first = start(1);
+        System.Threading.Tasks.Task<HttpResponseMessage> second = null;
+        try
+        {
+            await reached.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+            second = start(2);
+            await WaitUntil(async () => second.IsCompleted || await AStartIsWaitingOnALock(), "the second start to wait on the first");
+            Assert.Equal([1], cite);
+            Assert.Empty(gallery);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+        await AssertStatus(HttpStatusCode.OK, await first);
+        await AssertStatus(HttpStatusCode.OK, await second);
+
+        Assert.Equal([1, 2], cite);
+        Assert.Equal([1, 2], gallery);
+        Assert.Equal(2, await ReadBack(db => db.Msels.Where(m => m.Id == msel.Id).Select(m => m.CurrentMoveNumber).SingleAsync(Ct)));
     }
 
     private async Task<bool> AStartIsWaitingOnALock()

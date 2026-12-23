@@ -280,8 +280,7 @@ namespace Blueprint.Api.Services
                             Action = AutomationAction.player_notification,
                             TriggerCondition = AutomationTrigger.Manual,
                             ActionParameters = new Dictionary<string, string> { ["Text"] = notification.Text },
-                            Iterations = 1,
-                            UserExecutable = true
+                            Iterations = 1
                         });
                     }
                     foreach (var dataField in mselEntity.DataFields)

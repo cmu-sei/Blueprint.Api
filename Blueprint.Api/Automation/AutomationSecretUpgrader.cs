@@ -16,7 +16,7 @@ namespace Blueprint.Api.Automation
     /// <summary>
     /// Encrypts, once at startup, the task secrets stored before they were encrypted (the http headers the Steamfitter
     /// migration carried over) and those encrypted with a key that is no longer the active one, after a rotation. With
-    /// no key configured it only says how many are waiting.
+    /// no key configured it only says how many are waiting; their tasks are refused until one is.
     /// </summary>
     public class AutomationSecretUpgrader : BackgroundService
     {
@@ -58,7 +58,7 @@ namespace Blueprint.Api.Automation
                 return 0;
             if (!secrets.IsConfigured)
             {
-                _logger.LogWarning("{Count} automation task(s) hold secrets that are not encrypted: set Automation:SecretKeys", waiting.Count);
+                _logger.LogWarning("{Count} automation task(s) hold secrets that are not encrypted, and cannot run until Automation:SecretKeys is set", waiting.Count);
                 return 0;
             }
             foreach (var task in waiting)

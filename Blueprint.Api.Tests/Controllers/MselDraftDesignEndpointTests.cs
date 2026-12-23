@@ -258,6 +258,8 @@ public class MselDraftDesignEndpointTests(DatabaseFixture fixture, AiEnabledFact
         Assert.Equal([15 * 60, 20 * 60, 85 * 60, 135 * 60], events.Select(e => e.DeltaSeconds));
         var startex = Assert.Single(events[0].AutomationTasks);
         Assert.Equal(AutomationAction.player_notification, startex.Action);
+        // a facilitator sends it: participants running a task is something an author chooses
+        Assert.False(startex.UserExecutable);
         Assert.Equal(AutomationTrigger.Manual, startex.TriggerCondition);
         Assert.Equal(mselId, startex.MselId);
         Assert.True(startex.Enabled);

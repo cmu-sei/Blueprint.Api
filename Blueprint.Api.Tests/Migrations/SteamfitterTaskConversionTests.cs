@@ -144,7 +144,8 @@ public class SteamfitterTaskConversionTests(DatabaseFixture fixture) : DatabaseT
         });
         var file = new JsonObject { ["Id"] = Guid.NewGuid().ToString(), ["ScenarioEvents"] = new JsonArray([.. events.Values]) };
 
-        var (json, _) = MselJsonUpgrader.Upgrade(file.ToJsonString());
+        var (json, notes) = MselJsonUpgrader.Upgrade(file.ToJsonString());
+        Assert.Contains(notes, n => n.StartsWith("1 task(s) were marked user executable"));
 
         var upgraded = JsonNode.Parse(json)!["ScenarioEvents"]!.AsArray().Select(e => e!.AsObject()).ToList();
         string KeyOf(JsonObject e) => events.Single(x => x.Value["Id"]!.GetValue<string>() == e["Id"]!.GetValue<string>()).Key;
@@ -252,9 +253,9 @@ public class SteamfitterTaskConversionTests(DatabaseFixture fixture) : DatabaseT
             Assert.Equal(5, c.Value.Delay);
             // Steamfitter read zero iterations as one
             Assert.Equal(1, c.Value.Iterations);
-            // Blueprint never pushed a score; a task a participant could run still can
+            // Blueprint never pushed a score; participants running a task is for an author to choose again
             Assert.Equal(0, c.Value.Score);
-            Assert.Equal(c.Key == "notify", c.Value.UserExecutable);
+            Assert.False(c.Value.UserExecutable);
         });
     }
 
@@ -263,7 +264,7 @@ public class SteamfitterTaskConversionTests(DatabaseFixture fixture) : DatabaseT
     private sealed record LegacyCase(
         string Key, int Delta, int GroupOrder, string Target, int TaskType, Dictionary<string, string> Parameters, string Expected)
     {
-        // only the notification was one a participant could run
+        // the notification was one a participant could run
         public bool UserExecutable => Key == "notify";
     }
 

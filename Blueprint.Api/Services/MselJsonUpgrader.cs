@@ -49,6 +49,7 @@ namespace Blueprint.Api.Services
             var events = Items(msel["ScenarioEvents"]).OfType<JsonObject>().ToList();
             var converted = new List<(JsonObject Event, JsonObject Task, int Delta, int Order, string Id)>();
             var droppedHeaders = 0;
+            var wereUserExecutable = 0;
             foreach (var scenarioEvent in events)
             {
                 var target = scenarioEvent["IntegrationTarget"]?.GetValue<string>();
@@ -73,6 +74,7 @@ namespace Blueprint.Api.Services
                 if (task == null)
                     continue;
                 droppedHeaders += hadHeaders ? 1 : 0;
+                wereUserExecutable += legacy["UserExecutable"]?.GetValue<bool>() == true ? 1 : 0;
                 converted.Add((scenarioEvent, task, Int(scenarioEvent["DeltaSeconds"]), Int(scenarioEvent["GroupOrder"]),
                     scenarioEvent["Id"]?.ToString() ?? string.Empty));
                 changed = true;
@@ -104,6 +106,8 @@ namespace Blueprint.Api.Services
                 notes.Add($"{converted.Count} Steamfitter task(s) became automation tasks. Blueprint now runs them itself: start each move or group on the Facilitator View, which also moves CITE and Gallery, as the Move Change tasks did.");
                 if (droppedHeaders > 0)
                     notes.Add($"{droppedHeaders} task(s) had http headers, which were dropped: enter them again, since Blueprint stores them encrypted.");
+                if (wereUserExecutable > 0)
+                    notes.Add($"{wereUserExecutable} task(s) were marked user executable in Steamfitter. Participants cannot run them until \"Participants can run it\" is checked on each.");
             }
             return changed ? (msel.ToJsonString(), notes) : (json, notes);
         }
@@ -170,8 +174,9 @@ namespace Blueprint.Api.Services
                 ["Enabled"] = enabled,
                 ["Repeatable"] = legacy["Repeatable"]?.GetValue<bool>() ?? false,
                 ["Score"] = 0,
-                // a task a participant could run in Steamfitter still can
-                ["UserExecutable"] = legacy["UserExecutable"]?.GetValue<bool>() ?? false,
+                // Steamfitter also asked a participant for a permission to execute the scenario; Blueprint does not, so
+                // an author has to choose it again
+                ["UserExecutable"] = false,
                 ["DisplayOrder"] = 0,
             };
             // headers are a secret now, and a file carries none

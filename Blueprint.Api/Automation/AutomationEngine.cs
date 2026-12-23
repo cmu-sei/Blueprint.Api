@@ -185,6 +185,8 @@ namespace Blueprint.Api.Automation
                     run.EndedAt = now;
                     run.StatusDetail = $"{item.Task.Name} {why} at its event time, so it was not run again.";
                 }
+                if (AutomationRuns.IsFinal(run.Status))
+                    AutomationRuns.ClearSecrets(run);
                 _db.AutomationRuns.Add(run);
                 try
                 {
@@ -272,6 +274,7 @@ namespace Blueprint.Api.Automation
                 run.Status = AutomationStatus.Error;
                 run.StatusDetail = detail;
                 run.EndedAt = now;
+                AutomationRuns.ClearSecrets(run);
                 run.LeaseOwner = null;
                 run.LeaseUntil = null;
                 // an Error triggers no task, but a group start goes on to its next task, as it does after any outcome
@@ -323,6 +326,7 @@ namespace Blueprint.Api.Automation
                     run.Status = AutomationStatus.Cancelled;
                     run.EndedAt = now;
                     run.StatusDetail ??= "Cancelled before it started.";
+                    AutomationRuns.ClearSecrets(run);
                 }
                 await _db.SaveChangesAsync(ct);
                 await transaction.CommitAsync(ct);

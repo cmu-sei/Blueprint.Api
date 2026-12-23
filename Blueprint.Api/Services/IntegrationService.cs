@@ -462,7 +462,7 @@ namespace Blueprint.Api.Services
                                 finalMsel.Status = Data.Enumerations.MselItemStatus.Deployed;
                                 finalMsel.IntegrationStatus = null;
                                 await IntegrationRunExtensions.CompleteRunAsync(finalContext, finalMsel, integrationInformation.UserId ?? finalMsel.CreatedBy, ct);
-                                await AutomationDeployment.StartAsync(finalContext, finalMsel, DateTime.UtcNow, ct);
+                                AutomationDeployment.Start(finalMsel, DateTime.UtcNow);
                                 await finalContext.SaveChangesAsync(ct);
                             }
                         }

@@ -20,6 +20,7 @@ using Blueprint.Api.ViewModels;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Npgsql;
 
 namespace Blueprint.Api.Services
 {
@@ -109,6 +110,15 @@ namespace Blueprint.Api.Services
             if (refused.Count > 0)
                 throw new BadRequestException($"Task {refused[0]} is not an enabled manual task of this MSEL.");
 
+            // One start of a MSEL at a time, from before the integrations are moved until the position is saved: two that
+            // overlapped could otherwise leave CITE, Gallery and Blueprint at different moves.
+            await using var transaction = await _context.Database.BeginTransactionAsync(ct);
+            await HoldStartsAsync(mselId, ct);
+            // the MSEL as the start before this one, or a removal of its integrations, left it
+            await _context.Entry(msel).ReloadAsync(ct);
+            if (await AutomationRuns.CurrentRunIdAsync(_context, mselId, ct) != mselRunId)
+                throw new ConflictException("The MSEL is not deployed.");
+
             // move the integrations the MSEL uses, as Blueprint's service account
             var messages = new List<string>();
             var succeeded = true;
@@ -169,50 +179,46 @@ namespace Blueprint.Api.Services
             // per MSEL run and has succeeded in this one, is left out, as a run by hand would refuse it. The tasks are
             // held while this is decided, as every path that runs them holds them.
             AutomationRunEntity first = null;
-            await using (var transaction = await _context.Database.BeginTransactionAsync(ct))
+            await AutomationRuns.LockTasksAsync(_context, taskIds, ct);
+            // the MSEL's position changes in this transaction
+            if (!await AutomationRuns.HoldMselRunAsync(_context, mselId, mselRunId, ct, forChange: true))
+                throw new ConflictException("The MSEL is not deployed.");
+
+            // the facilitator's position, read again under the lock, as the scheduler may have moved the MSEL on while
+            // the integrations answered. Starting the move and group the MSEL is at, when the integrations refused their
+            // start, retries it, so the move and group keep their start time; any other start starts it now.
+            await _context.Entry(msel).ReloadAsync(ct);
+            var retry = msel.CurrentMoveNumber == moveNumber && msel.CurrentGroupNumber == groupNumber &&
+                await AutomationRuns.CurrentStartFailedAsync(_context, mselId, mselRunId, ct);
+            var at = Now;
+            msel.CurrentMoveNumber = moveNumber;
+            msel.CurrentGroupNumber = groupNumber;
+            if (!retry)
+                msel.CurrentGroupStartedAt = at;
+            msel.ModifiedBy = UserId;
+            record.DueAt = at;
+            record.StartedAt = record.EndedAt = at;
+            _context.AutomationRuns.Add(record);
+
+            var ordered = new List<AutomationTaskEntity>();
+            foreach (var task in taskIds.Select(id => tasks.Single(t => t.Id == id)))
             {
-                await AutomationRuns.LockTasksAsync(_context, taskIds, ct);
-                // the MSEL's position changes in this transaction
-                if (!await AutomationRuns.HoldMselRunAsync(_context, mselId, mselRunId, ct, forChange: true))
-                    throw new ConflictException("The MSEL is not deployed.");
-
-                // the facilitator's position, read again under the lock, so starts that overlap are decided and timed in
-                // the order they take it, and the last to save holds the newest start record. Starting the move and group
-                // the MSEL is at, when the integrations refused their start, retries it, so the move and group keep their
-                // start time; the first start after a push, which put the MSEL at its first move, starts it now.
-                await _context.Entry(msel).ReloadAsync(ct);
-                var retry = msel.CurrentMoveNumber == moveNumber && msel.CurrentGroupNumber == groupNumber &&
-                    await AutomationRuns.CurrentStartFailedAsync(_context, mselId, mselRunId, ct);
-                var at = Now;
-                msel.CurrentMoveNumber = moveNumber;
-                msel.CurrentGroupNumber = groupNumber;
-                if (!retry)
-                    msel.CurrentGroupStartedAt = at;
-                msel.ModifiedBy = UserId;
-                record.DueAt = at;
-                record.StartedAt = record.EndedAt = at;
-                _context.AutomationRuns.Add(record);
-
-                var ordered = new List<AutomationTaskEntity>();
-                foreach (var task in taskIds.Select(id => tasks.Single(t => t.Id == id)))
-                {
-                    var why = await AutomationRuns.WhyNotRunAsync(_context, task, mselRunId, ct);
-                    if (why != null)
-                        messages.Add($"{task.Name} {why}, so it was not run again.");
-                    else
-                        ordered.Add(task);
-                }
-                record.StatusDetail = string.Join(" ", messages);
-                if (ordered.Count > 0)
-                {
-                    first = AutomationRuns.New(ordered[0], mselId, AutomationRunKind.Exercise, AutomationRunSource.GroupStart,
-                        at.AddSeconds(Math.Max(0, ordered[0].DelaySeconds)), mselRunId, msel.PlayerViewId, UserId,
-                        parentRunId: record.Id, triggerChain: true, followOnTaskIds: ordered.Skip(1).Select(t => t.Id));
-                    _context.AutomationRuns.Add(first);
-                }
-                await _context.SaveChangesAsync(ct);
-                await transaction.CommitAsync(ct);
+                var why = await AutomationRuns.WhyNotRunAsync(_context, task, mselRunId, ct);
+                if (why != null)
+                    messages.Add($"{task.Name} {why}, so it was not run again.");
+                else
+                    ordered.Add(task);
             }
+            record.StatusDetail = string.Join(" ", messages);
+            if (ordered.Count > 0)
+            {
+                first = AutomationRuns.New(ordered[0], mselId, AutomationRunKind.Exercise, AutomationRunSource.GroupStart,
+                    at.AddSeconds(Math.Max(0, ordered[0].DelaySeconds)), mselRunId, msel.PlayerViewId, UserId,
+                    parentRunId: record.Id, triggerChain: true, followOnTaskIds: ordered.Skip(1).Select(t => t.Id));
+                _context.AutomationRuns.Add(first);
+            }
+            await _context.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
             if (first != null)
                 _registry.Wake();
 
@@ -223,6 +229,29 @@ namespace Blueprint.Api.Services
                 Succeeded = succeeded,
                 FirstRun = first?.ToAutomationRun(),
             };
+        }
+
+        /// <summary>How long a start waits for another start of its MSEL, which is waiting on CITE or Gallery.</summary>
+        private const string StartWait = "20s";
+
+        /// <summary>
+        /// Waits for any other start of the MSEL to finish, then holds off the next until the transaction ends. It is a
+        /// lock of its own, taken before the tasks' and the MSEL's, so while CITE and Gallery answer nothing but another
+        /// start waits: the MSEL can still be edited, paused or pulled.
+        /// </summary>
+        private async Task HoldStartsAsync(Guid mselId, CancellationToken ct)
+        {
+            await _context.Database.ExecuteSqlRawAsync($"SET LOCAL lock_timeout = '{StartWait}'", ct);
+            try
+            {
+                await _context.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT pg_advisory_xact_lock(hashtextextended({"msel-start:" + mselId}, 0))", ct);
+            }
+            catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.LockNotAvailable)
+            {
+                throw new ConflictException("Another move or group of this MSEL is still being started. Try again once it has.");
+            }
+            await _context.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout TO DEFAULT", ct);
         }
 
         /// <summary>The deployed MSEL, tracked, and the MSEL run its automation belongs to now.</summary>

@@ -27,7 +27,7 @@ namespace Blueprint.Api.Services
         Task<IEnumerable<ViewModels.User>> GetAsync(CancellationToken ct);
         Task<ViewModels.User> GetAsync(Guid id, bool hasSystemPermission, CancellationToken ct);
         Task<IEnumerable<ViewModels.User>> GetByMselAsync(Guid mselId, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct);
-        Task<IEnumerable<ViewModels.User>> GetByTeamAsync(Guid teamId, bool hasSystemPermission, CancellationToken ct);
+        Task<IEnumerable<ViewModels.User>> GetByTeamAsync(Guid teamId, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct);
         Task<IEnumerable<ViewModels.User>> GetByUnitAsync(Guid unitId, CancellationToken ct);
         Task<ViewModels.User> CreateAsync(ViewModels.User user, CancellationToken ct);
         Task<ViewModels.User> UpdateAsync(Guid id, ViewModels.User user, CancellationToken ct);
@@ -93,7 +93,7 @@ namespace Blueprint.Api.Services
             return items.Select(x => x.ToUser()).ToList();
         }
 
-        public async Task<IEnumerable<ViewModels.User>> GetByTeamAsync(Guid teamId, bool hasSystemPermission, CancellationToken ct)
+        public async Task<IEnumerable<ViewModels.User>> GetByTeamAsync(Guid teamId, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct)
         {
             var team = await _context.Teams.FirstOrDefaultAsync(m => m.Id == teamId);
             if (team == null)
@@ -101,7 +101,7 @@ namespace Blueprint.Api.Services
 
             if (
                     !hasSystemPermission &&
-                    !await MselViewRequirement.IsMet(_user.GetId(), team.MselId, _context)
+                    !await MselViewRequirement.IsMet(_user.GetId(), team.MselId, hasCreateMselsPermission, _context)
                )
                 throw new ForbiddenException();
 

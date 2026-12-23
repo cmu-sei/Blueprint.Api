@@ -22,9 +22,9 @@ namespace Blueprint.Api.Services
 {
     public interface ITeamCompetencyService
     {
-        Task<IEnumerable<ViewModels.TeamCompetency>> GetByTeamAsync(Guid teamId, bool hasSystemPermission, CancellationToken ct);
-        Task<IEnumerable<ViewModels.TeamCompetency>> GetByMselAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
-        Task<ViewModels.TeamCompetency> GetAsync(Guid id, bool hasSystemPermission, CancellationToken ct);
+        Task<IEnumerable<ViewModels.TeamCompetency>> GetByTeamAsync(Guid teamId, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct);
+        Task<IEnumerable<ViewModels.TeamCompetency>> GetByMselAsync(Guid mselId, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct);
+        Task<ViewModels.TeamCompetency> GetAsync(Guid id, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct);
         Task<ViewModels.TeamCompetency> CreateAsync(ViewModels.TeamCompetency teamCompetency, bool hasSystemPermission, CancellationToken ct);
         Task<bool> DeleteAsync(Guid id, bool hasSystemPermission, CancellationToken ct);
         Task<bool> DeleteByIdsAsync(Guid teamId, Guid competencyId, bool hasSystemPermission, CancellationToken ct);
@@ -43,13 +43,13 @@ namespace Blueprint.Api.Services
             _logger = logger;
         }
 
-        public async Task<IEnumerable<ViewModels.TeamCompetency>> GetByTeamAsync(Guid teamId, bool hasSystemPermission, CancellationToken ct)
+        public async Task<IEnumerable<ViewModels.TeamCompetency>> GetByTeamAsync(Guid teamId, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct)
         {
             var team = await _context.Teams.SingleOrDefaultAsync(t => t.Id == teamId, ct);
             if (team == null)
                 throw new EntityNotFoundException<TeamEntity>();
 
-            if (!hasSystemPermission && !(await MselViewRequirement.IsMet(_user.GetId(), team.MselId, _context)))
+            if (!hasSystemPermission && !(await MselViewRequirement.IsMet(_user.GetId(), team.MselId, hasCreateMselsPermission, _context)))
                 throw new ForbiddenException();
 
             var items = await _context.TeamCompetencies
@@ -60,13 +60,13 @@ namespace Blueprint.Api.Services
             return items.Select(x => x.ToTeamCompetency()).ToList();
         }
 
-        public async Task<IEnumerable<ViewModels.TeamCompetency>> GetByMselAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct)
+        public async Task<IEnumerable<ViewModels.TeamCompetency>> GetByMselAsync(Guid mselId, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct)
         {
             var msel = await _context.Msels.SingleOrDefaultAsync(m => m.Id == mselId, ct);
             if (msel == null)
                 throw new EntityNotFoundException<MselEntity>();
 
-            if (!hasSystemPermission && !(await MselViewRequirement.IsMet(_user.GetId(), mselId, _context)))
+            if (!hasSystemPermission && !(await MselViewRequirement.IsMet(_user.GetId(), mselId, hasCreateMselsPermission, _context)))
                 throw new ForbiddenException();
 
             var teamIds = await _context.Teams
@@ -82,7 +82,7 @@ namespace Blueprint.Api.Services
             return items.Select(x => x.ToTeamCompetency()).ToList();
         }
 
-        public async Task<ViewModels.TeamCompetency> GetAsync(Guid id, bool hasSystemPermission, CancellationToken ct)
+        public async Task<ViewModels.TeamCompetency> GetAsync(Guid id, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct)
         {
             var item = await _context.TeamCompetencies
                 .Include(tc => tc.Competency)
@@ -92,7 +92,7 @@ namespace Blueprint.Api.Services
             if (item == null)
                 throw new EntityNotFoundException<TeamCompetency>();
 
-            if (!hasSystemPermission && !(await MselViewRequirement.IsMet(_user.GetId(), item.Team.MselId, _context)))
+            if (!hasSystemPermission && !(await MselViewRequirement.IsMet(_user.GetId(), item.Team.MselId, hasCreateMselsPermission, _context)))
                 throw new ForbiddenException();
 
             return item.ToTeamCompetency();
@@ -120,7 +120,7 @@ namespace Blueprint.Api.Services
             _context.TeamCompetencies.Add(entity);
             await _context.SaveChangesAsync(ct);
             _logger.LogWarning($"Competency {teamCompetency.CompetencyId} added to Team {teamCompetency.TeamId} by {_user.GetId()}");
-            return await GetAsync(entity.Id, true, ct);
+            return await GetAsync(entity.Id, true, false, ct);
         }
 
         public async Task<bool> DeleteAsync(Guid id, bool hasSystemPermission, CancellationToken ct)

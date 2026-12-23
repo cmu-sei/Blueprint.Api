@@ -50,15 +50,7 @@ public class ClaimsPipelineTests(DatabaseFixture fixture, BlueprintAppFactory fa
     {
         var actor = await Actor().WithRole(SystemRoleDefaults.ContentDeveloperRoleId).SeedAsync();
 
-        // Ordered by the enum's underlying value, not alphabetically.
-        Assert.Equal(
-            [
-                SystemPermission.CreateMsels,
-                SystemPermission.ViewMsels,
-                SystemPermission.EditMsels,
-                SystemPermission.ManageMsels
-            ],
-            (await Permissions(actor)).Order());
+        Assert.Equal([SystemPermission.CreateMsels], await Permissions(actor));
     }
 
     /// <summary>

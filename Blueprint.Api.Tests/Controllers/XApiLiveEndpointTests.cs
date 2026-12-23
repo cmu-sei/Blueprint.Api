@@ -90,6 +90,22 @@ public class XApiLiveEndpointTests(DatabaseFixture fixture, XApiEnabledFactory f
         Assert.Equal(0, await QueuedCount());
     }
 
+    /// <summary><c>CreateMsels</c> opens a template to look over, and no other MSEL.</summary>
+    [Theory]
+    [InlineData(true, HttpStatusCode.OK)]
+    [InlineData(false, HttpStatusCode.Forbidden)]
+    public async Task Viewed_WithCreateMselsAndNoPartInTheMsel_QueuesTheStatementOnlyForATemplate(bool isTemplate, HttpStatusCode expected)
+    {
+        var msel = TestData.Msel(isTemplate: isTemplate);
+        await Seed(msel);
+        var actor = await Actor().WithSystemPermissions(SystemPermission.CreateMsels).SeedAsync();
+
+        var response = await Client(actor).PostAsync(XApiEndpointTests.Viewed(msel.Id), null, Ct);
+
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Equal(isTemplate ? 1 : 0, await QueuedCount());
+    }
+
     [Fact]
     public async Task Viewed_ByTheMselsCreator_QueuesTheStatement()
     {

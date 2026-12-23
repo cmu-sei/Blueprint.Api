@@ -412,13 +412,13 @@ public class CardTeamEndpointTests(DatabaseFixture fixture, BlueprintAppFactory 
         Assert.True(stored.CanPostArticles);
     }
 
-    /// <summary>Create for a MSEL owner is answered with a 403.</summary>
+    /// <summary>The roles that edit the MSEL's cards also put them in front of its teams.</summary>
     [Theory]
-    [InlineData(MselRole.Owner)]
-    [InlineData(MselRole.Editor)]
-    [InlineData(MselRole.Approver)]
-    [InlineData(MselRole.Viewer)]
-    public async Task Create_ForAMselOwner_Is403(MselRole role)
+    [InlineData(MselRole.Owner, HttpStatusCode.Created)]
+    [InlineData(MselRole.Editor, HttpStatusCode.Created)]
+    [InlineData(MselRole.Approver, HttpStatusCode.Forbidden)]
+    [InlineData(MselRole.Viewer, HttpStatusCode.Forbidden)]
+    public async Task Create_TheRolesThatMay(MselRole role, HttpStatusCode expected)
     {
         var msel = await SeedMsel();
         var card = await SeedCard(msel);
@@ -427,8 +427,24 @@ public class CardTeamEndpointTests(DatabaseFixture fixture, BlueprintAppFactory 
 
         var response = await Post(Client(actor), Body(card.Id, team.Id));
 
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.Equal(0, await CountOn(card.Id));
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Equal(expected == HttpStatusCode.Created ? 1 : 0, await CountOn(card.Id));
+    }
+
+    /// <summary>A role counts on its own MSEL only, for every write.</summary>
+    [Fact]
+    public async Task Writes_are_forbidden_for_a_caller_holding_Owner_only_in_another_msel()
+    {
+        var msel = await SeedMsel();
+        var row = await SeedCardTeam(msel);
+        var team = await SeedTeam(msel);
+        var client = Client(await Actor().OnMsel(await SeedMsel(), MselRole.Owner).SeedAsync());
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await Post(client, Body(row.CardId, team.Id))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Put(client, row.Id, BodyFor(row) with { IsShownOnWall = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.DeleteAsync(TeamCard(row.Id), Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.DeleteAsync(CardOfTeam(row.TeamId, row.CardId), Ct)).StatusCode);
+        Assert.NotNull(await Stored(row.Id));
     }
 
     /// <summary>
@@ -604,15 +620,15 @@ public class CardTeamEndpointTests(DatabaseFixture fixture, BlueprintAppFactory 
         Assert.Equal([$"</api/teamcards/{row.Id}>; rel=\"successor-version\""], response.Headers.GetValues("Link"));
     }
 
-    /// <summary>The update at the former route still wants <c>EditMsels</c>.</summary>
+    /// <summary>The update at the former route refuses the same callers.</summary>
     [Fact]
-    public async Task Update_AtTheFormerRoute_WithoutEditMsels_Is403()
+    public async Task Update_AtTheFormerRoute_ForAViewer_Is403()
     {
         var msel = await SeedMsel();
         var row = await SeedCardTeam(msel);
-        var owner = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
+        var viewer = await Actor().OnMsel(msel, MselRole.Viewer).SeedAsync();
 
-        var response = await Client(owner).PutAsJsonAsync(FormerCardTeam(row.Id), BodyFor(row) with { IsShownOnWall = true }, Ct);
+        var response = await Client(viewer).PutAsJsonAsync(FormerCardTeam(row.Id), BodyFor(row) with { IsShownOnWall = true }, Ct);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.False((await Stored(row.Id)).IsShownOnWall);
@@ -681,9 +697,11 @@ public class CardTeamEndpointTests(DatabaseFixture fixture, BlueprintAppFactory 
     }
 
     [Theory]
-    [InlineData(MselRole.Owner)]
-    [InlineData(MselRole.Editor)]
-    public async Task Update_ForAMselOwnerOrEditor_Is403(MselRole role)
+    [InlineData(MselRole.Owner, HttpStatusCode.OK)]
+    [InlineData(MselRole.Editor, HttpStatusCode.OK)]
+    [InlineData(MselRole.Approver, HttpStatusCode.Forbidden)]
+    [InlineData(MselRole.Viewer, HttpStatusCode.Forbidden)]
+    public async Task Update_TheRolesThatMay(MselRole role, HttpStatusCode expected)
     {
         var msel = await SeedMsel();
         var row = await SeedCardTeam(msel);
@@ -691,8 +709,8 @@ public class CardTeamEndpointTests(DatabaseFixture fixture, BlueprintAppFactory 
 
         var response = await Put(Client(actor), row.Id, BodyFor(row) with { IsShownOnWall = true });
 
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.False((await Stored(row.Id)).IsShownOnWall);
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Equal(expected == HttpStatusCode.OK, (await Stored(row.Id)).IsShownOnWall);
     }
 
     /// <remarks>
@@ -748,15 +766,15 @@ public class CardTeamEndpointTests(DatabaseFixture fixture, BlueprintAppFactory 
     }
 
     [Fact]
-    public async Task Delete_ForAMselOwner_Is403()
+    public async Task Delete_ForAMselOwner_Is204()
     {
         var msel = await SeedMsel();
         var row = await SeedCardTeam(msel);
         var actor = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
 
         Assert.Equal(
-            HttpStatusCode.Forbidden, (await Client(actor).DeleteAsync(TeamCard(row.Id), Ct)).StatusCode);
-        Assert.NotNull(await Stored(row.Id));
+            HttpStatusCode.NoContent, (await Client(actor).DeleteAsync(TeamCard(row.Id), Ct)).StatusCode);
+        Assert.Equal(0, await CountOn(row.CardId));
     }
 
     /// <remarks>
@@ -824,7 +842,7 @@ public class CardTeamEndpointTests(DatabaseFixture fixture, BlueprintAppFactory 
     }
 
     [Fact]
-    public async Task DeleteByIds_ForAMselOwner_Is403()
+    public async Task DeleteByIds_ForAMselOwner_Is204()
     {
         var msel = await SeedMsel();
         var row = await SeedCardTeam(msel);
@@ -832,8 +850,8 @@ public class CardTeamEndpointTests(DatabaseFixture fixture, BlueprintAppFactory 
 
         var response = await Client(actor).DeleteAsync(CardOfTeam(row.TeamId, row.CardId), Ct);
 
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.NotNull(await Stored(row.Id));
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(0, await CountOn(row.CardId));
     }
 
     [Fact]

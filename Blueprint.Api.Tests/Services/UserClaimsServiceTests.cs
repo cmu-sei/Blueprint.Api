@@ -72,20 +72,13 @@ public class UserClaimsServiceTests(DatabaseFixture fixture) : DatabaseTestBase(
     }
 
     [Fact]
-    public async Task AddUserClaims_ForTheSeededContentDeveloperRole_AddsItsFourPermissions()
+    public async Task AddUserClaims_ForTheSeededContentDeveloperRole_AddsOnlyCreateMsels()
     {
         var actor = await Actor().WithRole(SystemRoleDefaults.ContentDeveloperRoleId).SeedAsync();
 
         var principal = await Service().AddUserClaims(Token(actor.Id), update: false);
 
-        Assert.Equal(
-            [
-                SystemPermission.CreateMsels.ToString(),
-                SystemPermission.EditMsels.ToString(),
-                SystemPermission.ManageMsels.ToString(),
-                SystemPermission.ViewMsels.ToString()
-            ],
-            Permissions(principal).Order());
+        Assert.Equal([SystemPermission.CreateMsels.ToString()], Permissions(principal));
     }
 
     [Fact]

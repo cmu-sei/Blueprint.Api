@@ -257,21 +257,37 @@ public class PlayerApplicationTeamEndpointTests(DatabaseFixture fixture, Bluepri
         Assert.Equal([1, 2, 3], order.Select(x => x.DisplayOrder));
     }
 
-    /// <summary>No write consults a MSEL role, so an owner of the MSEL without EditMsels is refused.</summary>
-    [Fact]
-    public async Task NoWriteConsultsAMselRole_SoAnOwnerIsRefused()
+    /// <summary>The MSEL's owners write these, as they do its applications; its editors do neither.</summary>
+    [Theory]
+    [InlineData(MselRole.Owner, true)]
+    [InlineData(MselRole.Editor, false)]
+    [InlineData(MselRole.Viewer, false)]
+    public async Task Writes_TheRolesThatMay(MselRole role, bool allowed)
     {
         var msel = TestData.Msel();
         await Seed(msel);
         var team = TestData.Team(msel.Id);
-        var application = TestData.PlayerApplication(msel.Id);
-        await Seed(team, application);
-        var owner = await Actor().OnMsel(msel, MselRole.Owner).SeedAsync();
+        var first = TestData.PlayerApplication(msel.Id, name: "First", url: "https://first.example");
+        var second = TestData.PlayerApplication(msel.Id, name: "Second", url: "https://second.example");
+        var added = TestData.PlayerApplication(msel.Id, name: "Added", url: "https://added.example");
+        await Seed(team, first, second, added);
+        var row = TestData.PlayerApplicationTeam(first.Id, team.Id, 1);
+        await Seed(row, TestData.PlayerApplicationTeam(second.Id, team.Id, 2));
+        var client = Client(await Actor().OnMsel(msel, role).SeedAsync());
 
-        var response = await Client(owner).PostAsJsonAsync(
-            "api/teamplayerApplications", Body(application.Id, team.Id), Ct);
+        HttpStatusCode[] answers =
+        [
+            (await client.PostAsJsonAsync("api/teamplayerApplications", Body(added.Id, team.Id), Ct)).StatusCode,
+            (await client.PutAsJsonAsync($"api/teamplayerApplications/{row.Id}", Body(first.Id, team.Id) with { id = row.Id, displayOrder = 1 }, Ct)).StatusCode,
+            (await client.DeleteAsync($"api/teamplayerApplications/{row.Id}", Ct)).StatusCode,
+            (await client.DeleteAsync($"api/teams/{team.Id}/playerApplications/{second.Id}", Ct)).StatusCode,
+        ];
 
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(
+            allowed
+                ? [HttpStatusCode.Created, HttpStatusCode.OK, HttpStatusCode.NoContent, HttpStatusCode.NoContent]
+                : Enumerable.Repeat(HttpStatusCode.Forbidden, 4),
+            answers);
     }
 
     /// <summary>

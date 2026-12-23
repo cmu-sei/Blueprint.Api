@@ -736,27 +736,24 @@ public class MselServiceXlsxTests(DatabaseFixture fixture, BlueprintAppFactory f
         Assert.StartsWith("The Position must be within the length of the Stream: 17 (Parameter 'value')", (await AssertJsonError<Blueprint.Api.ViewModels.ApiError>(HttpStatusCode.InternalServerError, response)).Title);
     }
 
-    [Fact]
-    public async Task Upload_WithEditMselsPermission_Is200()
+    /// <summary>The upload creates a MSEL, so it takes <c>CreateMsels</c>, as <c>POST msels/json</c> does, or
+    /// <c>EditMsels</c>.</summary>
+    [Theory]
+    [InlineData(SystemPermission.CreateMsels)]
+    [InlineData(SystemPermission.EditMsels)]
+    public async Task Upload_WithCreateMselsOrEditMsels_Is200(SystemPermission permission)
     {
-        var actor = await Actor().WithSystemPermissions(SystemPermission.EditMsels).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(permission).SeedAsync();
 
         var response = await Post(Client(actor), Workbook(["Target"], ["a"]));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    /// <summary>
-    /// The upload takes installation-wide <c>EditMsels</c> and nothing else - not <c>CreateMsels</c>,
-    /// which is what <c>POST msels</c> and <c>POST msels/json</c> ask for, and not a role on any MSEL,
-    /// since there is no MSEL yet to hold one.
-    /// </summary>
-    [Theory]
-    [InlineData(SystemPermission.CreateMsels)]
-    [InlineData(SystemPermission.ViewMsels)]
-    public async Task Upload_WithoutEditMsels_Is403(SystemPermission permission)
+    [Fact]
+    public async Task Upload_WithOnlyViewMsels_Is403()
     {
-        var actor = await Actor().WithSystemPermissions(permission).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.ViewMsels).SeedAsync();
 
         var response = await Post(Client(actor), Workbook(["Target"], ["a"]));
 

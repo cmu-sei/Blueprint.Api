@@ -43,7 +43,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "getCardTemplates")]
         public async Task<IActionResult> GetCardTemplates(CancellationToken ct)
         {
-            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.ViewGalleryCards, SystemPermission.ManageGalleryCards, SystemPermission.ViewMsels], ct);
+            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.ViewGalleryCards, SystemPermission.ManageGalleryCards, SystemPermission.ViewMsels, SystemPermission.CreateMsels], ct);
             var list = await _cardService.GetTemplatesAsync(hasSystemPermission, ct);
             return Ok(list);
         }
@@ -82,7 +82,8 @@ namespace Blueprint.Api.Controllers
         public async Task<IActionResult> Get(Guid id, CancellationToken ct)
         {
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.ViewMsels], ct);
-            var card = await _cardService.GetAsync(id, hasSystemPermission, ct);
+            var hasCreateMselsPermission = await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct);
+            var card = await _cardService.GetAsync(id, hasSystemPermission, hasCreateMselsPermission, ct);
 
             if (card == null)
                 throw new EntityNotFoundException<Card>();
@@ -96,7 +97,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Creates a new Card with the attributes specified
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner or an Editor; for a template, the ManageGalleryCards permission
         /// </remarks>
         /// <param name="card">The data used to create the Card</param>
         /// <param name="ct"></param>
@@ -118,7 +119,7 @@ namespace Blueprint.Api.Controllers
         /// Updates a Card with the attributes specified.
         /// The Card stays where it is: its MSEL and template flag cannot be changed
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner or an Editor; for a template, the ManageGalleryCards permission
         /// </remarks>
         /// <param name="id">The Id of the Card to update</param>
         /// <param name="card">The updated Card values</param>
@@ -140,7 +141,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Deletes a  Card with the specified id
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner or an Editor; for a template, the ManageGalleryCards permission
         /// </remarks>
         /// <param name="id">The id of the Card to delete</param>
         /// <param name="ct"></param>

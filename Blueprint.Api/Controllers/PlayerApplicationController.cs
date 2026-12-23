@@ -43,7 +43,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "getPlayerApplicationTemplates")]
         public async Task<IActionResult> GetPlayerApplicationTemplates(CancellationToken ct)
         {
-            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.ViewPlayerApplications, SystemPermission.ManagePlayerApplications, SystemPermission.ViewMsels], ct);
+            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.ViewPlayerApplications, SystemPermission.ManagePlayerApplications, SystemPermission.ViewMsels, SystemPermission.CreateMsels], ct);
             var list = await _playerApplicationService.GetTemplatesAsync(hasSystemPermission, ct);
             return Ok(list);
         }
@@ -82,7 +82,8 @@ namespace Blueprint.Api.Controllers
         public async Task<IActionResult> Get(Guid id, CancellationToken ct)
         {
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.ViewMsels], ct);
-            var playerApplication = await _playerApplicationService.GetAsync(id, hasSystemPermission, ct);
+            var hasCreateMselsPermission = await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct);
+            var playerApplication = await _playerApplicationService.GetAsync(id, hasSystemPermission, hasCreateMselsPermission, ct);
 
             if (playerApplication == null)
                 throw new EntityNotFoundException<PlayerApplication>();
@@ -97,7 +98,7 @@ namespace Blueprint.Api.Controllers
         /// Creates a new PlayerApplication with the attributes specified.
         /// A PlayerApplication with no MSEL is a template.
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner; for a template, the ManagePlayerApplications permission
         /// </remarks>
         /// <param name="playerApplication">The data used to create the PlayerApplication</param>
         /// <param name="ct"></param>
@@ -118,7 +119,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Creates a new PlayerApplication with the attributes specified
         /// <para />
-        /// Accessible only to a ContentDeveloper or MSEL owner
+        /// Requires the EditMsels permission, or being the MSEL's Owner
         /// </remarks>
         /// <param name="playerApplication">The data used to create the PlayerApplication</param>
         /// <param name="ct"></param>
@@ -139,7 +140,7 @@ namespace Blueprint.Api.Controllers
         /// Updates a PlayerApplication with the attributes specified.
         /// The application stays where it is: its MSEL and template flag cannot be changed.
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner; for a template, the ManagePlayerApplications permission
         /// </remarks>
         /// <param name="id">The Id of the PlayerApplication to update</param>
         /// <param name="playerApplication">The updated PlayerApplication values</param>
@@ -161,7 +162,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Deletes a  PlayerApplication with the specified id
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner; for a template, the ManagePlayerApplications permission
         /// </remarks>
         /// <param name="id">The id of the PlayerApplication to delete</param>
         /// <param name="ct"></param>

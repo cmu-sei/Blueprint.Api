@@ -12,13 +12,22 @@ namespace Blueprint.Api.Infrastructure.Authorization
 {
     public static class MselUserRequirement
     {
-        public static async Task<Boolean> IsMet(Guid userId, Guid? mselId, BlueprintContext blueprintContext)
+        public static Task<Boolean> IsMet(Guid userId, Guid? mselId, BlueprintContext blueprintContext)
+        {
+            return IsMet(userId, mselId, false, blueprintContext);
+        }
+
+        public static async Task<Boolean> IsMet(Guid userId, Guid? mselId, bool hasCreateMselsPermission, BlueprintContext blueprintContext)
         {
             var msel = await blueprintContext.Msels.FirstOrDefaultAsync(m => m.Id == mselId);
             if (msel == null)
             {
                 // a MSEL that is not there grants nothing; the caller answers 404 for it
                 return false;
+            }
+            if (hasCreateMselsPermission && msel.IsTemplate)
+            {
+                return true;
             }
             if (msel.CreatedBy == userId)
             {

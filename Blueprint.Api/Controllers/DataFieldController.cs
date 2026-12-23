@@ -43,7 +43,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "getDataFieldTemplates")]
         public async Task<IActionResult> GetDataFieldTemplates(CancellationToken ct)
         {
-            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.ViewDataFields, SystemPermission.ManageDataFields, SystemPermission.ViewMsels], ct);
+            var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.ViewDataFields, SystemPermission.ManageDataFields, SystemPermission.ViewMsels, SystemPermission.CreateMsels], ct);
             var list = await _dataFieldService.GetTemplatesAsync(hasSystemPermission, ct);
             return Ok(list);
         }
@@ -100,7 +100,8 @@ namespace Blueprint.Api.Controllers
         public async Task<IActionResult> Get(Guid id, CancellationToken ct)
         {
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.ViewMsels], ct);
-            var dataField = await _dataFieldService.GetAsync(id, hasSystemPermission, ct);
+            var hasCreateMselsPermission = await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct);
+            var dataField = await _dataFieldService.GetAsync(id, hasSystemPermission, hasCreateMselsPermission, ct);
 
             if (dataField == null)
                 throw new EntityNotFoundException<DataField>();
@@ -114,7 +115,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Creates a new DataField with the attributes specified. A DataField belongs to at most one of a MSEL, an inject type or the template list.
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner or an Editor; for a template, the ManageDataFields permission
         /// </remarks>
         /// <param name="dataField">The data used to create the DataField</param>
         /// <param name="ct"></param>
@@ -136,7 +137,7 @@ namespace Blueprint.Api.Controllers
         /// Updates a DataField with the attributes specified.
         /// The DataField stays with its MSEL, inject type or template list; that cannot be changed.
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner or an Editor; for a template, the ManageDataFields permission
         /// </remarks>
         /// <param name="id">The Id of the DataField to update</param>
         /// <param name="dataField">The updated DataField values</param>
@@ -158,7 +159,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Deletes a  DataField with the specified id
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner or an Editor; for a template, the ManageDataFields permission
         /// </remarks>
         /// <param name="id">The id of the DataField to delete</param>
         /// <param name="ct"></param>

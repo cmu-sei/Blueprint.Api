@@ -82,7 +82,8 @@ namespace Blueprint.Api.Controllers
         public async Task<IActionResult> Get(Guid id, CancellationToken ct)
         {
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.ViewMsels], ct);
-            var organization = await _organizationService.GetAsync(id, hasSystemPermission, ct);
+            var hasCreateMselsPermission = await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct);
+            var organization = await _organizationService.GetAsync(id, hasSystemPermission, hasCreateMselsPermission, ct);
 
             if (organization == null)
                 throw new EntityNotFoundException<Organization>();
@@ -96,7 +97,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Creates a new Organization with the attributes specified
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner or an Editor; for a template, the ManageOrganizations permission
         /// </remarks>
         /// <param name="organization">The data used to create the Organization</param>
         /// <param name="ct"></param>
@@ -118,7 +119,7 @@ namespace Blueprint.Api.Controllers
         /// Updates a Organization with the attributes specified.
         /// The Organization stays where it is: its MSEL and template flag cannot be changed
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner or an Editor; for a template, the ManageOrganizations permission
         /// </remarks>
         /// <param name="id">The Id of the Organization to update</param>
         /// <param name="organization">The updated Organization values</param>
@@ -140,7 +141,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Deletes a  Organization with the specified id
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the EditMsels permission, or being the MSEL's Owner or an Editor; for a template, the ManageOrganizations permission
         /// </remarks>
         /// <param name="id">The id of the Organization to delete</param>
         /// <param name="ct"></param>

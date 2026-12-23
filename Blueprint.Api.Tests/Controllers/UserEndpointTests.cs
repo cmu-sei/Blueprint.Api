@@ -44,8 +44,8 @@ public class UserEndpointTests(DatabaseFixture fixture, BlueprintAppFactory fact
         Assert.Contains(actor.Id, users.Select(x => x.Id));
     }
 
-    /// <summary>ViewMsels is the content-author alternative, as ViewEvaluations is in CITE and ViewScenarios
-    /// in Steamfitter: the seeded Content Developer role holds it and not ViewUsers.</summary>
+    /// <summary>ViewMsels opens the list too, as ViewEvaluations does in CITE and ViewScenarios in
+    /// Steamfitter.</summary>
     [Fact]
     public async Task GetAll_WithViewMsels_ReturnsEveryUserInTheInstallation()
     {

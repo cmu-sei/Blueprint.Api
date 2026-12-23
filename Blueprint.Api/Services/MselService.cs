@@ -56,7 +56,7 @@ namespace Blueprint.Api.Services
         Task<MselImportResult> ImportDraftAsync(MselDraftImport draftImport, bool hasEditMselsPermission, CancellationToken ct);
         /// <summary>Creates a MSEL from a reviewed AI design, ready for its injects, articles and profiles to be written into it</summary>
         Task<MselImportResult> CreateFromDesignAsync(MselDesignBuild build, bool hasEditMselsPermission, CancellationToken ct);
-        Task<Tuple<MemoryStream, string>> DownloadJsonAsync(Guid mselId, CancellationToken ct);
+        Task<Tuple<MemoryStream, string>> DownloadJsonAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
         Task<ViewModels.Msel> PushIntegrationsAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
         Task<ViewModels.Msel> PullIntegrationsAsync(Guid mselId, MselItemStatus finalStatus, bool hasSystemPermission, CancellationToken ct);
         Task<ViewModels.Msel> RetryCasterAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
@@ -191,9 +191,9 @@ namespace Blueprint.Api.Services
                 .Include(mu => mu.Msel.UserMselRoles.Where(r => r.UserId == userId))
                 .Select(mu => mu.Msel)
                 .ToListAsync(ct);
-            // always include msels created by user
+            // always include msels created by user, archived ones too, so the user can still open and restore them
             var myMselList = await _context.Msels
-                .Where(m => m.CreatedBy == userId && m.Status != MselItemStatus.Archived)
+                .Where(m => m.CreatedBy == userId)
                 .Include(m => m.UserMselRoles.Where(r => r.UserId == userId))
                 .ToListAsync(ct);
             // also include all templates, if user can view all msels or can create msels (so they can copy from templates)
@@ -2258,8 +2258,12 @@ namespace Blueprint.Api.Services
             return sb.ToString().Replace("\n", "<br>");
         }
 
-        public async Task<Tuple<MemoryStream, string>> DownloadJsonAsync(Guid mselId, CancellationToken ct)
+        public async Task<Tuple<MemoryStream, string>> DownloadJsonAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct)
         {
+            // the file holds the whole MSEL, its teams' users included
+            if (!hasSystemPermission && !(await MselOwnerRequirement.IsMet(_user.GetId(), mselId, _context)))
+                throw new ForbiddenException();
+
             // A Caster directory's id is local to this Caster, so the file carries a copy of the directory, taken
             // now so it is the topology as it is; the copy replaces the one the MSEL had
             await _casterExportService.RefreshForDownloadAsync(mselId, ct);

@@ -110,7 +110,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Creates a new Catalog with the attributes specified
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the ManageCatalogs permission
         /// </remarks>
         /// <param name="catalog">The data used to create the Catalog</param>
         /// <param name="ct"></param>
@@ -132,7 +132,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Creates a new Catalog from the specified existing Catalog
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the ManageCatalogs permission
         /// </remarks>
         /// <param name="id">The ID of the Catalog to be copied</param>
         /// <param name="ct"></param>
@@ -154,7 +154,7 @@ namespace Blueprint.Api.Controllers
         /// Updates a Catalog with the attributes specified.
         /// The ID from the route MUST MATCH the ID contained in the catalog parameter
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the ManageCatalogs permission
         /// </remarks>
         /// <param name="id">The Id of the Catalog to update</param>
         /// <param name="catalog">The updated Catalog values</param>
@@ -177,7 +177,7 @@ namespace Blueprint.Api.Controllers
         /// <remarks>
         /// Deletes a Catalog with the specified id
         /// <para />
-        /// Accessible only to a ContentDeveloper or an Administrator
+        /// Requires the ManageCatalogs permission
         /// </remarks>
         /// <param name="id">The id of the Catalog to delete</param>
         /// <param name="ct"></param>

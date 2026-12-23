@@ -27,7 +27,7 @@ namespace Blueprint.Api.Services
     {
         Task<IEnumerable<ViewModels.Organization>> GetTemplatesAsync(bool hasSystemPermission, CancellationToken ct);
         Task<IEnumerable<ViewModels.Organization>> GetByMselAsync(Guid mselId, bool hasSystemPermission, CancellationToken ct);
-        Task<ViewModels.Organization> GetAsync(Guid id, bool hasSystemPermission, CancellationToken ct);
+        Task<ViewModels.Organization> GetAsync(Guid id, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct);
         Task<ViewModels.Organization> CreateAsync(ViewModels.OrganizationCreate organization, bool hasMselPermission, bool hasOrganizationPermission, CancellationToken ct);
         Task<ViewModels.Organization> UpdateAsync(Guid id, ViewModels.OrganizationEdit organization, bool hasMselPermission, bool hasOrganizationPermission, CancellationToken ct);
         Task<bool> DeleteAsync(Guid id, bool hasMselPermission, bool hasOrganizationPermission, CancellationToken ct);
@@ -81,7 +81,7 @@ namespace Blueprint.Api.Services
             return organizationEntities.Select(x => x.ToOrganization()).ToList();;
         }
 
-        public async Task<ViewModels.Organization> GetAsync(Guid id, bool hasSystemPermission, CancellationToken ct)
+        public async Task<ViewModels.Organization> GetAsync(Guid id, bool hasSystemPermission, bool hasCreateMselsPermission, CancellationToken ct)
         {
             var item = await _context.Organizations.SingleAsync(organization => organization.Id == id, ct);
             if (item == null)
@@ -91,7 +91,7 @@ namespace Blueprint.Api.Services
             // as the MSEL's participants are shown only the Exercise View
             if (item.MselId.HasValue)
             {
-                if (!hasSystemPermission && !await MselContributorRequirement.IsMet(_user.GetId(), item.MselId, false, _context))
+                if (!hasSystemPermission && !await MselContributorRequirement.IsMet(_user.GetId(), item.MselId, hasCreateMselsPermission, _context))
                     throw new ForbiddenException();
             }
 
@@ -131,7 +131,7 @@ namespace Blueprint.Api.Services
             }
             // commit the transaction
             await _context.Database.CommitTransactionAsync(ct);
-            var created = await GetAsync(organizationEntity.Id, true, ct);
+            var created = await GetAsync(organizationEntity.Id, true, false, ct);
 
             return created;
         }
@@ -171,7 +171,7 @@ namespace Blueprint.Api.Services
             }
             // commit the transaction
             await _context.Database.CommitTransactionAsync(ct);
-            var updated = await GetAsync(organizationToUpdate.Id, true, ct);
+            var updated = await GetAsync(organizationToUpdate.Id, true, false, ct);
 
             return updated;
         }

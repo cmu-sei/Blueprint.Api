@@ -851,7 +851,8 @@ public static class TestData
     /// </summary>
     /// <remarks>
     /// <paramref name="allCanView"/> is not the widening it reads as: <c>MselPageService.GetAsync</c>
-    /// answers an <c>AllCanView</c> page only to a member of one of the MSEL's teams and ignores
+    /// answers an <c>AllCanView</c> page only to a member of one of the MSEL's teams, or on a template to a
+    /// <c>CreateMsels</c> holder, and ignores
     /// <c>hasSystemPermission</c> in that branch, so setting it <i>narrows</i> who may read the page
     /// (<c>MselPageEndpointTests.Get_OfAnAllCanViewPage_RefusesAViewMselsHolder</c>). Seed it false for a
     /// row a <c>ViewMsels</c> holder has to reach.

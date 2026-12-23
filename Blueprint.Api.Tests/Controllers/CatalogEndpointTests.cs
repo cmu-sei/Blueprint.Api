@@ -9,6 +9,8 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using Blueprint.Api.Data.Enumerations;
 using Blueprint.Api.Data.Models;
@@ -342,6 +344,264 @@ public class CatalogEndpointTests(DatabaseFixture fixture, BlueprintAppFactory f
         Assert.False(uploaded.IsPublic);
         Assert.Equal(2, await ReadBack(rb => rb.Catalogs.CountAsync(Ct)));
     }
+
+    /// <summary>Only the catalog's own content is saved; units and users a file links to are left out.</summary>
+    [Fact]
+    public async Task UploadJson_SavesNothingButTheCatalogsOwnContent()
+    {
+        var actor = await Actor().WithSystemPermissions(SystemPermission.ManageCatalogs).SeedAsync();
+        var unit = new UnitEntity { Id = Guid.NewGuid(), Name = "From the file", ShortName = "F" };
+        unit.UnitUsers.Add(new UnitUserEntity { Id = Guid.NewGuid(), User = new UserEntity { Id = Guid.NewGuid(), Name = "From the file" } });
+        var injectType = TestData.InjectType();
+        var catalog = TestData.Catalog(injectType.Id);
+        catalog.InjectType = injectType;
+        catalog.CatalogUnits.Add(new CatalogUnitEntity { Id = Guid.NewGuid(), Unit = unit });
+        var file = ToFile(catalog);
+        var before = await Counts();
+
+        var response = await UploadJson(Client(actor), file);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(before, await Counts());
+        var stored = await ReadBack(rb => rb.Catalogs.Include(x => x.InjectType).SingleAsync(Ct));
+        Assert.Equal(injectType.Name, stored.InjectType.Name);
+
+        Task<(int, int, int)> Counts() => ReadBack(async rb => (
+            await rb.Users.CountAsync(Ct), await rb.Units.CountAsync(Ct), await rb.CatalogUnits.CountAsync(Ct)));
+    }
+
+    /// <summary>
+    /// A file from another installation: nothing in it is here yet, or only an inject type and data field of the
+    /// same names. All of the catalog's content is saved and joined up, as the uploader's.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UploadJson_FromAnotherInstallation_SavesAllOfTheCatalogsContent(bool hasSameNamedInjectType)
+    {
+        var actor = await Actor().WithSystemPermissions(SystemPermission.ManageCatalogs).SeedAsync();
+        var injectType = TestData.InjectType();
+        var dataField = TestData.DataField(injectTypeId: injectType.Id, isTemplate: true);
+        dataField.DataOptions.Add(TestData.DataOption(dataField.Id));
+        injectType.DataFields.Add(dataField);
+        var inject = TestData.Inject(injectType.Id);
+        inject.DataValues.Add(TestData.DataValueOnInject(dataField.Id, inject.Id, "from the file"));
+        inject.RequiresInjectId = Guid.NewGuid();
+        var catalog = TestData.Catalog(injectType.Id);
+        catalog.InjectType = injectType;
+        catalog.ParentId = Guid.NewGuid();
+        catalog.ListDataFields = dataField.Id.ToString();
+        catalog.CatalogInjects.Add(new CatalogInjectEntity { Id = Guid.NewGuid(), CatalogId = catalog.Id, InjectId = inject.Id, Inject = inject });
+        var file = ToFile(catalog);
+        var here = TestData.InjectType();
+        if (hasSameNamedInjectType)
+        {
+            here.Name = injectType.Name;
+            await Seed(here);
+            await Seed(TestData.DataField(injectTypeId: here.Id, name: dataField.Name, dataType: dataField.DataType));
+        }
+
+        var response = await UploadJson(Client(actor), file);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var stored = await ReadBack(rb => rb.Catalogs
+            .Include(x => x.InjectType).ThenInclude(x => x.DataFields).ThenInclude(x => x.DataOptions)
+            .Include(x => x.CatalogInjects).ThenInclude(x => x.Inject).ThenInclude(x => x.DataValues)
+            .AsSplitQuery()
+            .SingleAsync(Ct));
+        Assert.Null(stored.ParentId);
+        var storedField = Assert.Single(stored.InjectType.DataFields);
+        var storedInject = Assert.Single(stored.CatalogInjects).Inject;
+        var storedValue = Assert.Single(storedInject.DataValues);
+        Assert.Equal(stored.InjectTypeId, storedInject.InjectTypeId);
+        Assert.Null(storedInject.RequiresInjectId);
+        Assert.Equal(storedField.Id, storedValue.DataFieldId);
+        Assert.Equal("from the file", storedValue.Value);
+        Assert.Equal(storedField.Id.ToString(), stored.ListDataFields);
+        Assert.Equal([actor.Id, actor.Id], new[] { storedInject.CreatedBy, storedValue.CreatedBy });
+        if (hasSameNamedInjectType)
+        {
+            Assert.Equal(here.Id, stored.InjectTypeId);
+            return;
+        }
+        Assert.False(storedField.IsTemplate);
+        var storedOption = Assert.Single(storedField.DataOptions);
+        Assert.Equal(dataField.DataOptions.Single().OptionName, storedOption.OptionName);
+        Assert.Equal(dataField.DataOptions.Single().OptionValue, storedOption.OptionValue);
+        Assert.Equal([actor.Id, actor.Id, actor.Id], new[] { stored.InjectType.CreatedBy, storedField.CreatedBy, storedOption.CreatedBy });
+    }
+
+    /// <summary>
+    /// A file whose inject types and parent are here already: a new inject keeps its own type, prerequisite and
+    /// values, and the catalog keeps its parent. A value of a field that the inject's type doesn't have is left out.
+    /// </summary>
+    [Fact]
+    public async Task UploadJson_WhoseTypesAreHere_KeepsEachInjectsOwnTypeAndValues()
+    {
+        var actor = await Actor().WithSystemPermissions(SystemPermission.ManageCatalogs).SeedAsync();
+        var (injectType, parent) = await SeedCatalog();
+        var otherType = TestData.InjectType();
+        var msel = TestData.Msel();
+        await Seed(otherType, msel);
+        var otherField = TestData.DataField(injectTypeId: otherType.Id);
+        var mselField = TestData.DataField(mselId: msel.Id);
+        await Seed(otherField, mselField);
+        var first = TestData.Inject(injectType.Id);
+        first.DataValues.Add(TestData.DataValueOnInject(mselField.Id, first.Id, "a MSEL's field"));
+        first.DataValues.Add(TestData.DataValueOnInject(otherField.Id, first.Id, "another type's field"));
+        var second = TestData.Inject(otherType.Id);
+        second.RequiresInjectId = first.Id;
+        second.DataValues.Add(TestData.DataValueOnInject(otherField.Id, second.Id, "kept"));
+        var catalog = TestData.Catalog(injectType.Id);
+        catalog.InjectType = new InjectTypeEntity { Id = injectType.Id, Name = injectType.Name };
+        catalog.ParentId = parent.Id;
+        catalog.CatalogInjects.Add(new CatalogInjectEntity { Id = Guid.NewGuid(), CatalogId = catalog.Id, InjectId = first.Id, Inject = first });
+        catalog.CatalogInjects.Add(new CatalogInjectEntity { Id = Guid.NewGuid(), CatalogId = catalog.Id, InjectId = second.Id, Inject = second });
+
+        var response = await UploadJson(Client(actor), ToFile(catalog));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var stored = await ReadBack(rb => rb.Catalogs.SingleAsync(x => x.Id != parent.Id, Ct));
+        Assert.Equal(parent.Id, stored.ParentId);
+        var injects = await ReadBack(rb => rb.Injects.Include(x => x.DataValues).ToListAsync(Ct));
+        var storedFirst = injects.Single(x => x.Name == first.Name);
+        var storedSecond = injects.Single(x => x.Name == second.Name);
+        Assert.Equal(injectType.Id, storedFirst.InjectTypeId);
+        Assert.Empty(storedFirst.DataValues);
+        Assert.Equal(otherType.Id, storedSecond.InjectTypeId);
+        Assert.Equal(storedFirst.Id, storedSecond.RequiresInjectId);
+        Assert.Equal((otherField.Id, "kept"), storedSecond.DataValues.Select(x => (x.DataFieldId, x.Value)).Single());
+    }
+
+    /// <summary>An inject type can have two fields of the same name; each keeps its own value.</summary>
+    [Fact]
+    public async Task UploadJson_WithTwoFieldsOfTheSameName_KeepsBothValues()
+    {
+        var actor = await Actor().WithSystemPermissions(SystemPermission.ManageCatalogs).SeedAsync();
+        var injectType = TestData.InjectType();
+        var inject = TestData.Inject(injectType.Id);
+        var here = TestData.InjectType();
+        here.Name = injectType.Name;
+        await Seed(here);
+        // the file lists them in the other order
+        for (var order = 2; order > 0; order--)
+        {
+            var dataField = TestData.DataField(injectTypeId: injectType.Id, name: "Notes", displayOrder: order);
+            injectType.DataFields.Add(dataField);
+            inject.DataValues.Add(TestData.DataValueOnInject(dataField.Id, inject.Id, $"value {order}"));
+        }
+        await Seed(
+            TestData.DataField(injectTypeId: here.Id, name: "Notes", displayOrder: 1),
+            TestData.DataField(injectTypeId: here.Id, name: "Notes", displayOrder: 2));
+        var catalog = TestData.Catalog(injectType.Id);
+        catalog.InjectType = injectType;
+        catalog.CatalogInjects.Add(new CatalogInjectEntity { Id = Guid.NewGuid(), CatalogId = catalog.Id, InjectId = inject.Id, Inject = inject });
+
+        var response = await UploadJson(Client(actor), ToFile(catalog));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var values = await ReadBack(rb => rb.DataValues.Include(x => x.DataField).ToListAsync(Ct));
+        Assert.Equal([(1, "value 1"), (2, "value 2")], values.Select(x => (x.DataField.DisplayOrder, x.Value)).Order());
+    }
+
+    /// <summary>
+    /// The inject type is here under the same id, but its fields changed since the export. A field here under another
+    /// id is matched by name, and a file with a value for a field that is gone is refused rather than saved without it.
+    /// </summary>
+    [Theory]
+    [InlineData("Notes", HttpStatusCode.OK)]
+    [InlineData("Renamed", HttpStatusCode.BadRequest)]
+    public async Task UploadJson_WhoseTypeHasOtherFieldsHere_LosesNoValues(string nameHere, HttpStatusCode expected)
+    {
+        var actor = await Actor().WithSystemPermissions(SystemPermission.ManageCatalogs).SeedAsync();
+        var here = TestData.InjectType();
+        await Seed(here);
+        var fieldHere = TestData.DataField(injectTypeId: here.Id, name: nameHere);
+        await Seed(fieldHere);
+        var injectType = new InjectTypeEntity { Id = here.Id, Name = here.Name };
+        var dataField = TestData.DataField(injectTypeId: here.Id, name: "Notes");
+        injectType.DataFields.Add(dataField);
+        var blankField = TestData.DataField(injectTypeId: here.Id, name: "Never filled in");
+        injectType.DataFields.Add(blankField);
+        var inject = TestData.Inject(here.Id);
+        inject.DataValues.Add(TestData.DataValueOnInject(dataField.Id, inject.Id, "kept"));
+        // a real export has a blank row for a field nobody filled in
+        inject.DataValues.Add(TestData.DataValueOnInject(blankField.Id, inject.Id, null));
+
+        var response = await UploadJson(Client(actor), ToFile(CatalogOf(injectType, inject)));
+
+        Assert.Equal(expected, response.StatusCode);
+        var values = await ReadBack(rb => rb.DataValues.ToListAsync(Ct));
+        if (expected == HttpStatusCode.OK)
+            Assert.Equal((fieldHere.Id, "kept"), values.Select(x => (x.DataFieldId, x.Value)).Single());
+        else
+        {
+            Assert.Empty(values);
+            var problem = await response.Content.ReadAsStringAsync(Ct);
+            Assert.Contains("Notes", problem);
+            Assert.DoesNotContain("Never filled in", problem);
+        }
+    }
+
+    /// <summary>An inject of a type that isn't here takes the catalog's type, unless it has values that would be lost.</summary>
+    [Theory]
+    [InlineData(null, HttpStatusCode.OK)]
+    [InlineData("would be lost", HttpStatusCode.BadRequest)]
+    public async Task UploadJson_WithAnInjectOfATypeThatIsNotHere(string value, HttpStatusCode expected)
+    {
+        var actor = await Actor().WithSystemPermissions(SystemPermission.ManageCatalogs).SeedAsync();
+        var here = TestData.InjectType();
+        await Seed(here);
+        var inject = TestData.Inject(Guid.NewGuid());
+        inject.DataValues.Add(TestData.DataValueOnInject(Guid.NewGuid(), inject.Id, value));
+
+        var response = await UploadJson(Client(actor), ToFile(CatalogOf(new InjectTypeEntity { Id = here.Id, Name = here.Name }, inject)));
+
+        Assert.Equal(expected, response.StatusCode);
+        var injects = await ReadBack(rb => rb.Injects.ToListAsync(Ct));
+        if (expected == HttpStatusCode.OK)
+            Assert.Equal(here.Id, Assert.Single(injects).InjectTypeId);
+        else
+            Assert.Empty(injects);
+    }
+
+    /// <summary>An inject keeps its own type, which has lost a field since the export. Only a filled-in value of it matters.</summary>
+    [Theory]
+    [InlineData(null, HttpStatusCode.OK)]
+    [InlineData("would be lost", HttpStatusCode.BadRequest)]
+    public async Task UploadJson_WithAnInjectWhoseOwnTypeLostAField(string value, HttpStatusCode expected)
+    {
+        var actor = await Actor().WithSystemPermissions(SystemPermission.ManageCatalogs).SeedAsync();
+        var here = TestData.InjectType();
+        var otherType = TestData.InjectType();
+        await Seed(here, otherType);
+        var inject = TestData.Inject(otherType.Id);
+        inject.DataValues.Add(TestData.DataValueOnInject(Guid.NewGuid(), inject.Id, value));
+
+        var response = await UploadJson(Client(actor), ToFile(CatalogOf(new InjectTypeEntity { Id = here.Id, Name = here.Name }, inject)));
+
+        Assert.Equal(expected, response.StatusCode);
+        var injects = await ReadBack(rb => rb.Injects.Include(x => x.DataValues).ToListAsync(Ct));
+        if (expected == HttpStatusCode.OK)
+        {
+            var stored = Assert.Single(injects);
+            Assert.Equal(otherType.Id, stored.InjectTypeId);
+            Assert.Empty(stored.DataValues);
+        }
+        else
+            Assert.Empty(injects);
+    }
+
+    private static CatalogEntity CatalogOf(InjectTypeEntity injectType, InjectEntity inject)
+    {
+        var catalog = TestData.Catalog(injectType.Id);
+        catalog.InjectType = injectType;
+        catalog.CatalogInjects.Add(new CatalogInjectEntity { Id = Guid.NewGuid(), CatalogId = catalog.Id, InjectId = inject.Id, Inject = inject });
+        return catalog;
+    }
+
+    private static string ToFile(CatalogEntity catalog) =>
+        JsonSerializer.Serialize(catalog, new JsonSerializerOptions { ReferenceHandler = ReferenceHandler.Preserve });
 
     private async Task<(InjectTypeEntity InjectType, CatalogEntity Catalog)> SeedCatalog(
         bool isPublic = false)

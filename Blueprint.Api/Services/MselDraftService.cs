@@ -906,7 +906,6 @@ Answer only by calling the tool.";
             if (template.UsePlayer) integrations.Add("Player");
             if (template.UseGallery) integrations.Add("Gallery (news, social, email and intel articles)");
             if (template.UseCite) integrations.Add("CITE (team assessments)");
-            if (template.UseSteamfitter) integrations.Add("Steamfitter (automated VM tasks)");
             if (template.UseCaster) integrations.Add("Caster (deployed range)");
             if (integrations.Any())
                 sb.AppendLine($"Integrations: {string.Join("; ", integrations)}");

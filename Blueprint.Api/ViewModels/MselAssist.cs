@@ -90,7 +90,7 @@ namespace Blueprint.Api.ViewModels
         /// <summary>Whether a column shows on the scenario event list</summary>
         public bool? OnEventList { get; set; }
 
-        /// <summary>The integration to turn on: Player, Gallery, Cite, Steamfitter or Caster</summary>
+        /// <summary>The integration to turn on: Player, Gallery, Cite or Caster</summary>
         public string Integration { get; set; }
 
         /// <summary>For CITE, the scoring model to author: MissionImpact, Likelihood or Nciss; none leaves it to the planner</summary>

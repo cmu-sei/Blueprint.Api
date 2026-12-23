@@ -25,6 +25,8 @@ namespace Blueprint.Api.Data.Models
         public Guid? CiteScoringModelId { get; set; }
         public Guid? GalleryCollectionId { get; set; }
         public Guid? GalleryExhibitId { get; set; }
+        // the Steamfitter scenario of a push from before Blueprint ran automation tasks itself; kept, never written now,
+        // so that run's xAPI statements, which Steamfitter filed under it, can still be found
         public Guid? SteamfitterScenarioId { get; set; }
         public Guid? CasterWorkspaceId { get; set; }
         public Guid? CasterRunId { get; set; }

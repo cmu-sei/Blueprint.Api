@@ -89,7 +89,7 @@ public class MselDraftSetupEndpointTests(DatabaseFixture fixture, AiEnabledFacto
 
     /// <summary>
     /// Every team gets CITE, the Gallery wall and archive, the pages and the live MSEL view; exercise control also gets
-    /// Steamfitter; the template's applications reach the drafted teams of the same kind, and none is added twice.
+    /// the Facilitator View; the template's applications reach the drafted teams of the same kind, and none is added twice.
     /// </summary>
     [Fact]
     public async Task Import_GivesEveryTeamItsPlayerApplications()
@@ -109,12 +109,15 @@ public class MselDraftSetupEndpointTests(DatabaseFixture fixture, AiEnabledFacto
         Assert.Equal(everyone, apps["Read-In"]);
         Assert.Equal(everyone, apps["Exercise Timeline"]);
         Assert.Equal(everyone, apps["Team Profiles"]);
-        Assert.Equal(["EXCON"], apps["Steamfitter Tasks"]);
-        Assert.Equal(["EXCON"], apps["Steamfitter Scenarios"]);
-        // Steamfitter's own icon, not Player's alert icon
-        await using (var icons = NewContext())
-            Assert.All(await icons.PlayerApplications.Where(a => a.MselId == mselId && a.Name.StartsWith("Steamfitter")).Select(a => a.Icon).ToListAsync(Ct),
-                icon => Assert.Equal("{steamfitterUrl}/assets/img/monkey_wrench.png", icon));
+        Assert.Equal(["EXCON"], apps["Facilitator View"]);
+        Assert.DoesNotContain(apps.Keys, name => name.StartsWith("Steamfitter"));
+        // Blueprint's own page, with Blueprint's icon rather than Player's alert icon
+        await using (var urls = NewContext())
+        {
+            var facilitator = await urls.PlayerApplications.SingleAsync(a => a.MselId == mselId && a.Name == "Facilitator View", Ct);
+            Assert.Equal("{blueprintUrl}/facilitate?msel={blueprintMselId}{theme}", facilitator.Url);
+            Assert.Equal("{blueprintUrl}/assets/img/pencil-ruler-blue.png", facilitator.Icon);
+        }
         // the template's archive application is Gallery Archive already, and reaches the drafted team SOC
         Assert.False(apps.ContainsKey("Gallery Archive"));
         Assert.Equal(everyone, apps["Gallery"]);
@@ -311,7 +314,6 @@ public class MselDraftSetupEndpointTests(DatabaseFixture fixture, AiEnabledFacto
         template.UsePlayer = usePlayer;
         template.UseGallery = true;
         template.UseCite = true;
-        template.UseSteamfitter = true;
         var blue = TestData.Team(template.Id);
         blue.ShortName = "BLUE";
         var excon = TestData.Team(template.Id);

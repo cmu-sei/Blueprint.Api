@@ -46,7 +46,7 @@ public class MselDraftSetupEndpointTests(DatabaseFixture fixture, AiEnabledFacto
     public async Task Import_FillsTheInfoPageAndEveryGalleryColumn()
     {
         var (template, _) = await SeedTemplate(usePlayer: false);
-        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).SeedAsync();
 
         var (mselId, _) = await Import(planner, template);
 
@@ -75,7 +75,7 @@ public class MselDraftSetupEndpointTests(DatabaseFixture fixture, AiEnabledFacto
         var unit = TestData.Unit(name: "Cyber Range Team");
         unit.ShortName = "CRT";
         await Seed(unit);
-        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).InUnit(unit).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).InUnit(unit).SeedAsync();
 
         var (mselId, result) = await Import(planner, template);
 
@@ -95,7 +95,7 @@ public class MselDraftSetupEndpointTests(DatabaseFixture fixture, AiEnabledFacto
     public async Task Import_GivesEveryTeamItsPlayerApplications()
     {
         var (template, _) = await SeedTemplate(usePlayer: true);
-        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).SeedAsync();
 
         var (mselId, _) = await Import(planner, template);
 
@@ -132,7 +132,7 @@ public class MselDraftSetupEndpointTests(DatabaseFixture fixture, AiEnabledFacto
         var (template, excon) = await SeedTemplate(usePlayer: true);
         var cite = TestData.PlayerApplication(template.Id, name: "CITE", url: "{citeUrl}?evaluation={citeEvaluationId}{theme}");
         await Seed(cite, TestData.PlayerApplicationTeam(cite.Id, excon.Id));
-        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).SeedAsync();
 
         var (mselId, _) = await Import(planner, template);
 
@@ -156,7 +156,7 @@ public class MselDraftSetupEndpointTests(DatabaseFixture fixture, AiEnabledFacto
         var link = TestData.PlayerApplicationTeam(cite.Id, excon.Id);
         link.DisplayOrder = 3;
         await Seed(cite, link);
-        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).SeedAsync();
 
         var (mselId, _) = await Import(planner, template);
 
@@ -185,7 +185,7 @@ public class MselDraftSetupEndpointTests(DatabaseFixture fixture, AiEnabledFacto
             edit.Msels.Update(template);
             await edit.SaveChangesAsync(Ct);
         }
-        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).SeedAsync();
 
         var (mselId, _) = await Import(planner, template);
 
@@ -220,7 +220,7 @@ public class MselDraftSetupEndpointTests(DatabaseFixture fixture, AiEnabledFacto
             msel.IsTemplate = false;
             await db.SaveChangesAsync(Ct);
         }
-        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).OnTeam(excon).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).OnTeam(excon).SeedAsync();
 
         var draft = JsonSerializer.Deserialize<MselDraft>(Draft(), JsonOptions);
         var response = await Client(planner).PostAsJsonAsync("/api/msels/ai-draft/import", new MselDraftImport { TemplateMselId = template.Id, Draft = draft }, JsonOptions, Ct);
@@ -239,7 +239,7 @@ public class MselDraftSetupEndpointTests(DatabaseFixture fixture, AiEnabledFacto
     {
         var (template, _) = await SeedTemplate(usePlayer: false);
         await Seed(TestData.MselCasterExport(template.Id, template.CreatedBy));
-        var builder = Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels);
+        var builder = Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels);
         if (editsTemplate)
             builder = builder.OnMsel(template, MselRole.Editor);
         var planner = await builder.SeedAsync();
@@ -262,7 +262,7 @@ public class MselDraftSetupEndpointTests(DatabaseFixture fixture, AiEnabledFacto
             msel.AiDraftStage = MselBuildStage.Injects;
             await db.SaveChangesAsync(Ct);
         }
-        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).SeedAsync();
 
         var (mselId, _) = await Import(planner, template);
 
@@ -285,7 +285,7 @@ public class MselDraftSetupEndpointTests(DatabaseFixture fixture, AiEnabledFacto
         var unnamedOrganization = TestData.Organization(template.Id);
         unnamedOrganization.ShortName = null;
         await Seed(unnamedTeam, unnamedOrganization, TestData.DataField(template.Id, name: "title", displayOrder: 2));
-        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).SeedAsync();
 
         var (mselId, _) = await Import(planner, template);
 

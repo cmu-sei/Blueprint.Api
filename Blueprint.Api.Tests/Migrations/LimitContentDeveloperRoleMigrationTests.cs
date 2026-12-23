@@ -35,11 +35,11 @@ public class LimitContentDeveloperRoleMigrationTests(DatabaseFixture fixture) : 
         Assert.Equal(New.Order(), await Cross([.. Old.Reverse()], revert: false));
     }
 
-    /// <summary>Earlier builds and administrators add UseAi to the seeded permissions.</summary>
+    /// <summary>Earlier builds and administrators add UseAI to the seeded permissions.</summary>
     [Fact]
-    public async Task Up_limits_the_seeded_role_with_UseAi_and_keeps_UseAi()
+    public async Task Up_limits_the_seeded_role_with_UseAI_and_keeps_UseAI()
     {
-        Assert.Equal([SystemPermission.CreateMsels, SystemPermission.UseAi], await Cross([.. Old, SystemPermission.UseAi], revert: false));
+        Assert.Equal([SystemPermission.CreateMsels, SystemPermission.UseAI], await Cross([.. Old, SystemPermission.UseAI], revert: false));
     }
 
     [Fact]

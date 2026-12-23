@@ -14,8 +14,8 @@ namespace Blueprint.Api.Migrations.PostgreSQL.Migrations
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             // Only a role that still has the seeded permissions, in any order, so one an administrator
-            // changed is left alone. UseAi (31) is the exception: earlier builds and administrators add it, so a
-            // role with the seeded permissions and UseAi is limited too, and keeps UseAi.
+            // changed is left alone. UseAI (31) is the exception: earlier builds and administrators add it, so a
+            // role with the seeded permissions and UseAI is limited too, and keeps UseAI.
             migrationBuilder.Sql(
                 "UPDATE system_roles SET permissions = CASE WHEN 31 = ANY(permissions) THEN ARRAY[1, 31] ELSE ARRAY[1] END " +
                 "WHERE id = 'd80b73c3-95d7-4468-8650-c62bbd082507' AND NOT all_permissions " +

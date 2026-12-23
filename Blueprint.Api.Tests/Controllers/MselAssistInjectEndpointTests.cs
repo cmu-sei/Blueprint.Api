@@ -66,7 +66,7 @@ public class MselAssistInjectEndpointTests(DatabaseFixture fixture, AiEnabledFac
         var (msel, _) = await SeedMsel();
         await SeedWorkRole();
         Answer(new { reply = "Here you go.", changes = OneOfEach });
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, role).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, role).SeedAsync();
 
         var result = await Read<MselAssistResult>(await Ask(actor, msel.Id));
 
@@ -82,7 +82,7 @@ public class MselAssistInjectEndpointTests(DatabaseFixture fixture, AiEnabledFac
         var (msel, _) = await SeedMsel();
         await SeedWorkRole();
         Answer(new { reply = "Here you go.", changes = OneOfEach });
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, role).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, role).SeedAsync();
         var proposal = await Read<MselAssistResult>(await Ask(actor, msel.Id));
 
         var result = await Read<MselAssistApplyResult>(await Apply(actor, msel.Id, proposal.Changes.ToArray()));
@@ -98,7 +98,7 @@ public class MselAssistInjectEndpointTests(DatabaseFixture fixture, AiEnabledFac
     public async Task Ask_ByARoleThatMayChangeNothing_IsForbidden(MselRole role)
     {
         var (msel, _) = await SeedMsel();
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, role).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, role).SeedAsync();
 
         var response = await Ask(actor, msel.Id);
 
@@ -113,7 +113,7 @@ public class MselAssistInjectEndpointTests(DatabaseFixture fixture, AiEnabledFac
         var (msel, _) = await SeedMsel();
         await SeedWorkRole();
         Answer(new { reply = "Here you go.", changes = OneOfEach });
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.EditMsels).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.EditMsels).SeedAsync();
 
         var result = await Read<MselAssistResult>(await Ask(actor, msel.Id));
 
@@ -127,7 +127,7 @@ public class MselAssistInjectEndpointTests(DatabaseFixture fixture, AiEnabledFac
     {
         var (msel, _) = await SeedMsel();
         Answer(new { reply = "Nothing to do.", changes = Array.Empty<object>() });
-        var approver = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Approver).SeedAsync();
+        var approver = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Approver).SeedAsync();
 
         await Ask(approver, msel.Id);
 
@@ -145,7 +145,7 @@ public class MselAssistInjectEndpointTests(DatabaseFixture fixture, AiEnabledFac
     public async Task Apply_AddsAnInjectWithTheServersOwnValues()
     {
         var (msel, fields) = await SeedMsel();
-        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Owner).SeedAsync();
+        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Owner).SeedAsync();
 
         var result = await Read<MselAssistApplyResult>(await Apply(owner, msel.Id, new MselChange
         {
@@ -174,7 +174,7 @@ public class MselAssistInjectEndpointTests(DatabaseFixture fixture, AiEnabledFac
     public async Task Apply_EditsAnInjectByReferenceKeepingItsOtherValues()
     {
         var (msel, fields) = await SeedMsel();
-        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
         Answer(new { reply = "Escalating E1.", changes = new object[] { new { op = "inject.update", target = "e1", minutes = 20, values = new Dictionary<string, string> { ["Priority"] = "Low", ["Title"] = "Phishing wave" } } } });
         var proposal = await Read<MselAssistResult>(await Ask(editor, msel.Id));
 
@@ -198,7 +198,7 @@ public class MselAssistInjectEndpointTests(DatabaseFixture fixture, AiEnabledFac
     public async Task Apply_EditsTheProposedInjectAfterOthersAreAdded()
     {
         var (msel, fields) = await SeedMsel();
-        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Owner).SeedAsync();
+        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Owner).SeedAsync();
         Answer(new { reply = "Retitling E1.", changes = new object[] { new { op = "inject.update", target = "E1", values = new Dictionary<string, string> { ["Title"] = "Second wave" } } } });
         var change = Assert.Single((await Read<MselAssistResult>(await Ask(owner, msel.Id))).Changes);
         var earlier = TestData.ScenarioEvent(msel.Id, deltaSeconds: 60);
@@ -226,7 +226,7 @@ public class MselAssistInjectEndpointTests(DatabaseFixture fixture, AiEnabledFac
                 new { op = "inject.add", values = new Dictionary<string, string> { ["Title"] = "No time" } }
             }
         });
-        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Owner).SeedAsync();
+        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Owner).SeedAsync();
 
         var result = await Read<MselAssistResult>(await Ask(owner, msel.Id));
 
@@ -245,7 +245,7 @@ public class MselAssistInjectEndpointTests(DatabaseFixture fixture, AiEnabledFac
     public async Task Apply_AddsAndEditsMoves()
     {
         var (msel, _) = await SeedMsel();
-        var moveEditor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.MoveEditor).SeedAsync();
+        var moveEditor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.MoveEditor).SeedAsync();
 
         var result = await Read<MselAssistApplyResult>(await Apply(moveEditor, msel.Id,
             new MselChange { Op = "move.add", Move = 3, Minutes = 150, Description = "Disclosure", Situation = "The press has the story." },

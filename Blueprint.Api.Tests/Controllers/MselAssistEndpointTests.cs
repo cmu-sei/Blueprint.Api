@@ -55,7 +55,7 @@ public class MselAssistEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
                 new { op = "team.add", shortName = "BLUE" }
             }
         });
-        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Owner).SeedAsync();
+        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Owner).SeedAsync();
 
         var result = await Read<MselAssistResult>(await Ask(owner, msel.Id, "Add a CERT team"));
 
@@ -75,7 +75,7 @@ public class MselAssistEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
     {
         var (msel, _) = await SeedMsel();
         Answer(new { reply = "Done.", changes = Array.Empty<object>() });
-        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
 
         await Ask(editor, msel.Id, "And for EXCON?", new MselAssistMessage { Role = "planner", Text = "Give BLUE a card" }, new MselAssistMessage { Role = "assistant", Text = "Added a BLUE card." });
 
@@ -88,7 +88,7 @@ public class MselAssistEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
     {
         var (msel, _) = await SeedMsel();
         Answer(new { reply = "", question = "Which team should get the card?", changes = new object[] { new { op = "card.add", name = "Wall" } } });
-        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
 
         var result = await Read<MselAssistResult>(await Ask(editor, msel.Id, "Add a card"));
 
@@ -100,7 +100,7 @@ public class MselAssistEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
     public async Task Ask_ByAViewer_IsForbiddenWithoutAskingTheModel()
     {
         var (msel, _) = await SeedMsel();
-        var viewer = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Viewer).SeedAsync();
+        var viewer = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Viewer).SeedAsync();
 
         var response = await Ask(viewer, msel.Id, "Add a team");
 
@@ -206,7 +206,7 @@ public class MselAssistEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
         var title = TestData.DataField(msel.Id, name: "Title", displayOrder: 1);
         var existing = TestData.ScenarioEvent(msel.Id);
         await Seed(title, existing, TestData.DataValue(title.Id, existing.Id, "Cables cut"));
-        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Owner).SeedAsync();
+        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Owner).SeedAsync();
 
         var result = await Read<MselAssistApplyResult>(await Apply(owner, msel.Id,
             new MselChange { Op = "column.add", Name = "Severity", Description = "How bad it is", Options = ["Low", "Medium", "High"] },
@@ -242,7 +242,7 @@ public class MselAssistEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
         var summary = TestData.DataField(msel.Id, name: "Summary", displayOrder: 1);
         summary.GalleryArticleParameter = "Summary";
         await Seed(summary);
-        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Owner).SeedAsync();
+        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Owner).SeedAsync();
         Answer(new
         {
             reply = "Columns",
@@ -280,7 +280,7 @@ public class MselAssistEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
         var title = TestData.DataField(msel.Id, name: "Title", displayOrder: 1);
         var existing = TestData.ScenarioEvent(msel.Id);
         await Seed(msel, blue, excon, title, existing, TestData.DataValue(title.Id, existing.Id, "Cables cut"));
-        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Owner).SeedAsync();
+        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Owner).SeedAsync();
         var contributor = new Cite.Api.Client.TeamType { Id = Guid.NewGuid(), Name = "Official Score Contributor" };
         var other = new Cite.Api.Client.TeamType { Id = Guid.NewGuid(), Name = "Other" };
         Factory.Cite.GetTeamTypesAsync(Arg.Any<CancellationToken>()).Returns(new List<Cite.Api.Client.TeamType> { contributor, other });
@@ -315,7 +315,7 @@ public class MselAssistEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
     public async Task Ask_LeavesOutIntegrationsThatCannotChange()
     {
         var (msel, _) = await SeedMsel();
-        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Owner).SeedAsync();
+        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Owner).SeedAsync();
         Answer(new { reply = "On", changes = new object[] { new { op = "integration.add", integration = "Gallery" }, new { op = "integration.add", integration = "Steamfitter" } } });
 
         var result = await Read<MselAssistResult>(await Ask(owner, msel.Id, "Use Gallery and Steamfitter"));
@@ -344,7 +344,7 @@ public class MselAssistEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
         var readIn = new MselPageEntity { Id = Guid.NewGuid(), MselId = msel.Id, Name = "Read-In", Content = "<p>Old</p>", AllCanView = true, IncludeInPlaybook = true };
         var guide = new MselPageEntity { Id = Guid.NewGuid(), MselId = msel.Id, Name = "Facilitator Guide", Content = "<p>" + new string('x', MselAssistRules.MaxPageShown + 10) + "</p>" };
         await Seed(readIn, guide);
-        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Owner).SeedAsync();
+        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Owner).SeedAsync();
         Answer(new
         {
             reply = "Pages",
@@ -379,7 +379,7 @@ public class MselAssistEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
     public async Task Apply_ByAViewer_IsForbiddenAndChangesNothing()
     {
         var (msel, _) = await SeedMsel();
-        var viewer = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Viewer).SeedAsync();
+        var viewer = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Viewer).SeedAsync();
 
         var response = await Apply(viewer, msel.Id, new MselChange { Op = "team.add", ShortName = "CERT" });
 
@@ -432,7 +432,7 @@ public class MselAssistEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
         title.GalleryArticleParameter = "Name";
         lower.GalleryArticleParameter = "name";
         await Seed(unnamedTeam, unnamedOrganization, title, lower);
-        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Owner).SeedAsync();
+        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Owner).SeedAsync();
         Answer(new { reply = "Added", changes = new object[] { new { op = "inject.add", minutes = 5, eventType = "Inject", values = new Dictionary<string, string> { ["Title"] = "Cables cut" } } } });
 
         var proposal = await Read<MselAssistResult>(await Ask(owner, msel.Id, "Add an inject"));
@@ -469,7 +469,7 @@ public class MselAssistEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
         var existing = TestData.ScenarioEvent(msel.Id);
         existing.IntegrationTarget = "Steamfitter";
         await Seed(title, details, source, existing, TestData.DataValue(title.Id, existing.Id, "Controller check"));
-        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Owner).SeedAsync();
+        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Owner).SeedAsync();
 
         var result = await Read<MselAssistApplyResult>(await Apply(owner, msel.Id,
             new MselChange { Op = "inject.add", Minutes = 30, EventType = "Inject", Values = new Dictionary<string, string> { ["Title"] = "Cables cut", ["Source Type"] = "News" } },
@@ -502,7 +502,7 @@ public class MselAssistEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
         step.ScenarioEventType = EventType.Facilitation;
         step.IntegrationTarget = "Steamfitter|Gallery";
         await Seed(title, details, source, step, TestData.DataValue(title.Id, step.Id, "EXCON: collect the assessment"), TestData.DataValue(source.Id, step.Id, "Orders"));
-        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Owner).SeedAsync();
+        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Owner).SeedAsync();
 
         var result = await Read<MselAssistApplyResult>(await Apply(owner, msel.Id,
             new MselChange { Op = "inject.add", Minutes = 50, EventType = "Facilitation", Values = new Dictionary<string, string> { ["Title"] = "EXCON: start the timer", ["Source Type"] = "Orders" } },

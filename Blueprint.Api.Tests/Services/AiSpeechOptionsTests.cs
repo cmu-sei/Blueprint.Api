@@ -60,7 +60,7 @@ public class AiSpeechOptionsTests
         var voice = Assert.Single(options.Speech.EffectiveVoices());
         Assert.Equal(("Matthew", "Male", true), (voice.Name, voice.Gender, voice.News));
         Assert.Equal("polly-neural", options.Speech.UsageModel);
-        Assert.Equal(16m, AiUsageService.PriceFor(options.Prices, options.Speech.UsageModel).PerMillionCharacters);
+        Assert.Equal(16m, AiPricing.PriceFor(options.Prices, options.Speech.UsageModel).PerMillionCharacters);
     }
 
     [Fact]

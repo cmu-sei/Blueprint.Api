@@ -30,7 +30,7 @@ namespace Blueprint.Api.Controllers
         /// <summary> What building a MSEL with AI used, and an estimate of what it cost </summary>
         /// <remarks>
         /// Every call to an AI model made for the MSEL, including those made while it was a draft, in all and by operation.
-        /// The estimate uses the prices in the Ai:Prices setting, and is left out (null) unless the caller has ViewAiCosts.
+        /// The estimate uses the Ai:Prices in effect when each call was made, and is left out (null) unless the caller has ViewAICosts.
         /// For the MSEL's owner, or with ViewMsels.
         /// </remarks>
         /// <param name="id"> The MSEL's ID </param>
@@ -41,13 +41,13 @@ namespace Blueprint.Api.Controllers
         public async Task<IActionResult> GetByMselAsync(Guid id, CancellationToken ct)
         {
             var hasViewMsels = await _authorizationService.AuthorizeAsync([SystemPermission.ViewMsels], ct);
-            var includeCosts = await _authorizationService.AuthorizeAsync([SystemPermission.ViewAiCosts], ct);
+            var includeCosts = await _authorizationService.AuthorizeAsync([SystemPermission.ViewAICosts], ct);
             return Ok(await _aiUsageService.GetByMselAsync(id, hasViewMsels, includeCosts, ct));
         }
 
         /// <summary> What building each MSEL with AI used, most expensive first </summary>
-        /// <remarks> With ViewMsels. Cost estimates are left out (null) unless the caller has ViewAiCosts. </remarks>
-        /// <param name="since"> Only calls on or after this time </param>
+        /// <remarks> With ViewMsels. Cost estimates are left out (null) unless the caller has ViewAICosts. </remarks>
+        /// <param name="since"> Only calls on or after this time, read as UTC when it has no time zone </param>
         /// <param name="ct"></param>
         [HttpGet("ai-usage")]
         [ProducesResponseType(typeof(IEnumerable<AiUsageSummary>), (int)HttpStatusCode.OK)]
@@ -56,7 +56,7 @@ namespace Blueprint.Api.Controllers
         {
             if (!await _authorizationService.AuthorizeAsync([SystemPermission.ViewMsels], ct))
                 throw new ForbiddenException();
-            var includeCosts = await _authorizationService.AuthorizeAsync([SystemPermission.ViewAiCosts], ct);
+            var includeCosts = await _authorizationService.AuthorizeAsync([SystemPermission.ViewAICosts], ct);
             return Ok(await _aiUsageService.GetAllAsync(since, includeCosts, ct));
         }
     }

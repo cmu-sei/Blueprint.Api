@@ -69,7 +69,7 @@ If you are using Keycloak as your Identity Provider, Roles should work by defaul
 
 The upgrade limits the `Content Developer` Role to the User's own MSELs:
 
-- The Role loses `ViewMsels`, `EditMsels` and `ManageMsels`. If its Permissions were changed on the Roles page, the Role is left as it is. Adding `UseAi` doesn't count as a change: the Role is limited and keeps `UseAi`.
+- The Role loses `ViewMsels`, `EditMsels` and `ManageMsels`. If its Permissions were changed on the Roles page, the Role is left as it is. Adding `UseAI` doesn't count as a change: the Role is limited and keeps `UseAI`.
 - Reverting the upgrade doesn't give the Role its old Permissions back.
 
 To keep the old access, add the Permissions back to the Role on the Roles page of the Administration area, or give the Users a custom Role.

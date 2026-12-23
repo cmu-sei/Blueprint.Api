@@ -172,7 +172,7 @@ public class MselDraftDesignEndpointTests(DatabaseFixture fixture, AiEnabledFact
     {
         var template = await SeedTemplate(useCite: false);
         var draft = JsonSerializer.Deserialize<MselDraft>(Draft(), JsonOptions);
-        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).SeedAsync();
 
         var response = await Client(planner).PostAsJsonAsync("/api/msels/ai-draft/import", new MselDraftImport { TemplateMselId = template.Id, Draft = draft }, JsonOptions, Ct);
 
@@ -196,7 +196,7 @@ public class MselDraftDesignEndpointTests(DatabaseFixture fixture, AiEnabledFact
         var template = await SeedTemplate(useCite: false, usePlayer: true);
         var draft = JsonSerializer.Deserialize<MselDraft>(Draft(), JsonOptions);
         draft.Design = new MselDraftDesign { Format = "Discussion", ProfilePages = false };
-        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).SeedAsync();
 
         var response = await Client(planner).PostAsJsonAsync("/api/msels/ai-draft/import", new MselDraftImport { TemplateMselId = template.Id, Draft = draft }, JsonOptions, Ct);
 
@@ -242,7 +242,7 @@ public class MselDraftDesignEndpointTests(DatabaseFixture fixture, AiEnabledFact
         var template = await SeedTemplate(useCite: false, useGallery: true, useSteamfitter: true);
         var draft = JsonSerializer.Deserialize<MselDraft>(Draft(), JsonOptions);
         draft.Injects[0].Values["SourceType"] = "News";
-        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).SeedAsync();
 
         var response = await Client(planner).PostAsJsonAsync("/api/msels/ai-draft/import", new MselDraftImport { TemplateMselId = template.Id, Draft = draft }, JsonOptions, Ct);
 
@@ -277,7 +277,7 @@ public class MselDraftDesignEndpointTests(DatabaseFixture fixture, AiEnabledFact
         draft.Injects.Add(new MselDraftInject { Minutes = 120, EventType = "Facilitation", Values = new Dictionary<string, string> { ["Title"] = "Feedback form" } });
         draft.Injects.Add(new MselDraftInject { Minutes = 120, EventType = "Facilitation", Values = new Dictionary<string, string> { ["Title"] = "ENDEX and hot wash" } });
         draft.Injects.Add(new MselDraftInject { Minutes = 16, EventType = "Facilitation", Values = new Dictionary<string, string> { ["Title"] = "startex briefing" } });
-        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).SeedAsync();
 
         var response = await Client(planner).PostAsJsonAsync("/api/msels/ai-draft/import", new MselDraftImport { TemplateMselId = template.Id, Draft = draft }, JsonOptions, Ct);
 
@@ -303,7 +303,7 @@ public class MselDraftDesignEndpointTests(DatabaseFixture fixture, AiEnabledFact
         var page = TestData.MselPage(msel.Id, name: "Read-In");
         var app = TestData.PlayerApplication(msel.Id, name: "Read-In", url: $"{{blueprintUrl}}/mselpage/{page.Id}{{theme}}");
         await Seed(msel, page, app);
-        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels, SystemPermission.ViewMsels).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels, SystemPermission.ViewMsels).SeedAsync();
 
         var response = await Client(planner).PostAsync($"/api/msels/{msel.Id}/copy", null, Ct);
 
@@ -360,7 +360,7 @@ public class MselDraftDesignEndpointTests(DatabaseFixture fixture, AiEnabledFact
 
     private async Task<HttpResponseMessage> PostDraft(Guid templateId, MselDraftDesign design)
     {
-        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).SeedAsync();
         return await Client(planner).PostAsJsonAsync("/api/msels/ai-draft", new MselDraftRequest { TemplateMselId = templateId, Prompt = "Cables", Design = design }, JsonOptions, Ct);
     }
 

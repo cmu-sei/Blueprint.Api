@@ -27,7 +27,8 @@ namespace Blueprint.Api.Infrastructure.Options
         // Stability's image models are offered in fewer regions than the text models
         public string ImageRegion { get; set; } = "us-west-2";
         // what each model costs, keyed by model or inference profile id, so the AI usage of a MSEL can be priced;
-        // a model without a price is counted in tokens only
+        // a model without a price is counted in tokens only. A call's cost is stored when it is made, so a price added or
+        // changed later applies to later calls only
         public Dictionary<string, AiPrice> Prices { get; set; } = new Dictionary<string, AiPrice>();
         // the model each task uses where it is not the default above, keyed by the task the usage records name:
         // design, injects, rows, article, profile, value, assist, draft. Any field left empty is the default's.

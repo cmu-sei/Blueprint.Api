@@ -57,8 +57,8 @@ namespace Blueprint.Api.Data.Models
                     Permissions = new List<SystemPermission>
                     {
                         // a system permission covers every MSEL, so only Create: a MSEL's creator is its owner.
-                        // not UseAi: an AI call costs money and sends MSEL content to the model provider, so an
-                        // administrator grants it on purpose, as with ViewAiCosts
+                        // not UseAI: an AI call costs money and sends MSEL content to the model provider, so an
+                        // administrator grants it on purpose, as with ViewAICosts
                         SystemPermission.CreateMsels
                     },
                     Description = "Can create and manage their own MSELs."
@@ -70,8 +70,8 @@ namespace Blueprint.Api.Data.Models
                     AllPermissions = false,
                     Immutable = false,
                     Permissions = Enum.GetValues<SystemPermission>()
-                        // ViewAiCosts is budget information, not something to read, so it is granted on purpose
-                        .Where(x => x.ToString().StartsWith("View") && x != SystemPermission.ViewAiCosts)
+                        // ViewAICosts is budget information, not something to read, so it is granted on purpose
+                        .Where(x => x.ToString().StartsWith("View") && x != SystemPermission.ViewAICosts)
                         .ToList(),
                     Description = "Can view all MSELs, but cannot make any changes."
                 }

@@ -40,7 +40,7 @@ public class PageDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory fa
     public async Task Draft_ByTheOwner_WritesThePageFromTheMsel()
     {
         var (msel, readIn) = await SeedMsel();
-        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Owner).SeedAsync();
+        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Owner).SeedAsync();
         Answer(new { html = "<section><h2>Read-In</h2><p>Welcome, BLUE.</p><script>alert(1)</script></section>", notes = new[] { "Assumed one shift" } });
 
         var result = await Read<PageDraftResult>(await Draft(owner, msel.Id,
@@ -65,7 +65,7 @@ public class PageDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory fa
     public async Task Draft_OfAPageTooLongToRewrite_IsRefusedWithoutAskingTheModel()
     {
         var (msel, readIn) = await SeedMsel();
-        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Owner).SeedAsync();
+        var owner = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Owner).SeedAsync();
 
         var response = await Draft(owner, msel.Id, new PageDraftRequest
         {
@@ -85,7 +85,7 @@ public class PageDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory fa
     public async Task Draft_ByAViewer_IsForbiddenWithoutAskingTheModel()
     {
         var (msel, readIn) = await SeedMsel();
-        var viewer = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Viewer).SeedAsync();
+        var viewer = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Viewer).SeedAsync();
 
         var response = await Draft(viewer, msel.Id, new PageDraftRequest { PageId = readIn.Id, Name = "Read-In" });
 

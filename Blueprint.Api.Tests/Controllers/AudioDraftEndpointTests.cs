@@ -75,7 +75,7 @@ public class AudioDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
     public async Task Available_WithASpeechProvider_SaysWhatCanBeMade()
     {
         var (msel, _) = await SeedMsel();
-        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
 
         var available = await Read<AudioDraftAvailability>(await Client(editor).GetAsync($"/api/msels/{msel.Id}/ai-draft/audio/available", Ct));
 
@@ -88,7 +88,7 @@ public class AudioDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
         _speech.IsConfigured.Returns(false);
         _images.IsConfigured.Returns(true);
         var (msel, _) = await SeedMsel();
-        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
 
         var available = await Read<AudioDraftAvailability>(await Client(editor).GetAsync($"/api/msels/{msel.Id}/ai-draft/audio/available", Ct));
 
@@ -107,7 +107,7 @@ public class AudioDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
         try
         {
             var (msel, f) = await SeedMsel();
-            var editor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+            var editor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
 
             var available = await Read<AudioDraftAvailability>(await Client(editor).GetAsync($"/api/msels/{msel.Id}/ai-draft/audio/available", Ct));
             var response = await Post(editor, msel.Id, Request(f, AudioDraftKind.Listen));
@@ -126,7 +126,7 @@ public class AudioDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
     public async Task Available_ToAViewer_Is403()
     {
         var (msel, _) = await SeedMsel();
-        var viewer = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Viewer).SeedAsync();
+        var viewer = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Viewer).SeedAsync();
 
         var response = await Client(viewer).GetAsync($"/api/msels/{msel.Id}/ai-draft/audio/available", Ct);
 
@@ -136,7 +136,7 @@ public class AudioDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
     [Fact]
     public async Task Available_OfAMselThatDoesNotExist_Is404()
     {
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.EditMsels).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.EditMsels).SeedAsync();
 
         var response = await Client(actor).GetAsync($"/api/msels/{Guid.NewGuid()}/ai-draft/audio/available", Ct);
 
@@ -152,7 +152,7 @@ public class AudioDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
     {
         var (msel, f) = await SeedMsel();
         await Marked(msel, ArticleMarkings.Exercise);
-        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
         var article = ArticleMarkings.Apply("<p>Two stations went offline at six.</p><details><summary>Transcript</summary><p>Old.</p></details>", ArticleMarkings.Exercise, null, msel.Name);
 
         var result = await Read<AudioDraftResult>(await Post(editor, msel.Id, Request(f, AudioDraftKind.Listen, article)));
@@ -175,7 +175,7 @@ public class AudioDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
     public async Task Listen_OfAnEmptyArticle_Is400()
     {
         var (msel, f) = await SeedMsel();
-        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
         var request = Request(f, AudioDraftKind.Listen, "<p> </p>");
         request.Values.Remove(f.Title.Id);
 
@@ -190,7 +190,7 @@ public class AudioDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
     public async Task Listen_OfAnArticleTooLongToVoice_Is400()
     {
         var (msel, f) = await SeedMsel();
-        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
 
         var response = await Post(editor, msel.Id, Request(f, AudioDraftKind.Listen, "<p>" + string.Join(" ", Enumerable.Repeat("The pumps stopped.", 400)) + "</p>"));
 
@@ -204,7 +204,7 @@ public class AudioDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
     {
         _speech.IsConfigured.Returns(false);
         var (msel, f) = await SeedMsel();
-        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
 
         var response = await Post(editor, msel.Id, Request(f, AudioDraftKind.Voicemail));
 
@@ -217,7 +217,7 @@ public class AudioDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
     public async Task Draft_ByAViewer_Is403WithoutVoicingAnything()
     {
         var (msel, f) = await SeedMsel();
-        var viewer = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Viewer).SeedAsync();
+        var viewer = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Viewer).SeedAsync();
 
         var response = await Post(viewer, msel.Id, Request(f, AudioDraftKind.Listen));
 
@@ -229,7 +229,7 @@ public class AudioDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
     public async Task Draft_WithEditMsels_IsAllowedWithoutARole()
     {
         var (msel, f) = await SeedMsel();
-        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.EditMsels).SeedAsync();
+        var actor = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.EditMsels).SeedAsync();
 
         var response = await Post(actor, msel.Id, Request(f, AudioDraftKind.Listen));
 
@@ -242,7 +242,7 @@ public class AudioDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
     {
         var (msel, f) = await SeedMsel();
         var (_, other) = await SeedMsel();
-        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
 
         var response = await Post(editor, msel.Id, Request(other, AudioDraftKind.Listen));
 
@@ -255,7 +255,7 @@ public class AudioDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
     public async Task Draft_IntoATextField_Is400()
     {
         var (msel, f) = await SeedMsel();
-        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
         var request = Request(f, AudioDraftKind.Listen);
         request.DataFieldId = f.Title.Id;
 
@@ -271,7 +271,7 @@ public class AudioDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
     {
         Answer("""{"lines":[{"speaker":"Dana Ruiz","voice":"Joanna","text":"Hi, it's Dana at the pipeline. Call me back."}],"notes":["Assumed Dana works nights."]}""");
         var (msel, f) = await SeedMsel();
-        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
 
         var result = await Read<AudioDraftResult>(await Post(editor, msel.Id, Request(f, AudioDraftKind.Voicemail, instruction: "She sounds tired")));
 
@@ -297,7 +297,7 @@ public class AudioDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
                       {"speaker":"CALLER 1","voice":"Gregory","text":"Keep it quiet."}]}
             """);
         var (msel, f) = await SeedMsel();
-        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
 
         var result = await Read<AudioDraftResult>(await Post(editor, msel.Id, Request(f, AudioDraftKind.Call)));
 
@@ -316,7 +316,7 @@ public class AudioDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
                       {"speaker":"Official","voice":"Ruth","text":"No one is in danger."}]}
             """);
         var (msel, f) = await SeedMsel();
-        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
         var anchor = AudioDraftService.PickVoice(Voices, "WPN News");
 
         var result = await Read<AudioDraftResult>(await Post(editor, msel.Id, Request(f, AudioDraftKind.Broadcast)));
@@ -336,7 +336,7 @@ public class AudioDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
         _images.IsConfigured.Returns(true);
         AnswerReel();
         var (msel, f) = await SeedMsel();
-        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
 
         var result = await Read<AudioDraftResult>(await Post(editor, msel.Id,
             Request(f, AudioDraftKind.Reel, "<img src=\"data:image/jpeg;base64,UEhPVE8=\" alt=\"Pump\"><p>Two stations went offline at six.</p>")));
@@ -359,7 +359,7 @@ public class AudioDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
         _images.PhotoAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns("data:image/jpeg;base64,TkVX");
         AnswerReel();
         var (msel, f) = await SeedMsel();
-        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
 
         var result = await Read<AudioDraftResult>(await Post(editor, msel.Id, Request(f, AudioDraftKind.Reel)));
 
@@ -373,7 +373,7 @@ public class AudioDraftEndpointTests(DatabaseFixture fixture, AiEnabledFactory f
     {
         AnswerReel();
         var (msel, f) = await SeedMsel();
-        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAi).OnMsel(msel, MselRole.Editor).SeedAsync();
+        var editor = await Actor().WithSystemPermissions(SystemPermission.UseAI).OnMsel(msel, MselRole.Editor).SeedAsync();
 
         var result = await Read<AudioDraftResult>(await Post(editor, msel.Id, Request(f, AudioDraftKind.Reel)));
 

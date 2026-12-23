@@ -45,7 +45,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "designMsel")]
         public async Task<IActionResult> DesignAsync([FromBody] MselDraftRequest request, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             if (!await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct))
                 throw new ForbiddenException();
             return Ok(await _mselDraftService.DesignAsync(request, ct));
@@ -58,7 +58,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "createMselFromDesign")]
         public async Task<IActionResult> CreateAsync([FromBody] MselDesignBuild build, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             if (!await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct))
                 throw new ForbiddenException();
             var hasEditMselsPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
@@ -81,7 +81,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "writeMselInjects")]
         public async Task<IActionResult> WriteInjectsAsync(Guid id, [FromQuery] string connectionId, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             return Ok(await _mselBuildService.WriteInjectsAsync(id, connectionId, await CanEditAllAsync(ct), ct));
         }
 
@@ -92,7 +92,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "writeMselRow")]
         public async Task<IActionResult> WriteRowAsync(Guid id, Guid scenarioEventId, [FromQuery] string connectionId, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             return Ok(await _mselBuildService.WriteRowAsync(id, scenarioEventId, connectionId, await CanEditAllAsync(ct), ct));
         }
 
@@ -103,7 +103,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "writeMselArticle")]
         public async Task<IActionResult> WriteArticleAsync(Guid id, Guid scenarioEventId, [FromQuery] string connectionId, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             return Ok(await _mselBuildService.WriteArticleAsync(id, scenarioEventId, connectionId, await CanEditAllAsync(ct), ct));
         }
 
@@ -113,7 +113,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "saveMselArticle")]
         public async Task<IActionResult> SaveArticleAsync(Guid id, Guid scenarioEventId, [FromBody] MselBuildContent content, [FromQuery] string connectionId, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             await _mselBuildService.SaveArticleAsync(id, scenarioEventId, content?.Html, connectionId, await CanEditAllAsync(ct), ct);
             return NoContent();
         }
@@ -124,7 +124,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "writeMselProfile")]
         public async Task<IActionResult> WriteProfileAsync(Guid id, Guid ownerId, [FromQuery] string connectionId, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             return Ok(await _mselBuildService.WriteProfileAsync(id, ownerId, connectionId, await CanEditAllAsync(ct), ct));
         }
 
@@ -134,7 +134,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "saveMselProfile")]
         public async Task<IActionResult> SaveProfileAsync(Guid id, Guid ownerId, [FromBody] MselBuildContent content, [FromQuery] string connectionId, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             await _mselBuildService.SaveProfileAsync(id, ownerId, content?.Html, connectionId, await CanEditAllAsync(ct), ct);
             return NoContent();
         }
@@ -146,7 +146,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "finishMselBuild")]
         public async Task<IActionResult> FinishAsync(Guid id, [FromQuery] string connectionId, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             return Ok(await _mselBuildService.FinishAsync(id, connectionId, await CanEditAllAsync(ct), ct));
         }
 
@@ -164,8 +164,8 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "claimMselBuild")]
         public async Task<IActionResult> ClaimAsync(Guid id, [FromQuery] string connectionId, [FromQuery] bool takeOver, CancellationToken ct)
         {
-            // claiming, or taking over, an AI build stops the builder who has it, so it needs UseAi like the build's steps
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            // claiming, or taking over, an AI build stops the builder who has it, so it needs UseAI like the build's steps
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             return Ok(await _mselBuildService.ClaimAsync(id, connectionId, takeOver, await CanEditAllAsync(ct), ct));
         }
 
@@ -176,7 +176,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "releaseMselBuild")]
         public async Task<IActionResult> ReleaseAsync(Guid id, [FromQuery] string connectionId, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             await _mselBuildService.ReleaseAsync(id, connectionId, await CanEditAllAsync(ct), ct);
             return NoContent();
         }

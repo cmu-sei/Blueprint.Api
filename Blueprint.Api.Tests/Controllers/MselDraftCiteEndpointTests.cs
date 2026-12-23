@@ -223,7 +223,7 @@ public class MselDraftCiteEndpointTests(DatabaseFixture fixture, AiEnabledFactor
         }
         var draft = JsonSerializer.Deserialize<MselDraft>(Draft(), JsonOptions);
         draft.Design = new MselDraftDesign { CiteAssessment = assessment };
-        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).SeedAsync();
 
         var response = await Client(planner).PostAsJsonAsync("/api/msels/ai-draft/import", new MselDraftImport { TemplateMselId = template.Id, Draft = draft }, JsonOptions, Ct);
 

@@ -401,7 +401,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "draftMsel")]
         public async Task<IActionResult> DraftAsync([FromBody] MselDraftRequest request, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             if (!await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct))
                 throw new ForbiddenException();
 
@@ -421,7 +421,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "draftMselArticle")]
         public async Task<IActionResult> DraftArticleAsync([FromBody] ArticleDraftRequest request, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             if (!await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct))
                 throw new ForbiddenException();
 
@@ -441,7 +441,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "draftProfile")]
         public async Task<IActionResult> DraftProfileAsync([FromBody] ProfileDraftRequest request, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             var permissions = new ProfileDraftPermissions(
                 EditMsels: await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct),
                 CreateMsels: await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct));
@@ -457,7 +457,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "importMselDraft")]
         public async Task<IActionResult> ImportDraftAsync([FromBody] MselDraftImport draftImport, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             if (!await _authorizationService.AuthorizeAsync([SystemPermission.CreateMsels], ct))
                 throw new ForbiddenException();
 
@@ -479,7 +479,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "draftDataValue")]
         public async Task<IActionResult> DraftDataValueAsync([FromRoute] Guid mselId, [FromBody] DataValueDraftRequest request, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
             var result = await _dataValueDraftService.DraftAsync(mselId, request, hasSystemPermission, ct);
             return Ok(result);
@@ -498,7 +498,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "draftMselPage")]
         public async Task<IActionResult> DraftPageAsync([FromRoute] Guid mselId, [FromBody] PageDraftRequest request, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
             return Ok(await _pageDraftService.DraftAsync(mselId, request, hasSystemPermission, ct));
         }
@@ -516,7 +516,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "draftMoveSituation")]
         public async Task<IActionResult> DraftMoveAsync([FromRoute] Guid mselId, [FromBody] MoveDraftRequest request, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
             return Ok(await _moveDraftService.DraftAsync(mselId, request, hasSystemPermission, ct));
         }
@@ -533,7 +533,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "getAudioDraftAvailability")]
         public async Task<IActionResult> GetAudioDraftAvailabilityAsync([FromRoute] Guid mselId, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
             return Ok(await _audioDraftService.GetAvailabilityAsync(mselId, hasSystemPermission, ct));
         }
@@ -552,7 +552,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "draftAudio")]
         public async Task<IActionResult> DraftAudioAsync([FromRoute] Guid mselId, [FromBody] AudioDraftRequest request, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             var hasSystemPermission = await _authorizationService.AuthorizeAsync([SystemPermission.EditMsels], ct);
             return Ok(await _audioDraftService.DraftAsync(mselId, request, hasSystemPermission, ct));
         }
@@ -570,7 +570,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "askMselAssistant")]
         public async Task<IActionResult> AskAssistantAsync([FromRoute] Guid mselId, [FromBody] MselAssistRequest request, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             var result = await _mselAssistantService.AskAsync(mselId, request, await AssistPermissionsAsync(ct), ct);
             return Ok(result);
         }
@@ -588,7 +588,7 @@ namespace Blueprint.Api.Controllers
         [SwaggerOperation(OperationId = "applyMselAssistantChanges")]
         public async Task<IActionResult> ApplyAssistantAsync([FromRoute] Guid mselId, [FromBody] MselAssistApply apply, CancellationToken ct)
         {
-            await AiPermission.RequireUseAiAsync(_authorizationService, ct);
+            await AiPermission.RequireUseAIAsync(_authorizationService, ct);
             var result = await _mselAssistantService.ApplyAsync(mselId, apply, await AssistPermissionsAsync(ct), ct);
             return Ok(result);
         }

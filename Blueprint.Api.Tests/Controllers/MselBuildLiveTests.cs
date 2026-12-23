@@ -104,7 +104,7 @@ public class MselBuildLiveTests(DatabaseFixture fixture, LiveBedrockFactory fact
             .ToList();
         await Seed([framework, .. competencies]);
         report.AppendLine($"strict: {Environment.GetEnvironmentVariable("BLUEPRINT_LIVE_STRICT") ?? "default (on)"}, competencies: {competencies.Count}");
-        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAi, SystemPermission.CreateMsels).SeedAsync();
+        var planner = await Actor().WithSystemPermissions(SystemPermission.UseAI, SystemPermission.CreateMsels).SeedAsync();
         var client = Client(planner);
         client.Timeout = TimeSpan.FromMinutes(20);
         var design = new MselDraftDesign { Format = "Discussion", CiteAssessment = "QuestionsByMove", Moves = 4, DurationMinutes = 120, ProfilePages = true };
